@@ -1,5 +1,6 @@
 """What is on the Mac: scan it, import old folders into it, report on it."""
 
+import os
 import re
 import shutil
 from dataclasses import dataclass, field, replace
@@ -228,7 +229,7 @@ def _copy(
     tags: Tags,
     cover: CoverProvider | None,
 ) -> None:
-    temp = library / ".tmp" / relative.name
+    temp = library / ".tmp" / f"{os.getpid()}-{relative.name}"  # one per process
     temp.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(file, temp)
     art = None

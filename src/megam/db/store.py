@@ -292,11 +292,14 @@ class Store:
         rows = self._rows(f"SELECT * FROM file WHERE location = ?{live} ORDER BY id", location)
         return [FileRecord(**r) for r in rows]
 
-    def set_file_track(self, file_id: int, track_id: int) -> None:
+    def set_file_track(self, file_id: int, track_id: int | None) -> None:
         self._write("UPDATE file SET track_id = ? WHERE id = ?", track_id, file_id)
 
     def mark_verified(self, file_id: int) -> None:
         self._write("UPDATE file SET verified_at = CURRENT_TIMESTAMP WHERE id = ?", file_id)
+
+    def restore(self, file_id: int) -> None:
+        self._write("UPDATE file SET deleted_at = NULL WHERE id = ?", file_id)
 
     def mark_deleted(self, file_id: int) -> None:
         self._write("UPDATE file SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?", file_id)

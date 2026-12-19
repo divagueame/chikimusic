@@ -1,6 +1,7 @@
 """Download the tracks of an album that are not owned yet."""
 
 import re
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
@@ -30,7 +31,11 @@ class Report:
         return not self.missing and not self.failed
 
 
-_NOISE = re.compile(r"[\(\[][^\)\]]*(official|video|audio|lyric|remaster)[^\)\]]*[\)\]]", re.I)
+_NOISE = re.compile(
+    r"[\(\[][^\)\]]*(official|video|audio|lyric|remaster)[^\)\]]*[\)\]]"
+    r"|\s-\s(\d{4}\s)?remaster(ed)?(\s\d{4})?$",
+    re.I,
+)
 
 
 def _plain(title: str) -> str:
@@ -57,8 +62,23 @@ def _stored(store: Store, album: Album, tracks: list[Track]) -> Album | None:
     return found[0] if len(found) == 1 else None
 
 
+def _release_disagreeing(store: Store, old: Album, tracks: list[Track]) -> None:
+    """A slot about to be retitled no longer describes the files that are on it."""
+    wanted = {(t.disc, t.number): _plain(t.title) for t in tracks}
+    changed = {
+        t.id
+        for t in store.tracks(old.id)
+        if wanted.get((t.disc, t.number), _plain(t.title)) != _plain(t.title)
+    }
+    for location in ("mac", "phone"):
+        for record in store.files(location):
+            if record.track_id in changed:
+                store.set_file_track(record.id, None)
+
+
 def save(store: Store, album: Album, tracks: list[Track]) -> tuple[Album, list[Track]]:
     if old := _stored(store, album, tracks):
+        _release_disagreeing(store, old, tracks)
         artist, mbid = old.artist, album.artist.mbid
         if mbid and not artist.mbid:
             if not any(a.mbid == mbid for a in store.find_artists(artist.name)):
@@ -116,6 +136,10 @@ def had_before(store: Store, library: Path, album: Album) -> str | None:
     return f"{note}, gone by {max(f.deleted_at for f in gone)[:10]}"
 
 
+def _folded(path) -> str:
+    return unicodedata.normalize("NFC", str(path)).casefold()
+
+
 def _destination(
     store: Store, library: Path, album: Album, track: Track, extension: str, multi_disc: bool
 ) -> PurePosixPath:
@@ -124,8 +148,9 @@ def _destination(
     ours = {t.id for t in store.tracks(album.id)}
     others = {PurePosixPath(f.path).parent for f in store.files("mac") if f.track_id not in ours}
     folder = wanted.parent
-    if folder in others:
-        names = {p.name for p in others if p.parent == folder.parent}
+    # the Mac's disk ignores case and how accents are composed
+    if _folded(folder) in {_folded(p) for p in others}:
+        names = {p.name for p in others if _folded(p.parent) == _folded(folder.parent)}
         folder = folder.parent / unique_name(folder.name, names, str(album.id))
     directory = library / folder
     taken = {p.name for p in directory.iterdir()} if directory.is_dir() else set()

@@ -1,6 +1,7 @@
 """The phone: index what is on it, copy to and from it. Nothing there can be deleted."""
 
 import logging
+import os
 import re
 import shutil
 import time
@@ -83,6 +84,8 @@ def refresh(
             store.set_file_track(record.id, track_id)
             report.linked += 1
     new = [f for f in listed if f.path not in known]
+    # a listing can be incomplete: a file that comes back gets its old record again
+    dropped = {f.path: f for f in store.files("phone", include_deleted=True) if f.deleted_at}
     with ThreadPoolExecutor(max_workers=6) as pool:
         for done, (file, tags, codec, bitrate, size) in enumerate(
             pool.map(lambda f: _read(device, f), new), 1
@@ -90,6 +93,10 @@ def refresh(
             progress(done, len(new))
             if tags is None:
                 report.unreadable += 1
+                continue
+            if (old := dropped.get(file.path)) and old.size == size:
+                store.restore(old.id)
+                report.added += 1
                 continue
             full = fill_from_name(tags, file.name)
             track_id = _track(store, tags, file.name, accept)
@@ -174,12 +181,17 @@ def upload(
     indexed = {f.track_id: paths[f.path] for f in store.files("phone") if f.path in paths}
     taken = {f.name for f in listed}
     to_send: list[tuple] = []
+    handled: set[int] = set()  # tracks: one copy each goes to the phone
     for record, found, track, multi_disc in _wanted(store, "mac", artist, album):
         local = library / record.path
         if not local.is_file() or not found:
             continue
         size = local.stat().st_size
         name = phone_name(found, track, local.suffix[1:], multi_disc)
+        if track.id in handled:
+            report.kept.append((record.path, "another copy of this track; only one is sent"))
+            continue
+        handled.add(track.id)
         # the phone has this track, perhaps under another name: never send it twice
         there = indexed.get(track.id) or on_phone.get(_key(name))
         if there and device.size(there) == size:
@@ -233,6 +245,11 @@ def _arrival(device: Device, name: str, before: set[str]) -> RemoteFile | None:
 def _confirm(store, record: FileRecord, album, remote: RemoteFile, size, local, keep, report):
     """Record a verified copy; then, unless asked to keep it, remove the local one."""
     saved = next((f for f in store.files("phone") if f.path == remote.path), None)
+    if saved and saved.track_id not in (None, record.track_id):
+        report.kept.append((remote.name, "the phone file of that name is another track"))
+        return
+    if saved and not saved.track_id:
+        store.set_file_track(saved.id, record.track_id)
     file_id = saved.id if saved else store.add_file(
         "phone",
         remote.path,
@@ -287,11 +304,11 @@ def download(
             have.add(record.track_id)
         if not apply:
             continue
-        temp = library / ".tmp" / relative.name
+        temp = library / ".tmp" / f"{os.getpid()}-{relative.name}"  # one per process
         temp.parent.mkdir(parents=True, exist_ok=True)
         try:
             with device.open(remote) as source, temp.open("wb") as copy:
-                shutil.copyfileobj(source, copy)
+                shutil.copyfileobj(source, copy, 8 * 1024 * 1024)  # few, big requests
             expected = device.size(remote)
             if temp.stat().st_size != expected:
                 raise OSError(f"got {temp.stat().st_size} of {expected} bytes")

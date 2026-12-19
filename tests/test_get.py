@@ -228,3 +228,32 @@ def test_again_downloads_what_is_only_on_the_phone(tmp_path):
         assert download_album(*args).owned == [one]
         report = download_album(*args, again=True)
         assert report.owned == [] and len(report.downloaded) + len(report.failed) == 1
+
+
+def test_a_file_whose_title_disagrees_does_not_count_after_a_merge(tmp_path):
+    from megam.db.store import Store
+    from megam.domain.models import Album, Artist, Track
+    from megam.usecases.get import save
+
+    with Store(tmp_path / "m.db") as store:
+        _, old = save(store, Album(Artist("A"), "B"), [Track(t, n) for n, t in enumerate("abcd", 1)] + [Track("Wrong", 5)])
+        for track in old:
+            store.add_file("mac", f"{track.number}.m4a", track_id=track.id)
+        new = [Track(t, n) for n, t in enumerate("abcd", 1)] + [Track("Five", 5)]
+        save(store, Album(Artist("A", mbid="a"), "B", mbid="g"), new)
+        linked = {f.path: f.track_id for f in store.files("mac")}
+        assert linked["5.m4a"] is None and all(linked[f"{n}.m4a"] for n in range(1, 5))
+
+
+def test_folders_differing_only_in_case_or_accent_form_are_not_shared(tmp_path):
+    import unicodedata
+
+    from megam.db.store import Store
+    from megam.domain.models import Album, Artist, Track
+    from megam.usecases.get import _destination, save
+
+    with Store(tmp_path / "m.db") as store:
+        _, (old,) = save(store, Album(Artist("A"), "Other"), [Track("x", 1)])
+        store.add_file("mac", unicodedata.normalize("NFD", "a/CAFÉ/1.m4a"), track_id=old.id)
+        album, (track,) = save(store, Album(Artist("A"), "Café"), [Track("y", 1)])
+        assert _destination(store, tmp_path, album, track, "m4a", False).parent.name != "Café"

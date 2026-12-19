@@ -183,3 +183,47 @@ def test_files_indexed_before_are_linked_without_reading_them_again(env):
     report = use.refresh(env.store, env.device)
     assert report.linked == 1 and env.server.reads == reads
     assert env.store.files("phone")[0].track_id
+
+
+def test_an_unlinked_phone_copy_is_linked_before_the_local_file_goes(env):
+    env.mac("One")
+    env.upload(apply=True, keep=True)
+    env.store._write("UPDATE file SET track_id = NULL WHERE location = 'phone'")
+    env.upload(apply=True)
+    assert env.mac_files() == [] and env.store.files("phone")[0].track_id
+
+
+def test_a_phone_copy_of_another_track_never_releases_the_local_file(env):
+    env.mac("One", "Two")
+    env.upload(apply=True, keep=True)
+    first, second = env.store.files("phone")
+    env.store.set_file_track(first.id, second.track_id)
+    env.store.set_file_track(second.id, first.track_id)
+    for name in env.server.files:  # sizes now disagree with the swapped links too
+        env.server.files[name] += b"x"
+    report = env.upload(apply=True)
+    assert env.mac_files() == ["01 - One.m4a", "02 - Two.m4a"] and report.kept
+
+
+def test_a_file_that_drops_out_of_one_listing_keeps_its_record(env):
+    env.mac("One", "Two")
+    env.upload(apply=True)
+    before = env.store.files("phone")
+    name, data = next(iter(env.server.files.items()))
+    del env.server.files[name]
+    use.refresh(env.store, env.device)
+    env.server.files[name] = data
+    use.refresh(env.store, env.device)
+    after = env.store.files("phone")
+    assert {(f.id, f.track_id, f.verified_at) for f in after} == {
+        (f.id, f.track_id, f.verified_at) for f in before
+    }
+
+
+def test_only_one_local_copy_of_a_track_is_sent(env):
+    env.mac("One")
+    copy = env.library / "A" / "B" / "01 - One (1).m4a"
+    copy.write_bytes((env.library / "A" / "B" / "01 - One.m4a").read_bytes() + b"x")
+    scan(env.store, env.library)
+    report = env.upload(apply=True)
+    assert len(env.server.files) == 1 and len(env.mac_files()) == 1 and report.kept

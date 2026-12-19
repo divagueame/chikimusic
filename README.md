@@ -34,7 +34,7 @@ Python, yt-dlp, mutagen, SQLite, Textual (TUI, later).
 
 ## Status
 
-Foundations (level L0) are in place; no music features yet.
+Foundations and the naming and database layer (levels L0, L1) are in place; no music features yet.
 
 - [Requirements and risks](docs/requirements.md)
 - [Naming rules and database](docs/design.md)

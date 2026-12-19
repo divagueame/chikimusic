@@ -6,7 +6,7 @@
 2. Keep three values apart: **display name** (original spelling), **match key**
    (comparison only) and **file name** (generated; not parsed back when the database knows the file).
 3. Match key: Unicode normalize, casefold, remove Latin accents only (keep, for example,
-   Japanese marks), `&` becomes `and`, punctuation becomes a space, collapse spaces.
+   Japanese marks), `&` becomes `and`, apostrophes are dropped, other punctuation becomes a space, collapse spaces.
    If the result is empty (artist `!!!`), use the casefolded original.
 4. Edition words (`Live`, `Deluxe`, `Remastered`) stay in the key. Editions never merge.
 5. Equal keys with different IDs, or without IDs, are only a candidate: ask, don't merge.
@@ -35,6 +35,6 @@ SQLite through the standard library, no ORM.
 
 - Downloaded means the track has a live file, missing means it has none, failed is
   recorded in `job`. No duplicate status flags.
-- `(location, path)` is unique. A delete sets `deleted_at`, so history stays.
+- `(location, path)` is unique among files not deleted. A delete sets `deleted_at`, so history stays.
 - Schema version in `user_version`. Back up the database before a migration.
 - One access module. Short transactions.

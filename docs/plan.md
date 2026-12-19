@@ -16,10 +16,10 @@ whose needs are met can run in parallel. Spikes 3.0 and 6.0 can start on day one
 
 | Done | ID | Task | Needs | Done when |
 |---|---|---|---|---|
-| [ ] | 1.1 | Match key | 0.2 | case table passes |
-| [ ] | 1.2 | File names, collisions | 0.2 | case table passes |
-| [ ] | 1.3 | Filename parser | 0.2 | ambiguous cases reported |
-| [ ] | 1.4 | Database schema and access | 0.2 | CRUD and migration tests pass |
+| [x] | 1.1 | Match key | 0.2 | case table passes |
+| [x] | 1.2 | File names, collisions | 0.2 | case table passes |
+| [x] | 1.3 | Filename parser | 0.2 | ambiguous cases reported |
+| [x] | 1.4 | Database schema and access | 0.2 | CRUD and migration tests pass |
 
 ## L2 Search
 

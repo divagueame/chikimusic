@@ -1,0 +1,246 @@
+"""The only module that talks to SQLite. Use one Store per thread."""
+
+import sqlite3
+from dataclasses import dataclass
+from pathlib import Path
+
+from megam.domain.match import match_key
+from megam.domain.models import Album, Artist, Track
+
+# One script per schema version; append, never edit a released one.
+MIGRATIONS = [
+    """
+    CREATE TABLE artist (
+        id INTEGER PRIMARY KEY, mbid TEXT UNIQUE, name TEXT NOT NULL,
+        match_key TEXT NOT NULL, disambiguation TEXT NOT NULL DEFAULT '');
+    CREATE TABLE album (
+        id INTEGER PRIMARY KEY, artist_id INTEGER NOT NULL REFERENCES artist,
+        mbid TEXT UNIQUE, title TEXT NOT NULL, year INTEGER, type TEXT NOT NULL,
+        match_key TEXT NOT NULL);
+    CREATE TABLE track (
+        id INTEGER PRIMARY KEY, album_id INTEGER NOT NULL REFERENCES album,
+        disc INTEGER NOT NULL, number INTEGER NOT NULL, title TEXT NOT NULL,
+        duration REAL, UNIQUE (album_id, disc, number));
+    CREATE TABLE file (
+        id INTEGER PRIMARY KEY, track_id INTEGER REFERENCES track,
+        location TEXT NOT NULL CHECK (location IN ('mac', 'phone')), path TEXT NOT NULL,
+        size INTEGER, codec TEXT, bitrate INTEGER, source_url TEXT,
+        downloaded_at TEXT, verified_at TEXT, deleted_at TEXT);
+    CREATE UNIQUE INDEX file_live ON file (location, path) WHERE deleted_at IS NULL;
+    CREATE TABLE job (
+        id INTEGER PRIMARY KEY, kind TEXT NOT NULL, album_id INTEGER REFERENCES album,
+        state TEXT NOT NULL DEFAULT 'pending'
+            CHECK (state IN ('pending', 'running', 'done', 'failed')),
+        error TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+    """,
+]
+
+
+@dataclass(frozen=True)
+class FileRecord:
+    id: int
+    track_id: int | None
+    location: str
+    path: str
+    size: int | None
+    codec: str | None
+    bitrate: int | None
+    source_url: str | None
+    downloaded_at: str | None
+    verified_at: str | None
+    deleted_at: str | None
+
+
+@dataclass(frozen=True)
+class Job:
+    id: int
+    kind: str
+    album_id: int | None
+    state: str
+    error: str | None
+    created_at: str
+
+
+class Store:
+    def __init__(self, path: Path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._db = sqlite3.connect(path)
+        self._db.row_factory = sqlite3.Row
+        try:
+            self._db.execute("PRAGMA foreign_keys = ON")
+            self._migrate(path)
+        except BaseException:
+            self._db.close()
+            raise
+
+    def _migrate(self, path: Path) -> None:
+        version = self._db.execute("PRAGMA user_version").fetchone()[0]
+        if version > len(MIGRATIONS):
+            raise RuntimeError(f"{path} was written by a newer megam (schema {version})")
+        if 0 < version < len(MIGRATIONS):
+            backup = sqlite3.connect(path.with_name(f"{path.name}.v{version}.bak"))
+            self._db.backup(backup)
+            backup.close()
+        for number, script in enumerate(MIGRATIONS[version:], version + 1):
+            try:
+                self._db.executescript(f"BEGIN;{script};PRAGMA user_version = {number};COMMIT;")
+            except sqlite3.Error:
+                self._db.rollback()
+                raise
+
+    def close(self) -> None:
+        self._db.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+    def _write(self, sql: str, *values) -> sqlite3.Cursor:
+        with self._db:
+            return self._db.execute(sql, values)
+
+    def _rows(self, sql: str, *values) -> list[sqlite3.Row]:
+        return self._db.execute(sql, values).fetchall()
+
+    def _save(self, table: str, known_id: int | None, values: dict) -> int:
+        """Update the row with this id or MusicBrainz id, else insert one."""
+        if known_id is None and values.get("mbid"):
+            found = self._rows(f"SELECT id FROM {table} WHERE mbid = ?", values["mbid"])
+            known_id = found[0]["id"] if found else None
+        if known_id is None:
+            names, marks = ", ".join(values), ", ".join("?" * len(values))
+            return self._write(
+                f"INSERT INTO {table} ({names}) VALUES ({marks})", *values.values()
+            ).lastrowid
+        # an unknown mbid must not erase a stored one
+        values = {k: v for k, v in values.items() if not (k == "mbid" and v is None)}
+        assignments = ", ".join(f"{k} = ?" for k in values)
+        self._write(f"UPDATE {table} SET {assignments} WHERE id = ?", *values.values(), known_id)
+        return known_id
+
+    # Without an id or mbid, save_* always inserts: equal names are only candidates,
+    # so callers look with find_* and decide.
+
+    def save_artist(self, artist: Artist) -> Artist:
+        row_id = self._save(
+            "artist",
+            artist.id,
+            {
+                "mbid": artist.mbid,
+                "name": artist.name,
+                "match_key": match_key(artist.name),
+                "disambiguation": artist.disambiguation,
+            },
+        )
+        return self._artists("id = ?", row_id)[0]
+
+    def save_album(self, album: Album) -> Album:
+        artist = album.artist if album.artist.id else self.save_artist(album.artist)
+        row_id = self._save(
+            "album",
+            album.id,
+            {
+                "artist_id": artist.id,
+                "mbid": album.mbid,
+                "title": album.title,
+                "year": album.year,
+                "type": album.type,
+                "match_key": match_key(album.title),
+            },
+        )
+        return self._albums("id = ?", row_id)[0]
+
+    def save_track(self, album_id: int, track: Track) -> Track:
+        """A track is identified by album, disc and number."""
+        self._write(
+            "INSERT INTO track (album_id, disc, number, title, duration) VALUES (?, ?, ?, ?, ?)"
+            " ON CONFLICT (album_id, disc, number)"
+            " DO UPDATE SET title = excluded.title, duration = excluded.duration",
+            album_id,
+            track.disc,
+            track.number,
+            track.title,
+            track.duration,
+        )
+        return next(
+            t for t in self.tracks(album_id) if (t.disc, t.number) == (track.disc, track.number)
+        )
+
+    def _artists(self, where: str, *values) -> list[Artist]:
+        return [
+            Artist(r["name"], r["mbid"], r["id"], r["disambiguation"])
+            for r in self._rows(f"SELECT * FROM artist WHERE {where} ORDER BY id", *values)
+        ]
+
+    def _albums(self, where: str, *values) -> list[Album]:
+        return [
+            Album(
+                self._artists("id = ?", r["artist_id"])[0],
+                r["title"],
+                r["year"],
+                r["type"],
+                r["mbid"],
+                r["id"],
+            )
+            for r in self._rows(f"SELECT * FROM album WHERE {where} ORDER BY year, id", *values)
+        ]
+
+    def find_artists(self, name: str) -> list[Artist]:
+        return self._artists("match_key = ?", match_key(name))
+
+    def find_albums(self, artist_id: int, title: str | None = None) -> list[Album]:
+        if title is None:
+            return self._albums("artist_id = ?", artist_id)
+        return self._albums("artist_id = ? AND match_key = ?", artist_id, match_key(title))
+
+    def tracks(self, album_id: int) -> list[Track]:
+        rows = self._rows("SELECT * FROM track WHERE album_id = ? ORDER BY disc, number", album_id)
+        return [Track(r["title"], r["number"], r["disc"], r["duration"], r["id"]) for r in rows]
+
+    def add_file(
+        self,
+        location: str,
+        path: str,
+        *,
+        track_id: int | None = None,
+        size: int | None = None,
+        codec: str | None = None,
+        bitrate: int | None = None,
+        source_url: str | None = None,
+        downloaded_at: str | None = None,
+    ) -> int:
+        return self._write(
+            "INSERT INTO file (location, path, track_id, size, codec, bitrate, source_url,"
+            " downloaded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            location,
+            path,
+            track_id,
+            size,
+            codec,
+            bitrate,
+            source_url,
+            downloaded_at,
+        ).lastrowid
+
+    def files(self, location: str, include_deleted: bool = False) -> list[FileRecord]:
+        live = "" if include_deleted else " AND deleted_at IS NULL"
+        rows = self._rows(f"SELECT * FROM file WHERE location = ?{live} ORDER BY id", location)
+        return [FileRecord(**r) for r in rows]
+
+    def mark_verified(self, file_id: int) -> None:
+        self._write("UPDATE file SET verified_at = CURRENT_TIMESTAMP WHERE id = ?", file_id)
+
+    def mark_deleted(self, file_id: int) -> None:
+        self._write("UPDATE file SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?", file_id)
+
+    def add_job(self, kind: str, album_id: int | None = None) -> int:
+        return self._write("INSERT INTO job (kind, album_id) VALUES (?, ?)", kind, album_id).lastrowid
+
+    def set_job(self, job_id: int, state: str, error: str | None = None) -> None:
+        self._write("UPDATE job SET state = ?, error = ? WHERE id = ?", state, error, job_id)
+
+    def jobs(self, state: str | None = None) -> list[Job]:
+        where, values = ("WHERE state = ?", (state,)) if state else ("", ())
+        return [Job(**r) for r in self._rows(f"SELECT * FROM job {where} ORDER BY id", *values)]

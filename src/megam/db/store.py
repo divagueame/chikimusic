@@ -38,6 +38,10 @@ MIGRATIONS = [
     ALTER TABLE job ADD COLUMN source_url TEXT;
     ALTER TABLE job ADD COLUMN pid INTEGER;
     """,
+    """
+    ALTER TABLE file ADD COLUMN artist TEXT;
+    ALTER TABLE file ADD COLUMN album TEXT;
+    """,
 ]
 
 
@@ -54,6 +58,8 @@ class FileRecord:
     downloaded_at: str | None
     verified_at: str | None
     deleted_at: str | None
+    artist: str | None  # as tagged; kept for files not linked to a track
+    album: str | None
 
 
 @dataclass(frozen=True)
@@ -243,6 +249,13 @@ class Store:
             for r in rows
             if (r["album"], r["artist"]) == keys and (not r["mbid"] or not album.mbid)
         }
+        # phone files without a track still say which album they are from
+        tagged = self._rows(
+            "SELECT DISTINCT artist, album FROM file WHERE location = 'phone'"
+            " AND deleted_at IS NULL AND artist != '' AND album != ''"
+        )
+        if any((match_key(r["album"]), match_key(r["artist"])) == keys for r in tagged):
+            maybe.add("phone")
         return sure, maybe - sure
 
     def add_file(
@@ -256,10 +269,12 @@ class Store:
         bitrate: int | None = None,
         source_url: str | None = None,
         downloaded_at: str | None = None,
+        artist: str | None = None,
+        album: str | None = None,
     ) -> int:
         return self._write(
             "INSERT INTO file (location, path, track_id, size, codec, bitrate, source_url,"
-            " downloaded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            " downloaded_at, artist, album) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             location,
             path,
             track_id,
@@ -268,6 +283,8 @@ class Store:
             bitrate,
             source_url,
             downloaded_at,
+            artist,
+            album,
         ).lastrowid
 
     def files(self, location: str, include_deleted: bool = False) -> list[FileRecord]:

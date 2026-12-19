@@ -2,6 +2,7 @@
 
 from megam.adapters.cover import chain
 from megam.adapters.musicbrainz import MusicBrainz
+from megam.adapters.vlc import Vlc
 from megam.adapters.youtube import YouTube
 from megam.config import Config
 
@@ -17,6 +18,10 @@ def make_source(config: Config):
 
 def make_cover(config: Config):
     return chain()
+
+
+def make_device(config: Config):
+    return Vlc(config.require("phone_host"))
 
 
 def artist_line(artist) -> str:

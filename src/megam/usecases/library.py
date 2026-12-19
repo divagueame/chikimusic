@@ -13,7 +13,7 @@ from megam.domain.models import Album, Artist, Tags, Track
 from megam.domain.parsing import parse_filename
 from megam.domain.ports import CoverProvider
 
-AUDIO = {".m4a", ".mp3", ".opus", ".ogg"}
+AUDIO = {".m4a", ".mp3", ".opus", ".ogg", ".flac"}
 _NUMBERED = re.compile(r"(\d{1,3})\s*-\s*(.+)")
 
 

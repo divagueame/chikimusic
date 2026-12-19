@@ -1,0 +1,165 @@
+import pytest
+
+from megam.adapters.tags import write_tags
+from megam.adapters.vlc import Vlc
+from megam.db.store import Store
+from megam.domain.models import Album, Artist, Tags, Track
+from megam.usecases import phone as use
+from megam.usecases.library import scan
+
+
+@pytest.fixture
+def env(tmp_path, make_audio, vlc, monkeypatch):
+    class Env:
+        library = tmp_path / "library"
+        store = Store(tmp_path / "m.db")
+        device = Vlc(vlc.host)
+        server = vlc
+
+        def mac(self, *titles, artist="A", album="B"):
+            for number, title in enumerate(titles, 1):
+                path = make_audio(f"library/{artist}/{album}/{number:02} - {title}.m4a")
+                write_tags(path, Tags(artist, album, title, number, 1))
+            scan(self.store, self.library)
+
+        def phone(self, name, tags):
+            path = make_audio(f"made/{name}")
+            write_tags(path, tags)
+            vlc.add(name, path.read_bytes())
+
+        def mac_files(self):
+            return sorted(p.name for p in self.library.rglob("*.m4a"))
+
+        def upload(self, **options):
+            return use.upload(self.store, self.device, self.library, "A", None, **options)
+
+    monkeypatch.setattr(use.time, "sleep", lambda seconds: None)
+    env = Env()
+    env.library.mkdir()
+    yield env
+    env.store.close()
+
+
+def test_index_reads_each_file_once(env):
+    env.phone("one.m4a", Tags("A", "B", "One", 1))
+    env.phone("untracked.m4a", Tags("C", "D"))
+    env.server.add("junk.vlc", b"x")
+    first = use.refresh(env.store, env.device)
+    assert (first.added, first.unidentified) == (2, 1)
+    reads = env.server.reads
+    again = use.refresh(env.store, env.device)
+    assert (again.added, again.gone, env.server.reads) == (0, 0, reads)
+    assert use.album_list(env.store) == ["A - B", "C - D"]
+    assert env.store.album_locations(Album(Artist("c"), "d"))[1] == {"phone"}
+
+
+def test_index_notices_removals_but_an_empty_answer_is_distrusted(env):
+    env.phone("one.m4a", Tags("A", "B", "One", 1))
+    env.phone("two.m4a", Tags("A", "B", "Two", 2))
+    use.refresh(env.store, env.device)
+    saved = dict(env.server.files)
+    env.server.files.clear()
+    assert use.refresh(env.store, env.device).gone == 0
+    env.server.files.update(list(saved.items())[:1])
+    assert use.refresh(env.store, env.device).gone == 1
+
+
+def test_upload_previews_by_default(env):
+    env.mac("One")
+    report = env.upload()
+    assert report.planned == ["A - B - 01 - One.m4a"]
+    assert env.server.files == {} and env.mac_files() == ["01 - One.m4a"]
+
+
+def test_upload_verifies_then_deletes_only_what_arrived(env):
+    env.mac("One", "Two")
+    report = env.upload(apply=True)
+    assert len(report.verified) == 2 and report.kept == []
+    assert sorted(env.server.files) == ["A - B - 01 - One.m4a", "A - B - 02 - Two.m4a"]
+    assert env.mac_files() == [] and env.store.files("mac") == []
+    assert all(f.verified_at for f in env.store.files("phone"))
+
+
+@pytest.mark.parametrize("fault", ["truncate_uploads", "lose_uploads"])
+def test_a_bad_upload_keeps_the_local_file(env, fault):
+    env.mac("One")
+    setattr(env.server, fault, True)
+    report = env.upload(apply=True)
+    assert report.verified == [] and len(report.kept) == 1
+    assert env.mac_files() == ["01 - One.m4a"] and len(env.store.files("mac")) == 1
+
+
+def test_unknown_size_keeps_the_local_file(env, monkeypatch):
+    env.mac("One")
+    monkeypatch.setattr(env.device, "size", lambda file: None)
+    assert env.upload(apply=True).verified == []
+    assert env.mac_files() == ["01 - One.m4a"]
+
+
+def test_keep_and_no_second_copy(env):
+    env.mac("One")
+    env.upload(apply=True, keep=True)
+    env.upload(apply=True, keep=True)
+    assert len(env.server.files) == 1 and env.mac_files() == ["01 - One.m4a"]
+
+
+def test_a_different_file_with_the_same_name_is_left_alone(env):
+    env.mac("One")
+    env.server.add("A - B - 01 - One.m4a", b"someone else's")
+    report = env.upload(apply=True)
+    assert len(report.verified) == 1 and len(env.server.files) == 2
+    assert env.server.files["A - B - 01 - One.m4a"] == b"someone else's"
+
+
+def test_download_the_named_album_only(env):
+    env.phone("one.m4a", Tags("A", "B", "One", 1))
+    env.phone("other.m4a", Tags("A", "Z", "Other", 1))
+    use.refresh(env.store, env.device)
+    preview = use.download(env.store, env.device, env.library, "a", "b")
+    assert [str(p) for p in preview.planned] == ["A/B/01 - One.m4a"] and env.mac_files() == []
+    done = use.download(env.store, env.device, env.library, "a", "b", apply=True)
+    assert len(done.verified) == 1 and env.mac_files() == ["01 - One.m4a"]
+    assert use.download(env.store, env.device, env.library, "a", "b", apply=True).verified == []
+
+
+def test_an_interrupted_download_leaves_nothing_that_looks_complete(env, monkeypatch):
+    env.phone("one.m4a", Tags("A", "B", "One", 1))
+    use.refresh(env.store, env.device)
+    real = env.device.size
+    monkeypatch.setattr(env.device, "size", lambda file: real(file) + 1)
+    report = use.download(env.store, env.device, env.library, "A", "B", apply=True)
+    assert len(report.kept) == 1 and env.mac_files() == [] and env.store.files("mac") == []
+
+
+def test_duplicates_are_listed_for_removal_by_hand(env):
+    env.phone("one.m4a", Tags("A", "B", "One", 1))
+    env.server.add("one.m4a", env.server.files["one.m4a"])
+    env.phone("two.m4a", Tags("A", "B", "Two", 2))
+    use.refresh(env.store, env.device)
+    assert use.duplicates(env.store) == [["one.m4a", "one-1.m4a"]]
+
+
+def test_a_track_already_on_the_phone_is_not_sent_again(env):
+    env.phone("old name.m4a", Tags("A", "B", "One", 1, 1))
+    use.refresh(env.store, env.device)
+    use.download(env.store, env.device, env.library, "A", "B", apply=True)
+    preview = env.upload()
+    assert preview.present == ["old name.m4a"] and preview.planned == []
+    env.upload(apply=True)
+    assert list(env.server.files) == ["old name.m4a"] and env.mac_files() == []
+
+
+def test_another_version_on_the_phone_keeps_the_local_file(env):
+    env.mac("One")
+    env.phone("x.m4a", Tags("A", "B", "One", 1, 1))
+    env.server.files["x.m4a"] += b"different"
+    use.refresh(env.store, env.device)
+    report = env.upload(apply=True)
+    assert "different file" in report.kept[0][1]
+    assert env.mac_files() == ["01 - One.m4a"] and list(env.server.files) == ["x.m4a"]
+
+
+def test_the_phone_is_given_time_to_list_an_upload(env):
+    env.mac("One")
+    env.server.listing_lag = 3
+    assert len(env.upload(apply=True).verified) == 1 and env.mac_files() == []

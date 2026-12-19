@@ -8,12 +8,13 @@ from dataclasses import asdict
 from importlib.metadata import version
 
 from megam.adapters.musicbrainz import MetadataError
+from megam.adapters.vlc import DeviceError
 from megam.adapters.youtube import SourceError
 from megam.config import Config, ConfigError, load
 from megam.db.store import Store
 from megam.usecases import search
 
-from . import common, get, library
+from . import common, get, library, phone
 
 
 def _show_config(config: Config, args) -> int:
@@ -85,6 +86,7 @@ def _parser() -> argparse.ArgumentParser:
             sub.add_argument("--mbid", help="choose between artists with the same name")
     get.add_commands(commands)
     library.add_commands(commands)
+    phone.add_commands(commands)
     return parser
 
 
@@ -107,6 +109,6 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         print("megam: cancelled", file=sys.stderr)
         return 130
-    except (MetadataError, SourceError) as error:
+    except (MetadataError, SourceError, DeviceError) as error:
         print(f"megam: {error}", file=sys.stderr)
         return 1

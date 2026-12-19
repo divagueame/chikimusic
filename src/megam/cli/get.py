@@ -164,6 +164,9 @@ def _get_list(config: Config, args) -> int:
                 if len(found) != 1:
                     problems.append(f"{label}: {len(found)} albums with that title")
                     continue
+                if "phone" in set().union(*store.album_locations(found[0])):
+                    print(f"already have: {label} (on the phone)")
+                    continue
                 tracks = metadata.tracks(found[0])
                 album, saved = get.save(store, found[0], tracks)
                 have = get.owned_tracks(store, config.library_dir)

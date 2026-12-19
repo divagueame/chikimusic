@@ -1,0 +1,74 @@
+"""Pair an album's tracklist with a playlist. Unsure pairs are left unmatched."""
+
+from dataclasses import dataclass
+from difflib import SequenceMatcher
+
+from .match import match_key
+from .models import SourceTrack, Track
+
+_NOISE = set("official video audio hd hq lyrics lyric full remaster remastered".split())
+# a different recording, unless the track or album says so itself
+_VERSIONS = set("live remix instrumental karaoke cover acoustic demo".split())
+MAX_SECONDS_OFF = 30
+
+
+@dataclass(frozen=True)
+class Pair:
+    track: Track
+    source: SourceTrack
+    score: float  # 0..1
+
+
+@dataclass(frozen=True)
+class Matching:
+    pairs: list[Pair]
+    missing: list[Track]
+    extra: list[SourceTrack]
+
+
+def _score(track: Track, source: SourceTrack, artist: str, album: str) -> float:
+    wanted = match_key(track.title)
+    found = f" {match_key(source.title)} "
+    if set(found.split()) & _VERSIONS - set(f"{wanted} {match_key(album)}".split()):
+        return 0
+    bare = found.replace(f" {match_key(artist)} ", " ") if artist else found
+    words = [w for w in bare.split() if w not in _NOISE or w in wanted.split()]
+    cleaned = " ".join(words)
+    if cleaned == wanted:
+        title = 1.0
+    elif f" {wanted} " in found:
+        title = 0.85
+    else:
+        ratio = SequenceMatcher(None, wanted, cleaned).ratio()
+        title = 0.8 if ratio >= 0.88 else 0
+    if not title:
+        return 0
+    if track.duration is None or source.duration is None:
+        return (title + 0.5) / 2
+    off = abs(track.duration - source.duration)
+    return 0 if off > MAX_SECONDS_OFF else (title + 1 - off / MAX_SECONDS_OFF) / 2
+
+
+def match_tracks(
+    tracks: list[Track], sources: list[SourceTrack], artist: str = "", album: str = ""
+) -> Matching:
+    scored = sorted(
+        (
+            (score, i, j)
+            for i, track in enumerate(tracks)
+            for j, source in enumerate(sources)
+            if (score := _score(track, source, artist, album))
+        ),
+        key=lambda s: (-s[0], s[1], s[2]),
+    )
+    pairs: dict[int, Pair] = {}
+    used: set[int] = set()
+    for score, i, j in scored:
+        if i not in pairs and j not in used:
+            pairs[i] = Pair(tracks[i], sources[j], score)
+            used.add(j)
+    return Matching(
+        [pairs[i] for i in sorted(pairs)],
+        [t for i, t in enumerate(tracks) if i not in pairs],
+        [s for j, s in enumerate(sources) if j not in used],
+    )

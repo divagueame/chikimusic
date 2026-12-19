@@ -1,0 +1,43 @@
+from megam.domain.matching import match_tracks
+from megam.domain.models import SourceTrack, Track
+
+EXPECTED = [Track("15 Step", 1, duration=238), Track("Nude", 2, duration=255)]
+
+
+def source(*pairs):
+    return [SourceTrack(f"u{i}", title, seconds) for i, (title, seconds) in enumerate(pairs)]
+
+
+def matched(matching):
+    return {p.track.title: p.source.title for p in matching.pairs}
+
+
+def test_noisy_titles_in_any_order():
+    result = match_tracks(
+        EXPECTED,
+        source(("Radiohead - Nude [HD]", 258), ("Radiohead - 15 Step (Official Audio)", 239)),
+        artist="Radiohead",
+    )
+    assert matched(result) == {
+        "15 Step": "Radiohead - 15 Step (Official Audio)",
+        "Nude": "Radiohead - Nude [HD]",
+    }
+    assert result.missing == [] and result.extra == []
+
+
+def test_wrong_length_or_version_is_flagged_not_guessed():
+    result = match_tracks(EXPECTED, source(("15 Step", 600), ("Nude (Live)", 255)))
+    assert result.pairs == [] and len(result.missing) == 2 and len(result.extra) == 2
+
+
+def test_live_album_accepts_live_titles():
+    result = match_tracks([Track("Nude", 1)], source(("Nude (Live)", None)), album="Live in Paris")
+    assert len(result.pairs) == 1
+
+
+def test_short_title_prefers_the_exact_one():
+    result = match_tracks(
+        [Track("Go", 1, duration=100), Track("Let Me Go", 2, duration=100)],
+        source(("Let Me Go", 100), ("Go", 101)),
+    )
+    assert matched(result) == {"Go": "Go", "Let Me Go": "Let Me Go"}

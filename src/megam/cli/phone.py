@@ -55,7 +55,7 @@ def _sync(config: Config, args) -> int:
         )
     print(
         f"{report.added} new ({report.unidentified} not linked to a track),"
-        f" {report.gone} gone, {report.unreadable} unreadable"
+        f" {report.linked} linked by name, {report.gone} gone, {report.unreadable} unreadable"
     )
     return 0
 

@@ -14,7 +14,7 @@ from megam.domain.parsing import parse_filename
 from megam.domain.ports import CoverProvider
 
 AUDIO = {".m4a", ".mp3", ".opus", ".ogg", ".flac"}
-_NUMBERED = re.compile(r"(\d{1,3})\s*-\s*(.+)")
+_NUMBERED = re.compile(r"(?:(\d)-)?(\d{1,3})\s*-\s*(.+)")  # as the old program named them
 
 
 def audio_files(root: Path) -> list[Path]:
@@ -27,21 +27,28 @@ def audio_files(root: Path) -> list[Path]:
     )
 
 
+def fill_from_name(tags: Tags, filename: str) -> Tags:
+    """`tags`, with whatever they lack taken from the file name."""
+    named = parse_filename(filename).tags or Tags()
+    disc, number, title = None, None, ""
+    if numbered := _NUMBERED.fullmatch(PurePosixPath(filename).stem):
+        disc, number, title = int(numbered[1] or 0), int(numbered[2]), numbered[3]
+    return Tags(
+        tags.artist or named.artist,
+        tags.album or named.album,
+        tags.title or named.title or title,
+        tags.number or named.number or number or None,
+        tags.disc or named.disc or disc or 1,
+    )
+
+
 def identify(path: Path) -> Tags | None:
     """Artist, album, title and number from the tags, with the file name filling gaps."""
     try:
         tags = read_tags(path)
     except TagError:
         return None
-    named = parse_filename(path.name).tags or Tags()
-    numbered = _NUMBERED.fullmatch(path.stem)
-    found = Tags(
-        tags.artist or named.artist,
-        tags.album or named.album,
-        tags.title or named.title or (numbered[2] if numbered else ""),
-        tags.number or named.number or (int(numbered[1]) or None if numbered else None),
-        tags.disc or named.disc or 1,
-    )
+    found = fill_from_name(tags, path.name)
     unknown = "unknown" in (found.artist.casefold(), found.album.casefold())
     complete = found.artist and found.album and found.title and found.number
     return found if complete and not unknown else None

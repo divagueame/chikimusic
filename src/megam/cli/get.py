@@ -26,6 +26,7 @@ def add_commands(commands) -> None:
     album.add_argument("--url", help="use this playlist instead of searching")
     album.add_argument("--pick", type=int, help="number of the playlist to use")
     album.add_argument("--json", action="store_true")
+    album.add_argument("--again", action="store_true", help="also what is already on the phone")
     album.set_defaults(run=_get_album)
 
     listed = kinds.add_parser("list", help="download `Artist - Album` lines of a file")
@@ -95,6 +96,8 @@ def _get_album(config: Config, args) -> int:
     with Store(config.db_path) as store:
         if note := get.had_before(store, config.library_dir, album):
             _say(note)
+        if "phone" in set().union(*store.album_locations(album)) and not args.again:
+            _say("some of this album is on your phone; --again downloads that too")
 
     source = common.make_source(config)
     if args.url:
@@ -122,6 +125,7 @@ def _get_album(config: Config, args) -> int:
             chosen.matching,
             progress=_say,
             playlist_url=chosen.candidate.url,
+            again=args.again,
         )
     _print_report(report, args.json)
     return 0 if report.complete else 1

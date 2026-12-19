@@ -194,3 +194,37 @@ def test_says_when_you_had_an_album_before(tmp_path):
         assert "2 tracks" in note and "downloaded 2026-01-02" in note and "gone by 2" in note
         store.add_file("phone", "p/one", track_id=one.id)  # moved, not gone
         assert "1 track" in had_before(store, library, wanted)
+
+
+def test_old_names_with_noise_are_still_the_same_album(tmp_path):
+    from megam.db.store import Store
+    from megam.domain.models import Album, Artist, Track
+    from megam.usecases.get import save
+
+    old = ["AROUND THE WORLD (Official Video)", "Two [Remastered]", "Three", "Four", "Fuor"]
+    new = ["Around the World", "Two", "Three", "Four", "Five"]
+    with Store(tmp_path / "m.db") as store:
+        first, _ = save(store, Album(Artist("A"), "B"), [Track(t, n) for n, t in enumerate(old, 1)])
+        again, _ = save(
+            store, Album(Artist("A", mbid="a"), "B", mbid="g"), [Track(t, n) for n, t in enumerate(new, 1)]
+        )
+        assert again.id == first.id
+        other, _ = save(store, Album(Artist("A"), "B"), [Track("Uno", 1), Track("Dos", 2)])
+        assert other.id != first.id
+
+
+def test_again_downloads_what_is_only_on_the_phone(tmp_path):
+    from megam.db.store import Store
+    from megam.domain.matching import Matching, Pair
+    from megam.domain.models import Album, Artist, SourceTrack, Track
+    from megam.usecases.get import download_album, save
+    from tests.fakes import FakeCover, FakeSource
+
+    with Store(tmp_path / "m.db") as store:
+        album, (one,) = save(store, Album(Artist("A"), "B"), [Track("One", 1)])
+        store.add_file("phone", "p/one", track_id=one.id)
+        matching = Matching([Pair(one, SourceTrack("u", "One"), 1.0)], [], [])
+        args = (FakeSource(), FakeCover(), store, tmp_path / "music", album, [one], matching)
+        assert download_album(*args).owned == [one]
+        report = download_album(*args, again=True)
+        assert report.owned == [] and len(report.downloaded) + len(report.failed) == 1

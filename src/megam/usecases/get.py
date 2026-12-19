@@ -1,5 +1,6 @@
 """Download the tracks of an album that are not owned yet."""
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
@@ -29,11 +30,19 @@ class Report:
         return not self.missing and not self.failed
 
 
+_NOISE = re.compile(r"[\(\[][^\)\]]*(official|video|audio|lyric|remaster)[^\)\]]*[\)\]]", re.I)
+
+
+def _plain(title: str) -> str:
+    """A title without what video names add to it, for comparing."""
+    return match_key(_NOISE.sub("", title))
+
+
 def _stored(store: Store, album: Album, tracks: list[Track]) -> Album | None:
     """The record of this album as another catalogue gave it, if the tracklists agree."""
     if album.mbid and (same := [a for a in store.albums() if a.mbid == album.mbid]):
         return same[0]
-    wanted = {(t.disc, t.number): match_key(t.title) for t in tracks}
+    wanted = {(t.disc, t.number): _plain(t.title) for t in tracks}
     found = []
     for artist in store.find_artists(album.artist.name):
         if artist.mbid and album.artist.mbid and artist.mbid != album.artist.mbid:
@@ -42,7 +51,8 @@ def _stored(store: Store, album: Album, tracks: list[Track]) -> Album | None:
             if old.mbid and album.mbid:
                 continue
             shared = [t for t in store.tracks(old.id) if (t.disc, t.number) in wanted]
-            if shared and all(match_key(t.title) == wanted[t.disc, t.number] for t in shared):
+            agreeing = sum(_plain(t.title) == wanted[t.disc, t.number] for t in shared)
+            if shared and agreeing >= 0.8 * len(shared):  # old downloads are not exact
                 found.append(old)
     return found[0] if len(found) == 1 else None
 
@@ -133,6 +143,7 @@ def download_album(
     progress: Callable[[str], None] = lambda _: None,
     cancelled: Callable[[], bool] = lambda: False,
     playlist_url: str | None = None,
+    again: bool = False,  # also what is only on the phone
 ) -> Report:
     """`album` and `tracks` must come from `save`. A failed track does not stop the rest."""
     report = Report()
@@ -141,6 +152,8 @@ def download_album(
     }
     multi_disc = any(t.disc > 1 for t in tracks)
     owned = owned_tracks(store, library)
+    if again:
+        owned = {f.track_id for f in store.files("mac")}  # vanished ones were just dropped
     temp = library / ".tmp"
     art, art_asked = None, False
     with job(store, "get", album.id, playlist_url) as log:

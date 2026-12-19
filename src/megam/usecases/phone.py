@@ -15,10 +15,9 @@ from megam.db.store import FileRecord, Store
 from megam.domain.filenames import mac_path, phone_name, sanitize, unique_name
 from megam.domain.match import match_key
 from megam.domain.models import RemoteFile, Tags
-from megam.domain.parsing import parse_filename
 from megam.domain.ports import Device
 
-from .library import AUDIO, link, problem
+from .library import AUDIO, fill_from_name, link, problem
 
 log = logging.getLogger(__name__)
 # VLC lists an upload only once its library has taken it in: seconds, not at once
@@ -40,16 +39,24 @@ class IndexReport:
     unidentified: int = 0  # not linked to a track
     unreadable: int = 0  # tried again next time
     gone: int = 0
+    linked: int = 0  # indexed earlier, linked now
 
 
 def _read(device: Device, file: RemoteFile):
     try:
         with device.open(file) as stream:
             tags, codec, bitrate = read_remote(stream)
-        return file, tags, codec, bitrate, device.size(file)
+            size = stream.seek(0, 2)  # the exact size, without asking again
+        return file, tags, codec, bitrate, size
     except Exception as error:  # one bad file must not stop the index
         log.warning("cannot read %s: %s", file.name, error)
         return file, None, None, None, None
+
+
+def _track(store: Store, tags: Tags, filename: str, accept: bool) -> int | None:
+    full = fill_from_name(tags, filename)
+    complete = full.artist and full.album and full.title and full.number
+    return link(store, full) if complete and not problem(store, full, accept) else None
 
 
 def refresh(
@@ -68,6 +75,13 @@ def refresh(
             if path not in paths:
                 store.mark_deleted(record.id)
                 report.gone += 1
+    for record in store.files("phone"):  # known files: no need to read them again
+        if record.track_id or not (record.artist and record.album):
+            continue
+        track_id = _track(store, Tags(record.artist, record.album), _name(record.path), accept)
+        if track_id:
+            store.set_file_track(record.id, track_id)
+            report.linked += 1
     new = [f for f in listed if f.path not in known]
     with ThreadPoolExecutor(max_workers=6) as pool:
         for done, (file, tags, codec, bitrate, size) in enumerate(
@@ -77,16 +91,8 @@ def refresh(
             if tags is None:
                 report.unreadable += 1
                 continue
-            named = parse_filename(file.name).tags or Tags()
-            full = Tags(
-                tags.artist or named.artist,
-                tags.album or named.album,
-                tags.title or named.title,
-                tags.number or named.number,
-                tags.disc or named.disc or 1,
-            )
-            complete = full.artist and full.album and full.title and full.number
-            track_id = link(store, full) if complete and not problem(store, full, accept) else None
+            full = fill_from_name(tags, file.name)
+            track_id = _track(store, tags, file.name, accept)
             store.add_file(
                 "phone",
                 file.path,

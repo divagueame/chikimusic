@@ -163,3 +163,23 @@ def test_the_phone_is_given_time_to_list_an_upload(env):
     env.mac("One")
     env.server.listing_lag = 3
     assert len(env.upload(apply=True).verified) == 1 and env.mac_files() == []
+
+
+def test_old_files_without_title_tags_are_named_by_their_filename(env):
+    env.phone("07 - OUTRUN MYSELF.m4a", Tags("Jack", "Call"))
+    report = use.refresh(env.store, env.device)
+    assert (report.added, report.unidentified) == (1, 0)
+    (album,) = env.store.albums()
+    assert [(t.number, t.title) for t in env.store.tracks(album.id)] == [(7, "OUTRUN MYSELF")]
+
+
+def test_files_indexed_before_are_linked_without_reading_them_again(env):
+    env.phone("03 - Three.m4a", Tags("A", "B"))
+    use.refresh(env.store, env.device)
+    record = env.store.files("phone")[0]
+    env.store._write("UPDATE file SET track_id = NULL WHERE id = ?", record.id)
+    env.store._write("DELETE FROM track")
+    reads = env.server.reads
+    report = use.refresh(env.store, env.device)
+    assert report.linked == 1 and env.server.reads == reads
+    assert env.store.files("phone")[0].track_id

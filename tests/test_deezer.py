@@ -1,0 +1,108 @@
+import pytest
+
+from megam.adapters.deezer import DeezerCatalog
+from megam.adapters.fallback import Fallback
+from megam.adapters.musicbrainz import MetadataError
+from megam.domain.models import Album, Artist, Track
+from megam.domain.ports import MetadataProvider
+from tests.fakes import FakeMetadata
+
+
+def catalog(*answers, sleeps=None):
+    left = list(answers)
+    urls = []
+
+    def fetch(url, headers):
+        urls.append(url)
+        return 200, left.pop(0)
+
+    return DeezerCatalog(fetch, sleep=(sleeps if sleeps is not None else []).append), urls
+
+
+def test_artists_albums_and_tracks():
+    deezer, urls = catalog(
+        {
+            "data": [
+                {"id": 399, "name": "Radiohead", "nb_fan": 5, "nb_album": 45},
+                {"id": 8, "name": "Radiohead", "nb_fan": 1, "nb_album": 0},
+            ]
+        },
+        {
+            "data": [
+                {"id": 2, "title": "Later", "release_date": "2011-02-18", "record_type": "album"},
+                {"id": 3, "title": "A single", "release_date": "2008-01-01", "record_type": "single"},
+            ],
+            "next": "https://api.deezer.com/artist/399/albums?index=2",
+        },
+        {"data": [{"id": 1, "title": "Short", "release_date": "1992-01-01", "record_type": "ep"}]},
+        {"data": [{"title": "Airbag", "track_position": 1, "disk_number": 1, "duration": 287}]},
+    )
+    assert isinstance(deezer, MetadataProvider)
+    (artist,) = deezer.search_artists("Radiohead")
+    assert (artist.ref, artist.mbid, artist.disambiguation) == ("dz:399", None, "Deezer, 5 fans")
+    albums = deezer.albums(artist)
+    assert [(a.title, a.year, a.type, a.ref) for a in albums] == [
+        ("Short", 1992, "EP", "dz:1"),
+        ("Later", 2011, "Album", "dz:2"),
+    ]
+    assert deezer.tracks(albums[0]) == [Track("Airbag", 1, 1, 287)]
+    assert "/album/1/tracks" in urls[-1]
+
+
+def test_waits_when_over_quota_and_reports_other_errors():
+    sleeps = []
+    deezer, _ = catalog({"error": {"code": 4}}, {"data": []}, sleeps=sleeps)
+    assert deezer.search_artists("x") == [] and sleeps == [5]
+    deezer, _ = catalog({"error": {"code": 800, "message": "no data"}})
+    with pytest.raises(MetadataError, match="no data"):
+        deezer.search_artists("x")
+
+
+class Busy:
+    calls = 0
+
+    def search_artists(self, *_):
+        self.calls += 1
+        raise MetadataError("MusicBrainz is busy")
+
+    albums = tracks = search_artists
+
+
+MB_ARTIST = Artist("Radiohead", mbid="a-1")
+DZ_ARTIST = Artist("Radiohead", ref="dz:399")
+
+
+def second(*albums, artists=(DZ_ARTIST,)):
+    return FakeMetadata(artists, albums, [Track("Airbag", 1)])
+
+
+def test_first_catalogue_is_used_while_it_answers():
+    first = FakeMetadata([MB_ARTIST])
+    assert Fallback(first, second()).search_artists("radiohead") == [MB_ARTIST]
+
+
+def test_falls_back_and_stops_asking_the_broken_one():
+    busy = Busy()
+    both = Fallback(busy, second(Album(DZ_ARTIST, "OK Computer", 1997, ref="dz:1")))
+    (artist,) = both.search_artists("radiohead")
+    (album,) = both.albums(artist)
+    assert artist == DZ_ARTIST and both.tracks(album) and busy.calls == 1
+
+
+def test_a_musicbrainz_record_is_looked_up_by_name():
+    editions = (
+        Album(DZ_ARTIST, "OK Computer", 1997, ref="dz:1"),
+        Album(DZ_ARTIST, "OK Computer", 2009, ref="dz:2"),
+    )
+    both = Fallback(Busy(), second(*editions))
+    assert [a.artist for a in both.albums(MB_ARTIST)] == [MB_ARTIST, MB_ARTIST]
+    assert both.tracks(Album(MB_ARTIST, "OK computer", 1997, mbid="g-1"))  # year decides
+    with pytest.raises(MetadataError, match="busy.*2 albums"):
+        both.tracks(Album(MB_ARTIST, "OK Computer", mbid="g-1"))
+
+
+def test_two_artists_of_that_name_are_not_guessed():
+    other = Artist("Radiohead", ref="dz:7")
+    both = Fallback(Busy(), second(artists=(DZ_ARTIST, other)))
+    with pytest.raises(MetadataError, match="2 artists"):
+        both.albums(MB_ARTIST)

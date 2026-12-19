@@ -76,17 +76,17 @@ def _get_album(config: Config, args) -> int:
     matches = [
         a
         for a in albums
-        if (a.mbid == args.album_mbid if args.album_mbid else match_key(a.title) == match_key(args.title))
+        if (args.album_mbid in (a.mbid, a.ref) if args.album_mbid else match_key(a.title) == match_key(args.title))
     ]
     if len(matches) != 1:
         _say(f"no single album called {args.title!r}; use --album-mbid")
         for a in matches or albums:
-            _say(f"  {a.mbid}  {a.year or '    '}  {a.title} ({a.type.lower()})")
+            _say(f"  {a.mbid or a.ref}  {a.year or '    '}  {a.title} ({a.type.lower()})")
         return 1
     album = matches[0]
     tracks = metadata.tracks(album)
     if not tracks:
-        _say("MusicBrainz has no tracklist for this album")
+        _say("no tracklist found for this album")
         return 1
 
     source = common.make_source(config)

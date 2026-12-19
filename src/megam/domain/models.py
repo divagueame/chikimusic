@@ -10,6 +10,7 @@ class Artist:
     mbid: str | None = None
     id: int | None = None  # database id
     disambiguation: str = ""
+    ref: str = ""  # id in a catalogue other than MusicBrainz; not stored
 
 
 @dataclass(frozen=True)
@@ -20,6 +21,7 @@ class Album:
     type: str = "Album"
     mbid: str | None = None  # MusicBrainz release-group id
     id: int | None = None
+    ref: str = ""  # as Artist.ref
 
 
 @dataclass(frozen=True)

@@ -7,7 +7,7 @@ import urllib.error
 import urllib.request
 from collections import Counter
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 
 from megam.domain.models import Album, Artist, Track
 
@@ -28,7 +28,8 @@ def http_json(url: str, headers: dict) -> tuple[int, dict]:
     except urllib.error.HTTPError as error:
         return error.code, {}
     except (OSError, ValueError) as error:
-        raise MetadataError(f"MusicBrainz unreachable: {error}") from error
+        host = urlparse(url).netloc
+        raise MetadataError(f"{host} unreachable: {error}") from error
 
 
 class MusicBrainz:
@@ -39,7 +40,9 @@ class MusicBrainz:
         sleep=time.sleep,
         clock=time.monotonic,
         throttle_file: Path | None = None,  # shared by every megam process
+        attempts: int = ATTEMPTS,
     ):
+        self._attempts = attempts
         self._throttle_file = throttle_file
         self._headers = {"User-Agent": f"megam/0.1 ({contact})", "Accept": "application/json"}
         self._fetch, self._sleep, self._clock = fetch, sleep, clock
@@ -71,7 +74,7 @@ class MusicBrainz:
         url = f"{API}{path}?{urlencode(params | {'fmt': 'json'})}"
         if url in self._cache:
             return self._cache[url]
-        for attempt in range(1, ATTEMPTS + 1):
+        for attempt in range(1, self._attempts + 1):
             self._wait_turn()
             status, body = self._fetch(url, self._headers)
             if status == 200 and "error" not in body:
@@ -79,7 +82,7 @@ class MusicBrainz:
                 return body
             if status not in (200, 429, 503):
                 raise MetadataError(f"MusicBrainz returned HTTP {status}")
-            if attempt < ATTEMPTS:
+            if attempt < self._attempts:
                 self._sleep(2 * attempt)
         raise MetadataError("MusicBrainz is busy, try again later")
 

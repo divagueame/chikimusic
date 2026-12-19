@@ -26,7 +26,7 @@ class OwnedAlbum:
 def resolve_artist(metadata: MetadataProvider, name: str, mbid: str | None = None) -> Artist:
     found = metadata.search_artists(name)
     if mbid:
-        matches = [a for a in found if a.mbid == mbid]
+        matches = [a for a in found if mbid in (a.mbid, a.ref)]
     else:
         matches = [a for a in found if match_key(a.name) == match_key(name)]
     if len(matches) != 1:

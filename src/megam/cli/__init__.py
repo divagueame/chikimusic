@@ -41,6 +41,7 @@ def _search_albums(config: Config, args) -> int:
         rows = [
             {
                 "mbid": a.album.mbid,
+                "ref": a.album.ref,
                 "title": a.album.title,
                 "year": a.album.year,
                 "type": a.album.type,

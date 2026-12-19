@@ -1,13 +1,14 @@
 """Download the tracks of an album that are not owned yet."""
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
 from megam.adapters.tags import write_tags
 from megam.db.store import Store
 from megam.domain.filenames import mac_path, unique_name
+from megam.domain.match import match_key
 from megam.domain.matching import Matching
 from megam.domain.models import Album, SourceTrack, Tags, Track
 from megam.domain.ports import AudioSource, CoverProvider
@@ -28,7 +29,38 @@ class Report:
         return not self.missing and not self.failed
 
 
+def _stored(store: Store, album: Album, tracks: list[Track]) -> Album | None:
+    """The record of this album as another catalogue gave it, if the tracklists agree."""
+    if album.mbid and (same := [a for a in store.albums() if a.mbid == album.mbid]):
+        return same[0]
+    wanted = {(t.disc, t.number): match_key(t.title) for t in tracks}
+    found = []
+    for artist in store.find_artists(album.artist.name):
+        if artist.mbid and album.artist.mbid and artist.mbid != album.artist.mbid:
+            continue
+        for old in store.find_albums(artist.id, album.title):
+            if old.mbid and album.mbid:
+                continue
+            shared = [t for t in store.tracks(old.id) if (t.disc, t.number) in wanted]
+            if shared and all(match_key(t.title) == wanted[t.disc, t.number] for t in shared):
+                found.append(old)
+    return found[0] if len(found) == 1 else None
+
+
 def save(store: Store, album: Album, tracks: list[Track]) -> tuple[Album, list[Track]]:
+    if old := _stored(store, album, tracks):
+        artist, mbid = old.artist, album.artist.mbid
+        if mbid and not artist.mbid:
+            if not any(a.mbid == mbid for a in store.find_artists(artist.name)):
+                artist = store.save_artist(replace(artist, mbid=mbid))
+        album = replace(
+            album, id=old.id, artist=artist, mbid=album.mbid or old.mbid,
+            year=album.year or old.year,
+        )
+    elif not album.artist.mbid:
+        known = [a for a in store.find_artists(album.artist.name) if not a.mbid]
+        if known:
+            album = replace(album, artist=known[0])
     saved = store.save_album(album)
     return saved, [store.save_track(saved.id, t) for t in tracks]
 

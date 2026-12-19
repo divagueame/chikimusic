@@ -1,0 +1,74 @@
+"""Deezer's public catalogue: no key needed, no MusicBrainz ids."""
+
+import time
+from urllib.parse import urlencode
+
+from megam.domain.models import Album, Artist, Track
+
+from .musicbrainz import MetadataError, http_json
+
+API = "https://api.deezer.com/"
+QUOTA = 4  # Deezer's error code for too many requests
+_HEADERS = {"User-Agent": "megam/0.1", "Accept": "application/json"}
+
+
+def _id(ref: str) -> str:
+    return ref.removeprefix("dz:")
+
+
+class DeezerCatalog:
+    def __init__(self, fetch=http_json, sleep=time.sleep):
+        self._fetch, self._sleep = fetch, sleep
+
+    def _get(self, url: str) -> dict:
+        for attempt in (1, 2, 3):
+            status, body = self._fetch(url, _HEADERS)
+            error = body.get("error")
+            if status == 200 and not error:
+                return body
+            if status != 429 and not (error and error.get("code") == QUOTA):
+                detail = error.get("message") if error else f"HTTP {status}"
+                raise MetadataError(f"Deezer: {detail}")
+            if attempt < 3:
+                self._sleep(5)
+        raise MetadataError("Deezer is over its request limit, try again later")
+
+    def _list(self, path: str, **params) -> list[dict]:
+        url, items = f"{API}{path}?{urlencode(params | {'limit': 100})}", []
+        while url:
+            body = self._get(url)
+            items += body.get("data", [])
+            url = body.get("next")
+        return items
+
+    def search_artists(self, query: str) -> list[Artist]:
+        body = self._get(f"{API}search/artist?{urlencode({'q': query, 'limit': 10})}")
+        return [
+            Artist(
+                a["name"],
+                disambiguation=f"Deezer, {a.get('nb_fan', 0)} fans",
+                ref=f"dz:{a['id']}",
+            )
+            for a in body.get("data", [])
+            if a.get("nb_album", 1)  # empty namesakes would only make a choice ambiguous
+        ]
+
+    def albums(self, artist: Artist) -> list[Album]:
+        albums = [
+            Album(
+                artist,
+                a["title"],
+                int(a["release_date"][:4]) if a.get("release_date") else None,
+                "EP" if a["record_type"] == "ep" else "Album",
+                ref=f"dz:{a['id']}",
+            )
+            for a in self._list(f"artist/{_id(artist.ref)}/albums")
+            if a.get("record_type") in ("album", "ep")
+        ]
+        return sorted(albums, key=lambda a: (a.year is None, a.year, a.title))
+
+    def tracks(self, album: Album) -> list[Track]:
+        return [
+            Track(t["title"], t["track_position"], t.get("disk_number", 1), t.get("duration"))
+            for t in self._list(f"album/{_id(album.ref)}/tracks")
+        ]

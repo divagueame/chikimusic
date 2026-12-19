@@ -146,3 +146,27 @@ def test_a_stand_in_cover_is_said_once(app, monkeypatch):
     monkeypatch.setattr(common, "make_cover", lambda c: Stand())
     code, out = app.run("--pick", "1")
     assert code == 0 and "cover: artist picture" in out and len(asked) == 1
+
+
+def test_the_same_album_from_another_catalogue_is_one_record(tmp_path):
+    from megam.db.store import Store
+    from megam.domain.models import Album, Artist, Track
+    from megam.usecases.get import save
+
+    tracks = [Track("One", 1), Track("Two", 2)]
+    from_deezer = Album(Artist("A", ref="dz:1"), "B", 2000, ref="dz:2")
+    from_mb = Album(Artist("A", mbid="a-1"), "B", 2000, mbid="g-1")
+    with Store(tmp_path / "m.db") as store:
+        for first, then in ((from_deezer, from_mb), (from_mb, from_deezer)):
+            album, saved = save(store, first, tracks)
+            again, resaved = save(store, then, tracks)
+            assert (again.id, [t.id for t in resaved]) == (album.id, [t.id for t in saved])
+            assert save(store, from_mb, tracks)[0].mbid == "g-1"
+            assert len(store.albums()) == 1 and len(store.find_artists("A")) == 1
+            store._write("DELETE FROM track")
+            store._write("DELETE FROM album")
+            store._write("DELETE FROM artist")
+
+        save(store, from_deezer, tracks)
+        save(store, from_mb, [Track("Other", 1)])  # different tracks: not the same album
+        assert len(store.albums()) == 2

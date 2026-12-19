@@ -41,3 +41,10 @@ SQLite through the standard library, no ORM.
 - One access module. Short transactions. WAL mode, so CLI and TUI can run together.
 - Per-track progress is the `file` rows; `job` keeps the playlist used. A job whose
   process has died is marked failed when the database is next opened.
+
+## Two catalogues
+
+MusicBrainz is asked first; when it fails, Deezer. Deezer records have no MusicBrainz id
+(`ref`, such as `dz:399`, is only for choosing on the command line). One exception to
+rule 5: two records with the same artist and album names, at most one MusicBrainz id and
+agreeing tracklists are saved as one, so an album is not downloaded twice.

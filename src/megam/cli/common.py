@@ -1,6 +1,8 @@
 """Building the real modules, and printing shared by the commands."""
 
 from megam.adapters.cover import chain
+from megam.adapters.deezer import DeezerCatalog
+from megam.adapters.fallback import Fallback
 from megam.adapters.musicbrainz import MusicBrainz
 from megam.adapters.vlc import Vlc
 from megam.adapters.youtube import YouTube
@@ -9,7 +11,8 @@ from megam.config import Config
 
 def make_metadata(config: Config):
     lock = config.db_path.with_name("musicbrainz.lock")
-    return MusicBrainz(config.require("contact"), throttle_file=lock)
+    brainz = MusicBrainz(config.require("contact"), throttle_file=lock, attempts=3)
+    return Fallback(brainz, DeezerCatalog())
 
 
 def make_source(config: Config):
@@ -26,4 +29,4 @@ def make_device(config: Config):
 
 def artist_line(artist) -> str:
     note = f" ({artist.disambiguation})" if artist.disambiguation else ""
-    return f"{artist.mbid}  {artist.name}{note}"
+    return f"{artist.mbid or artist.ref}  {artist.name}{note}"

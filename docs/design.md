@@ -16,7 +16,8 @@
    Normalize to NFC (the phone listing has decomposed accents).
    At most 200 bytes per name, keeping the extension.
 8. Phone name (flat folder): `Artist - Album - 01 - Title.ext`.
-9. On a collision (case-insensitive), add a short id: `[a1b2]`. Never overwrite.
+9. On a collision (case-insensitive), add a short id: `[a1b2]`, a hash of a stable value,
+   never random. Never overwrite. A file already recorded is never renamed by a scan.
 10. Reading unknown files: tags first, then `Artist - Album - NN - Title`, else unidentified.
     If ` - ` allows more than one split, it is ambiguous: ask.
 11. Every naming bug gets a case in one shared test table.
@@ -31,10 +32,12 @@ SQLite through the standard library, no ORM.
 | `album` | id, artist_id, mbid?, title, year, type, match_key |
 | `track` | id, album_id, disc, number, title, duration |
 | `file` | id, track_id?, location (mac/phone), path, size, codec, bitrate, source_url, downloaded_at, verified_at, deleted_at |
-| `job` | id, kind, album_id?, state (pending/running/done/failed), error, created_at |
+| `job` | id, kind, album_id?, state (pending/running/done/failed), error, created_at, source_url (playlist), pid |
 
 - Downloaded means the track has a live file, missing means it has none, failed is
   recorded in `job`. No duplicate status flags.
 - `(location, path)` is unique among files not deleted. A delete sets `deleted_at`, so history stays.
 - Schema version in `user_version`. Back up the database before a migration.
-- One access module. Short transactions.
+- One access module. Short transactions. WAL mode, so CLI and TUI can run together.
+- Per-track progress is the `file` rows; `job` keeps the playlist used. A job whose
+  process has died is marked failed when the database is next opened.

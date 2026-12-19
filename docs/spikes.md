@@ -6,13 +6,15 @@
   lists playlists in about a second. Track count is not included.
 - Listing one playlist (flat) takes about a second and gives each video's title,
   duration and URL. Enough to score candidates without downloading.
-- Format `bestaudio[ext=m4a]` gives AAC about 128 kbps in m4a, no re-encode
+- Format `bestaudio[ext=m4a]/bestaudio/best` (falls back to opus) gives AAC about 128 kbps in m4a, no re-encode
   (checked on *Big Buck Bunny*).
 - Progress hooks report `downloading` and `finished`. Raising inside a hook cancels.
 - The video thumbnail is often WebP; `https://i.ytimg.com/vi/<id>/hqdefault.jpg` is JPEG.
 
 - YouTube sometimes answers 403 on the media URL; a new attempt works, so downloads
   are tried 3 times.
+
+- A video thumbnail is often a frame, not the cover, so it is not used as one.
 
 ## MusicBrainz
 

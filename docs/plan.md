@@ -2,7 +2,10 @@
 
 Code goes in `src/megam/{domain,db,adapters,usecases,cli,tui}`; `tests/` mirrors it.
 Every level ends in something testable. "Needs" lists direct prerequisites; tasks
-whose needs are met can run in parallel. Spikes 3.0 and 6.0 can start on day one.
+whose needs are met can run in parallel.
+
+**Blocking L6-L8: spike 6.0 needs the user's phone with VLC WiFi sharing on.**
+The fake server is only as good as that spike.
 
 ## L0 Contracts (one agent)
 
@@ -33,9 +36,9 @@ whose needs are met can run in parallel. Spikes 3.0 and 6.0 can start on day one
 | Done | ID | Task | Needs | Done when |
 |---|---|---|---|---|
 | [x] | 3.0 | Spike: yt-dlp playlists and formats | - | findings written in docs |
-| [x] | 3.1 | Playlist candidates and scoring | 0.2, 3.0 | correct playlist ranks first |
+| [x] | 3.1 | Playlist candidates and scoring | 0.2, 3.0 | recorded search: correct playlist ranks first, 5 listed |
 | [x] | 3.2 | Downloader: temp folder, cancel, resume | 0.2, 3.0 | fake tests and one real run |
-| [x] | 3.3 | Job records | 1.4 | failures visible and retryable |
+| [x] | 3.3 | Job records | 1.4 | failures visible and retryable; playlist kept; crashed jobs end as failed |
 | [x] | 3.4 | `get album` command | 1.2, 2.2, 3.1, 3.2, 3.3 | end to end with fakes |
 
 ## L4 Tags
@@ -43,8 +46,8 @@ whose needs are met can run in parallel. Spikes 3.0 and 6.0 can start on day one
 | Done | ID | Task | Needs | Done when |
 |---|---|---|---|---|
 | [x] | 4.1 | Tag writer and reader | 0.2 | tags read back for each format |
-| [x] | 4.2 | Cover art chain | 0.2, 0.3 | fallback order test |
-| [x] | 4.3 | Track matching | 1.1 | gaps and extras flagged |
+| [x] | 4.2 | Cover art chain | 0.2, 0.3 | archive cover or "no cover"; no thumbnail guessing |
+| [x] | 4.3 | Track matching (pure function over `SourceTrack` from 0.2) | 0.2, 1.1 | gaps and extras flagged |
 | [ ] | 4.4 | Wire tags and cover into `get album` | 3.4, 4.1, 4.2, 4.3 | one real album is correct |
 
 ## L5 Library
@@ -69,7 +72,7 @@ whose needs are met can run in parallel. Spikes 3.0 and 6.0 can start on day one
 
 | Done | ID | Task | Needs | Done when |
 |---|---|---|---|---|
-| [ ] | 7.1 | Upload, verify, then delete local | 1.2, 6.3 | a failure midway loses nothing |
+| [ ] | 7.1 | Upload, verify, then delete local | 1.2, 6.3 | delete local only on exact size match; size unknown or different keeps it; a failure midway loses nothing |
 | [ ] | 7.2 | Download from phone | 6.3 | nothing preselected |
 | [ ] | 7.3 | Remove, de-duplicate, `--dry-run` | 6.3 | only listed files are deleted |
 
@@ -86,6 +89,9 @@ whose needs are met can run in parallel. Spikes 3.0 and 6.0 can start on day one
 Fetch missing tracks, convert formats, repair folders, GUI. Planned when reached.
 
 ## Rules for parallel agents
+
+Little here is really parallel: `get album` and the CLI entry are shared by 3.4,
+4.4, 5.4 and 8.2, so those run one at a time. Plan on working serially.
 
 - Finish and freeze L0 before splitting work. Changes to models, interfaces or
   database schema go through the lead.

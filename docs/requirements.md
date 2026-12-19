@@ -29,10 +29,10 @@ Task numbers refer to [plan.md](plan.md).
 | Download | yt-dlp breaks when YouTube changes; interrupted files | Easy upgrade; download to a temp folder, move when complete; record errors |
 | Quality | Source is lossy; converting to mp3 128k (as `musik` does) loses more | Keep original audio (m4a preferred), no re-encode; record codec and bitrate |
 | Tracklist match | Video titles noisy; order differs; releases of one album differ | Match by title and duration; flag unmatched tracks, don't guess |
-| Cover art | Web scraping is fragile and can attach a wrong image | Cover Art Archive, then thumbnail; no scraping |
-| Phone connection | IP changes; VLC probably has to stay open (to verify); server has no password | Host in config (a `.local` name may work); clear offline state; home network only |
+| Cover art | Web scraping is fragile and can attach a wrong image | Cover Art Archive only, else report "no cover"; no thumbnails, no scraping |
+| Phone connection | IP changes; VLC probably has to stay open (to verify); server has no password | Host in config (a `.local` name may work); clear offline state. Anyone on the LAN can delete files through VLC itself, so megam cannot guard it: share only on a trusted network and switch sharing off after use |
 | Phone index | Listing has no artist/album; first tag read is slow | Read tags once, cache in the database, resumable |
-| Phone upload/delete | One flat folder, so names can clash; listed size is rounded | Spike first; unique names; verify each file; delete only verified |
+| Phone upload/delete | One flat folder, so names can clash; listed size is rounded | Spike first; unique names; delete local only on exact size match, unknown size keeps it |
 | Phone as master | Losing the phone loses the music | Database keeps source URLs for re-download; this is not a backup |
 | Import old files | Missing or wrong tags | Unknown stays "unidentified"; nothing moves without a preview |
 | Database | Drifts from reality | Disk and phone decide what exists; `scan` reconciles |

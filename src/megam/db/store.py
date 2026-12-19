@@ -199,6 +199,22 @@ class Store:
         rows = self._rows("SELECT * FROM track WHERE album_id = ? ORDER BY disc, number", album_id)
         return [Track(r["title"], r["number"], r["disc"], r["duration"], r["id"]) for r in rows]
 
+    def album_locations(self, album: Album) -> tuple[set[str], set[str]]:
+        """Where the album has live files: (certain, only a name match without ids)."""
+        rows = self._rows(
+            "SELECT DISTINCT f.location, al.mbid, al.match_key AS album, ar.match_key AS artist"
+            " FROM file f JOIN track t ON t.id = f.track_id JOIN album al ON al.id = t.album_id"
+            " JOIN artist ar ON ar.id = al.artist_id WHERE f.deleted_at IS NULL"
+        )
+        keys = (match_key(album.title), match_key(album.artist.name))
+        sure = {r["location"] for r in rows if album.mbid and r["mbid"] == album.mbid}
+        maybe = {
+            r["location"]
+            for r in rows
+            if (r["album"], r["artist"]) == keys and (not r["mbid"] or not album.mbid)
+        }
+        return sure, maybe - sure
+
     def add_file(
         self,
         location: str,

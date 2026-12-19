@@ -1,31 +1,113 @@
 """Command line entry point."""
 
 import argparse
+import json
 import logging
 import sys
 from dataclasses import asdict
 from importlib.metadata import version
 
-from megam.config import ConfigError, load
+from megam.adapters.musicbrainz import MetadataError, MusicBrainz
+from megam.config import Config, ConfigError, load
+from megam.db.store import Store
+from megam.usecases import search
 
 
-def main(argv: list[str] | None = None) -> int:
+def make_metadata(config: Config):
+    return MusicBrainz(config.require("contact"))
+
+
+def _show_config(config: Config, args) -> int:
+    for name, value in asdict(config).items():
+        print(f"{name} = {value if value is not None else '(not set)'}")
+    return 0
+
+
+def _artist_line(artist) -> str:
+    note = f" ({artist.disambiguation})" if artist.disambiguation else ""
+    return f"{artist.mbid}  {artist.name}{note}"
+
+
+def _search_artist(config: Config, args) -> int:
+    artists = make_metadata(config).search_artists(args.name)
+    if args.json:
+        print(json.dumps([asdict(a) for a in artists], ensure_ascii=False))
+    else:
+        print("\n".join(map(_artist_line, artists)) or "no artist found")
+    return 0 if artists else 1
+
+
+def _search_albums(config: Config, args) -> int:
+    metadata = make_metadata(config)
+    artist = search.resolve_artist(metadata, args.name, args.mbid)
+    with Store(config.db_path) as store:
+        albums = search.albums_with_ownership(metadata, store, artist)
+    if args.json:
+        rows = [
+            {
+                "mbid": a.album.mbid,
+                "title": a.album.title,
+                "year": a.album.year,
+                "type": a.album.type,
+                "owned": a.owned,
+                "maybe": a.maybe,
+            }
+            for a in albums
+        ]
+        print(json.dumps(rows, ensure_ascii=False))
+        return 0
+    for item in albums:
+        album = item.album
+        marks = item.owned + [f"{m}?" for m in item.maybe]
+        kind = "" if album.type == "Album" else f" ({album.type.lower()})"
+        owned = f"  [{', '.join(marks)}]" if marks else ""
+        print(f"{album.year or '    '}  {album.title}{kind}{owned}")
+    return 0
+
+
+def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="megam", description="Private music manager.")
     parser.add_argument("--version", action="version", version=f"megam {version('megam')}")
     parser.add_argument("-v", "--verbose", action="store_true", help="show debug messages")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("config", help="show the settings in use")
 
-    args = parser.parse_args(argv)
+    def command(group, name, run, help_):
+        sub = group.add_parser(name, help=help_)
+        sub.set_defaults(run=run)
+        return sub
+
+    command(commands, "config", _show_config, "show the settings in use")
+
+    searching = commands.add_parser("search", help="look up artists and albums")
+    kinds = searching.add_subparsers(dest="kind", required=True)
+    for name, run, help_ in (
+        ("artist", _search_artist, "artists matching a name"),
+        ("albums", _search_albums, "albums of an artist, with owned markers"),
+    ):
+        sub = command(kinds, name, run, help_)
+        sub.add_argument("name")
+        sub.add_argument("--json", action="store_true")
+        if name == "albums":
+            sub.add_argument("--mbid", help="choose between artists with the same name")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.WARNING,
         format="%(levelname)s %(name)s: %(message)s",
     )
     try:
-        config = load()
+        return args.run(load(), args)
+    except search.ArtistNotResolved as error:
+        print(f"megam: no single artist called {error.name!r}; use --mbid", file=sys.stderr)
+        for artist in error.candidates:
+            print(f"  {_artist_line(artist)}", file=sys.stderr)
+        return 1
     except ConfigError as error:
         print(f"megam: {error}", file=sys.stderr)
         return 2
-    for name, value in asdict(config).items():
-        print(f"{name} = {value if value is not None else '(not set)'}")
-    return 0
+    except MetadataError as error:
+        print(f"megam: {error}", file=sys.stderr)
+        return 1

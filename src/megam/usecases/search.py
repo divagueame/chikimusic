@@ -1,0 +1,44 @@
+"""Find artists and albums, marking what is already owned."""
+
+from dataclasses import dataclass
+
+from megam.db.store import Store
+from megam.domain.match import match_key
+from megam.domain.models import Album, Artist
+from megam.domain.ports import MetadataProvider
+
+
+class ArtistNotResolved(Exception):
+    """No single obvious artist: the user has to choose from `candidates`."""
+
+    def __init__(self, name: str, candidates: list[Artist]):
+        super().__init__(name)
+        self.name, self.candidates = name, candidates
+
+
+@dataclass(frozen=True)
+class OwnedAlbum:
+    album: Album
+    owned: list[str]  # locations
+    maybe: list[str]  # locations of an equally named album without ids
+
+
+def resolve_artist(metadata: MetadataProvider, name: str, mbid: str | None = None) -> Artist:
+    found = metadata.search_artists(name)
+    if mbid:
+        matches = [a for a in found if a.mbid == mbid]
+    else:
+        matches = [a for a in found if match_key(a.name) == match_key(name)]
+    if len(matches) != 1:
+        raise ArtistNotResolved(name, matches or found)
+    return matches[0]
+
+
+def albums_with_ownership(
+    metadata: MetadataProvider, store: Store, artist: Artist
+) -> list[OwnedAlbum]:
+    result = []
+    for album in metadata.albums(artist):
+        sure, maybe = store.album_locations(album)
+        result.append(OwnedAlbum(album, sorted(sure), sorted(maybe)))
+    return result

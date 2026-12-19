@@ -1,0 +1,41 @@
+# megam
+
+Private, single-user music manager. A from-scratch rebuild of `musik`.
+
+## Goal
+
+Find albums, download them, tag them properly and keep them on my phone,
+without ever losing a file by accident.
+
+## Why rebuild
+
+`musik` works, but it is one large file with no tests. Screens, network and file
+handling are mixed, and uploading can delete music that never reached the phone.
+
+## Features
+
+- Search an artist, see albums, pick the right YouTube playlist, download
+- Search playlists by name, or download a list of `Artist - Album` lines
+- Tag tracks: artist, album, title, track number, cover
+- Manage the phone (VLC iOS over WiFi): upload, download, remove, de-duplicate, export list
+- Track in a database what was downloaded, what is missing or failed, and in which quality
+
+## Principles
+
+- Never delete a source before the copy is verified
+- Destructive actions show a preview; nothing is preselected
+- UI-free core: CLI first, then a TUI, maybe a GUI later
+- Metadata, sources, covers and devices are replaceable modules
+- The phone holds the master copy; the Mac is staging plus the database
+
+## Stack
+
+Python, yt-dlp, mutagen, SQLite, Textual (TUI, later).
+
+## Status
+
+Planning. No code yet.
+
+- [Requirements and risks](docs/requirements.md)
+- [Naming rules and database](docs/design.md)
+- [Task plan and agent rules](docs/plan.md)

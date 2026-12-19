@@ -1,0 +1,102 @@
+# Task plan
+
+Code goes in `src/megam/{domain,db,adapters,usecases,cli,tui}`; `tests/` mirrors it.
+Every level ends in something testable. "Needs" lists direct prerequisites; tasks
+whose needs are met can run in parallel. Spikes 3.0 and 6.0 can start on day one.
+
+## L0 Contracts (one agent)
+
+| Done | ID | Task | Needs | Done when |
+|---|---|---|---|---|
+| [ ] | 0.1 | Skeleton, test runner, CLI entry | - | empty test run passes |
+| [ ] | 0.2 | Domain models and interfaces (metadata, source, cover, device) | 0.1 | imports, fakes work |
+| [ ] | 0.3 | Config and env validation, logging | 0.1 | missing setting gives a clear error |
+
+## L1 Names and data
+
+| Done | ID | Task | Needs | Done when |
+|---|---|---|---|---|
+| [ ] | 1.1 | Match key | 0.2 | case table passes |
+| [ ] | 1.2 | File names, collisions | 0.2 | case table passes |
+| [ ] | 1.3 | Filename parser | 0.2 | ambiguous cases reported |
+| [ ] | 1.4 | Database schema and access | 0.2 | CRUD and migration tests pass |
+
+## L2 Search
+
+| Done | ID | Task | Needs | Done when |
+|---|---|---|---|---|
+| [ ] | 2.1 | MusicBrainz adapter (rate limit, cache) | 0.2, 0.3 | tests on recorded responses |
+| [ ] | 2.2 | `search artist/albums` command, owned markers | 2.1, 1.1, 1.4 | `--json` output test |
+
+## L3 Download
+
+| Done | ID | Task | Needs | Done when |
+|---|---|---|---|---|
+| [ ] | 3.0 | Spike: yt-dlp playlists and formats | - | findings written in docs |
+| [ ] | 3.1 | Playlist candidates and scoring | 0.2, 3.0 | correct playlist ranks first |
+| [ ] | 3.2 | Downloader: temp folder, cancel, resume | 0.2, 3.0 | fake tests and one real run |
+| [ ] | 3.3 | Job records | 1.4 | failures visible and retryable |
+| [ ] | 3.4 | `get album` command | 1.2, 2.2, 3.1, 3.2, 3.3 | end to end with fakes |
+
+## L4 Tags
+
+| Done | ID | Task | Needs | Done when |
+|---|---|---|---|---|
+| [ ] | 4.1 | Tag writer and reader | 0.2 | tags read back for each format |
+| [ ] | 4.2 | Cover art chain | 0.2, 0.3 | fallback order test |
+| [ ] | 4.3 | Track matching | 1.1 | gaps and extras flagged |
+| [ ] | 4.4 | Wire tags and cover into `get album` | 3.4, 4.1, 4.2, 4.3 | one real album is correct |
+
+## L5 Library
+
+| Done | ID | Task | Needs | Done when |
+|---|---|---|---|---|
+| [ ] | 5.1 | Scan and reconcile | 1.3, 1.4, 4.1 | a second scan changes nothing |
+| [ ] | 5.2 | Import old folders, with preview | 1.2, 5.1 | dry run, no duplicates |
+| [ ] | 5.3 | `status`: owned, missing, failed, quality | 3.3, 5.1 | query tests |
+| [ ] | 5.4 | Batch list, playlist name search | 4.4 | skips owned albums |
+
+## L6 Phone, read only
+
+| Done | ID | Task | Needs | Done when |
+|---|---|---|---|---|
+| [ ] | 6.0 | Spike on the real phone | - | endpoints and size check documented |
+| [ ] | 6.1 | Fake VLC server | 6.0 | behaves as the spike found |
+| [ ] | 6.2 | VLC adapter: status, list, read tags | 0.2, 6.1 | contract tests |
+| [ ] | 6.3 | Phone index, export list | 1.3, 1.4, 6.2 | second run reads no files |
+
+## L7 Phone, writes
+
+| Done | ID | Task | Needs | Done when |
+|---|---|---|---|---|
+| [ ] | 7.1 | Upload, verify, then delete local | 1.2, 6.3 | a failure midway loses nothing |
+| [ ] | 7.2 | Download from phone | 6.3 | nothing preselected |
+| [ ] | 7.3 | Remove, de-duplicate, `--dry-run` | 6.3 | only listed files are deleted |
+
+## L8 TUI
+
+| Done | ID | Task | Needs | Done when |
+|---|---|---|---|---|
+| [ ] | 8.1 | Shell and job view | 3.3 | navigation test |
+| [ ] | 8.2 | Get flow | 8.1, 4.4 | uses the same use cases as the CLI |
+| [ ] | 8.3 | Phone flow | 8.1, 7.1, 7.2, 7.3 | delete needs confirmation |
+
+## L9 Later
+
+Fetch missing tracks, convert formats, repair folders, GUI. Planned when reached.
+
+## Rules for parallel agents
+
+- Finish and freeze L0 before splitting work. Changes to models, interfaces or
+  database schema go through the lead.
+- One task is one module plus its tests, in its own git worktree. No edits outside its files.
+- Tasks that share a file (CLI entry, `get album`) run one after another.
+- Test first. No real network or phone in tests (spikes excepted). Delete only in temp folders.
+- A brief contains: task ID, allowed paths, the relevant guideline, the test command.
+- The lead reviews, runs the full test suite and ticks the task. At most 3-4 agents at once.
+
+## Open decisions (defaults apply unless changed)
+
+- Keep the original audio instead of converting to mp3.
+- Phone support (L6-L7) comes before the TUI (L8).
+- The MusicBrainz dumps in `musik/data/` are not used.

@@ -1,0 +1,448 @@
+{
+ "release-count": 4,
+ "releases": [
+  {
+   "date": "2010-05-26",
+   "status": "Official",
+   "media": [
+    {
+     "position": 1,
+     "format": "CD",
+     "tracks": [
+      {
+       "position": 1,
+       "title": "15 Step",
+       "length": 237000
+      },
+      {
+       "position": 2,
+       "title": "Bodysnatchers",
+       "length": 242000
+      },
+      {
+       "position": 3,
+       "title": "Nude",
+       "length": 255000
+      },
+      {
+       "position": 4,
+       "title": "Weird Fishes/Arpeggi",
+       "length": 318000
+      },
+      {
+       "position": 5,
+       "title": "All I Need",
+       "length": 229000
+      },
+      {
+       "position": 6,
+       "title": "Faust Arp",
+       "length": 130000
+      },
+      {
+       "position": 7,
+       "title": "Reckoner",
+       "length": 290000
+      },
+      {
+       "position": 8,
+       "title": "House of Cards",
+       "length": 328000
+      },
+      {
+       "position": 9,
+       "title": "Jigsaw Falling Into Place",
+       "length": 249000
+      },
+      {
+       "position": 10,
+       "title": "Videotape",
+       "length": 280000
+      }
+     ]
+    },
+    {
+     "position": 2,
+     "format": "CD",
+     "tracks": [
+      {
+       "position": 1,
+       "title": "Mk 1",
+       "length": 64000
+      },
+      {
+       "position": 2,
+       "title": "Down Is the New Up",
+       "length": 299000
+      },
+      {
+       "position": 3,
+       "title": "Go Slowly",
+       "length": 228000
+      },
+      {
+       "position": 4,
+       "title": "Mk 2",
+       "length": 53000
+      },
+      {
+       "position": 5,
+       "title": "Last Flowers",
+       "length": 267000
+      },
+      {
+       "position": 6,
+       "title": "Up on the Ladder",
+       "length": 257000
+      },
+      {
+       "position": 7,
+       "title": "Bangers + Mash",
+       "length": 200000
+      },
+      {
+       "position": 8,
+       "title": "4 Minute Warning",
+       "length": 246000
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "date": "2007-10-10",
+   "status": "Official",
+   "media": [
+    {
+     "position": 1,
+     "format": "Digital Media",
+     "tracks": [
+      {
+       "position": 1,
+       "title": "15 Step",
+       "length": 238120
+      },
+      {
+       "position": 2,
+       "title": "Bodysnatchers",
+       "length": 242293
+      },
+      {
+       "position": 3,
+       "title": "Nude",
+       "length": 255386
+      },
+      {
+       "position": 4,
+       "title": "Weird Fishes/Arpeggi",
+       "length": 318186
+      },
+      {
+       "position": 5,
+       "title": "All I Need",
+       "length": 228746
+      },
+      {
+       "position": 6,
+       "title": "Faust Arp",
+       "length": 129680
+      },
+      {
+       "position": 7,
+       "title": "Reckoner",
+       "length": 290213
+      },
+      {
+       "position": 8,
+       "title": "House of Cards",
+       "length": 328293
+      },
+      {
+       "position": 9,
+       "title": "Jigsaw Falling Into Place",
+       "length": 248893
+      },
+      {
+       "position": 10,
+       "title": "Videotape",
+       "length": 281800
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "date": "2007-12-03",
+   "status": "Official",
+   "media": [
+    {
+     "position": 1,
+     "format": "12\" Vinyl",
+     "tracks": [
+      {
+       "position": 1,
+       "title": "15 Step",
+       "length": 238000
+      },
+      {
+       "position": 2,
+       "title": "Bodysnatchers",
+       "length": 242000
+      },
+      {
+       "position": 3,
+       "title": "Nude",
+       "length": 255000
+      },
+      {
+       "position": 4,
+       "title": "Weird Fishes/Arpeggi",
+       "length": 318000
+      },
+      {
+       "position": 5,
+       "title": "All I Need",
+       "length": 229000
+      },
+      {
+       "position": 6,
+       "title": "Faust Arp",
+       "length": 130000
+      }
+     ]
+    },
+    {
+     "position": 2,
+     "format": "12\" Vinyl",
+     "tracks": [
+      {
+       "position": 1,
+       "title": "Reckoner",
+       "length": 290000
+      },
+      {
+       "position": 2,
+       "title": "House of Cards",
+       "length": 328000
+      },
+      {
+       "position": 3,
+       "title": "Jigsaw Falling Into Place",
+       "length": 249000
+      },
+      {
+       "position": 4,
+       "title": "Videotape",
+       "length": 282000
+      }
+     ]
+    },
+    {
+     "position": 3,
+     "format": "CD",
+     "tracks": [
+      {
+       "position": 1,
+       "title": "15 Step",
+       "length": 238120
+      },
+      {
+       "position": 2,
+       "title": "Bodysnatchers",
+       "length": 242293
+      },
+      {
+       "position": 3,
+       "title": "Nude",
+       "length": 255386
+      },
+      {
+       "position": 4,
+       "title": "Weird Fishes/Arpeggi",
+       "length": 318186
+      },
+      {
+       "position": 5,
+       "title": "All I Need",
+       "length": 228746
+      },
+      {
+       "position": 6,
+       "title": "Faust Arp",
+       "length": 129680
+      },
+      {
+       "position": 7,
+       "title": "Reckoner",
+       "length": 290213
+      },
+      {
+       "position": 8,
+       "title": "House of Cards",
+       "length": 328293
+      },
+      {
+       "position": 9,
+       "title": "Jigsaw Falling Into Place",
+       "length": 248893
+      },
+      {
+       "position": 10,
+       "title": "Videotape",
+       "length": 281800
+      }
+     ]
+    },
+    {
+     "position": 4,
+     "format": "Enhanced CD",
+     "tracks": [
+      {
+       "position": 1,
+       "title": "MK 1",
+       "length": 63960
+      },
+      {
+       "position": 2,
+       "title": "Down Is the New Up",
+       "length": 299120
+      },
+      {
+       "position": 3,
+       "title": "Go Slowly",
+       "length": 228200
+      },
+      {
+       "position": 4,
+       "title": "MK 2",
+       "length": 53026
+      },
+      {
+       "position": 5,
+       "title": "Last Flowers",
+       "length": 266480
+      },
+      {
+       "position": 6,
+       "title": "Up on the Ladder",
+       "length": 257146
+      },
+      {
+       "position": 7,
+       "title": "Bangers + Mash",
+       "length": 199693
+      },
+      {
+       "position": 8,
+       "title": "4 Minute Warning",
+       "length": 246266
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "date": "2008-10-01",
+   "status": "Official",
+   "media": [
+    {
+     "position": 1,
+     "format": "CD",
+     "tracks": [
+      {
+       "position": 1,
+       "title": "15 Step",
+       "length": 238120
+      },
+      {
+       "position": 2,
+       "title": "Bodysnatchers",
+       "length": 242293
+      },
+      {
+       "position": 3,
+       "title": "Nude",
+       "length": 255386
+      },
+      {
+       "position": 4,
+       "title": "Weird Fishes/Arpeggi",
+       "length": 318186
+      },
+      {
+       "position": 5,
+       "title": "All I Need",
+       "length": 228746
+      },
+      {
+       "position": 6,
+       "title": "Faust Arp",
+       "length": 129680
+      },
+      {
+       "position": 7,
+       "title": "Reckoner",
+       "length": 290213
+      },
+      {
+       "position": 8,
+       "title": "House of Cards",
+       "length": 328293
+      },
+      {
+       "position": 9,
+       "title": "Jigsaw Falling Into Place",
+       "length": 248893
+      },
+      {
+       "position": 10,
+       "title": "Videotape",
+       "length": 281800
+      }
+     ]
+    },
+    {
+     "position": 2,
+     "format": "DVD",
+     "tracks": [
+      {
+       "position": 1,
+       "title": "Bodysnatchers",
+       "length": null
+      },
+      {
+       "position": 2,
+       "title": "Nude",
+       "length": null
+      },
+      {
+       "position": 3,
+       "title": "Weird Fishes/Arpeggi",
+       "length": null
+      },
+      {
+       "position": 4,
+       "title": "Go Slowly",
+       "length": null
+      },
+      {
+       "position": 5,
+       "title": "15 Step",
+       "length": null
+      },
+      {
+       "position": 6,
+       "title": "House of Cards",
+       "length": null
+      },
+      {
+       "position": 7,
+       "title": "Bangers and Mash",
+       "length": null
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

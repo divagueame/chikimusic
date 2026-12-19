@@ -1,0 +1,86 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from megam.adapters.musicbrainz import MetadataError, MusicBrainz
+from megam.domain.models import Album, Artist
+from megam.domain.ports import MetadataProvider
+
+FIXTURES = Path(__file__).parent / "fixtures"
+BUSY = {"error": "The MusicBrainz web server is currently busy. Please try again later."}
+
+
+def fixture(name):
+    return json.loads((FIXTURES / name).read_text())
+
+
+class Server:
+    """Answers requests in order and records the URLs."""
+
+    def __init__(self, *answers):
+        self.answers, self.urls, self.waits = list(answers), [], []
+
+    def client(self):
+        def fetch(url, headers):
+            self.urls.append(url)
+            self.headers = headers
+            answer = self.answers.pop(0)
+            return (503, BUSY) if answer is BUSY else (200, answer)
+
+        return MusicBrainz("me@example.org", fetch=fetch, sleep=self.waits.append, clock=lambda: 0)
+
+
+RADIOHEAD = Artist("Radiohead", mbid="a74b")
+
+
+def test_search_artists():
+    server = Server({"artists": [{"id": "a74b", "name": "Radiohead", "disambiguation": "UK"}]})
+    client = server.client()
+    assert isinstance(client, MetadataProvider)
+    assert client.search_artists('AC/DC "x"') == [Artist("Radiohead", "a74b", disambiguation="UK")]
+    assert "AC%5C%2FDC" in server.urls[0]  # search syntax is escaped
+    assert "me@example.org" in server.headers["User-Agent"]
+
+
+def test_albums_are_sorted_by_year_with_secondary_type():
+    server = Server(fixture("mb_release_groups.json"))
+    albums = server.client().albums(RADIOHEAD)
+    assert [a.year for a in albums] == sorted(a.year for a in albums)
+    assert "Live" in {a.type for a in albums}
+    assert {"In Rainbows", "OK Computer"} <= {a.title for a in albums}
+
+
+def test_tracks_come_from_the_most_common_edition():
+    server = Server(fixture("mb_releases.json"))
+    tracks = server.client().tracks(Album(RADIOHEAD, "In Rainbows", mbid="r"))
+    assert len(tracks) == 10
+    assert (tracks[0].title, tracks[0].number, tracks[0].disc, tracks[0].duration) == (
+        "15 Step", 1, 1, 238.12,
+    )
+
+
+def test_video_discs_are_ignored():
+    release = {
+        "date": "2000",
+        "media": [
+            {"position": 1, "format": "DVD-Video", "tracks": [{"position": 1, "title": "v"}]},
+            {"position": 2, "format": "CD", "tracks": [{"position": 1, "title": "a", "length": None}]},
+        ],
+    }
+    tracks = Server({"release-count": 1, "releases": [release]}).client().tracks(
+        Album(RADIOHEAD, "x", mbid="r")
+    )
+    assert [(t.title, t.disc, t.duration) for t in tracks] == [("a", 1, None)]
+
+
+def test_busy_server_is_retried_and_answers_are_cached():
+    server = Server(BUSY, {"artists": []})
+    client = server.client()
+    assert client.search_artists("x") == [] == client.search_artists("x")
+    assert len(server.urls) == 2 and server.waits
+
+
+def test_gives_up_with_a_clear_error():
+    with pytest.raises(MetadataError, match="busy"):
+        Server(*[BUSY] * 5).client().search_artists("x")

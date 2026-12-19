@@ -1,0 +1,119 @@
+"""MusicBrainz metadata, politely: one request a second, retries when it is busy."""
+
+import json
+import time
+import urllib.error
+import urllib.request
+from collections import Counter
+from urllib.parse import urlencode
+
+from megam.domain.models import Album, Artist, Track
+
+API = "https://musicbrainz.org/ws/2/"
+ATTEMPTS = 5
+_LUCENE = str.maketrans({c: f"\\{c}" for c in '+-&|!(){}[]^"~*?:\\/'})
+
+
+class MetadataError(Exception):
+    pass
+
+
+def http_json(url: str, headers: dict) -> tuple[int, dict]:
+    try:
+        request = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(request, timeout=20) as response:
+            return response.status, json.load(response)
+    except urllib.error.HTTPError as error:
+        return error.code, {}
+    except (OSError, ValueError) as error:
+        raise MetadataError(f"MusicBrainz unreachable: {error}") from error
+
+
+class MusicBrainz:
+    def __init__(self, contact: str, fetch=http_json, sleep=time.sleep, clock=time.monotonic):
+        self._headers = {"User-Agent": f"megam/0.1 ({contact})", "Accept": "application/json"}
+        self._fetch, self._sleep, self._clock = fetch, sleep, clock
+        self._last: float | None = None
+        # shortcut: answers live for one run only; persist them if repeat runs feel slow
+        self._cache: dict[str, dict] = {}
+
+    def _get(self, path: str, **params) -> dict:
+        url = f"{API}{path}?{urlencode(params | {'fmt': 'json'})}"
+        if url in self._cache:
+            return self._cache[url]
+        for attempt in range(1, ATTEMPTS + 1):
+            if self._last is not None and (wait := 1.1 - (self._clock() - self._last)) > 0:
+                self._sleep(wait)
+            self._last = self._clock()
+            status, body = self._fetch(url, self._headers)
+            if status == 200 and "error" not in body:
+                self._cache[url] = body
+                return body
+            if status not in (200, 429, 503):
+                raise MetadataError(f"MusicBrainz returned HTTP {status}")
+            if attempt < ATTEMPTS:
+                self._sleep(2 * attempt)
+        raise MetadataError("MusicBrainz is busy, try again later")
+
+    def _browse(self, path: str, key: str, **params) -> list[dict]:
+        items: list[dict] = []
+        while True:
+            body = self._get(path, limit=100, offset=len(items), **params)
+            items += body.get(key, [])
+            if not body.get(key) or len(items) >= body.get(f"{path}-count", 0):
+                return items
+
+    def search_artists(self, query: str) -> list[Artist]:
+        body = self._get("artist", query=query.translate(_LUCENE), limit=10)
+        return [
+            Artist(a["name"], a["id"], disambiguation=a.get("disambiguation", ""))
+            for a in body.get("artists", [])
+        ]
+
+    def albums(self, artist: Artist) -> list[Album]:
+        groups = self._browse(
+            "release-group",
+            "release-groups",
+            artist=artist.mbid,
+            type="album|ep",
+            **{"release-group-status": "website-default"},
+        )
+        albums = [
+            Album(
+                artist,
+                g["title"],
+                int(g["first-release-date"][:4]) if g.get("first-release-date") else None,
+                (g.get("secondary-types") or [g.get("primary-type") or "Album"])[0],
+                g["id"],
+            )
+            for g in groups
+        ]
+        return sorted(albums, key=lambda a: (a.year is None, a.year, a.title))
+
+    def tracks(self, album: Album) -> list[Track]:
+        """The tracklist of the most common edition of the album."""
+        releases = self._browse(
+            "release",
+            "releases",
+            **{"release-group": album.mbid},
+            status="official",
+            inc="recordings media",
+        )
+        editions = []
+        for release in releases:
+            discs = [
+                m.get("tracks", [])
+                for m in release.get("media", [])
+                if not any(v in (m.get("format") or "") for v in ("DVD", "Blu-ray", "VHS"))
+            ]
+            if count := sum(map(len, discs)):
+                editions.append((count, len(discs), release.get("date") or "9999", discs))
+        if not editions:
+            return []
+        usual = Counter(e[0] for e in editions)
+        best = min(editions, key=lambda e: (-usual[e[0]], e[0], e[1], e[2]))
+        return [
+            Track(t["title"], t["position"], disc, t["length"] / 1000 if t.get("length") else None)
+            for disc, tracks in enumerate(best[3], 1)
+            for t in tracks
+        ]

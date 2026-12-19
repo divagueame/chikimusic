@@ -1,0 +1,40 @@
+{
+ "release-group-count": 3,
+ "release-group-offset": 0,
+ "release-groups": [
+  {
+   "disambiguation": "",
+   "title": "In Rainbows",
+   "first-release-date": "2007-10-10",
+   "primary-type": "Album",
+   "secondary-types": [],
+   "id": "6e335887-60ba-38f0-95af-fae7774336bf",
+   "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+   "secondary-type-ids": []
+  },
+  {
+   "disambiguation": "",
+   "primary-type": "Album",
+   "first-release-date": "1997-05-21",
+   "title": "OK Computer",
+   "secondary-types": [],
+   "id": "b1392450-e666-3926-a536-22c65f834433",
+   "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+   "secondary-type-ids": []
+  },
+  {
+   "secondary-type-ids": [
+    "6fd474e2-6b58-3102-9d17-d6f7eb7da0a0"
+   ],
+   "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+   "id": "0ef22186-e92d-4f03-9b05-500fa2d581ad",
+   "secondary-types": [
+    "Live"
+   ],
+   "first-release-date": "1995-03-13",
+   "primary-type": "Album",
+   "title": "27 5 94: The Astoria London Live",
+   "disambiguation": ""
+  }
+ ]
+}

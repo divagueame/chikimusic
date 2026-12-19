@@ -199,6 +199,9 @@ class Store:
         rows = self._rows("SELECT * FROM track WHERE album_id = ? ORDER BY disc, number", album_id)
         return [Track(r["title"], r["number"], r["disc"], r["duration"], r["id"]) for r in rows]
 
+    def albums(self) -> list[Album]:
+        return self._albums("1")
+
     def album_locations(self, album: Album) -> tuple[set[str], set[str]]:
         """Where the album has live files: (certain, only a name match without ids)."""
         rows = self._rows(
@@ -244,6 +247,9 @@ class Store:
         live = "" if include_deleted else " AND deleted_at IS NULL"
         rows = self._rows(f"SELECT * FROM file WHERE location = ?{live} ORDER BY id", location)
         return [FileRecord(**r) for r in rows]
+
+    def set_file_track(self, file_id: int, track_id: int) -> None:
+        self._write("UPDATE file SET track_id = ? WHERE id = ?", track_id, file_id)
 
     def mark_verified(self, file_id: int) -> None:
         self._write("UPDATE file SET verified_at = CURRENT_TIMESTAMP WHERE id = ?", file_id)

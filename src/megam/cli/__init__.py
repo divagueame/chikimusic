@@ -13,7 +13,7 @@ from megam.config import Config, ConfigError, load
 from megam.db.store import Store
 from megam.usecases import search
 
-from . import common, get
+from . import common, get, library
 
 
 def _show_config(config: Config, args) -> int:
@@ -84,6 +84,7 @@ def _parser() -> argparse.ArgumentParser:
         if name == "albums":
             sub.add_argument("--mbid", help="choose between artists with the same name")
     get.add_commands(commands)
+    library.add_commands(commands)
     return parser
 
 

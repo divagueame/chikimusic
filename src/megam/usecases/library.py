@@ -1,0 +1,266 @@
+"""What is on the Mac: scan it, import old folders into it, report on it."""
+
+import re
+import shutil
+from dataclasses import dataclass, field, replace
+from pathlib import Path, PurePosixPath
+
+from megam.adapters.tags import TagError, audio_info, read_tags, write_tags
+from megam.db.store import Store
+from megam.domain.filenames import mac_path, unique_name
+from megam.domain.match import match_key
+from megam.domain.models import Album, Artist, Tags, Track
+from megam.domain.parsing import parse_filename
+
+AUDIO = {".m4a", ".mp3", ".opus", ".ogg"}
+_NUMBERED = re.compile(r"(\d{1,3})\s*-\s*(.+)")
+
+
+def audio_files(root: Path) -> list[Path]:
+    return sorted(
+        p
+        for p in root.rglob("*")
+        if p.suffix.lower() in AUDIO
+        and p.is_file()
+        and not any(part.startswith(".") for part in p.relative_to(root).parts)
+    )
+
+
+def identify(path: Path) -> Tags | None:
+    """Artist, album, title and number from the tags, with the file name filling gaps."""
+    try:
+        tags = read_tags(path)
+    except TagError:
+        return None
+    named = parse_filename(path.name).tags or Tags()
+    numbered = _NUMBERED.fullmatch(path.stem)
+    found = Tags(
+        tags.artist or named.artist,
+        tags.album or named.album,
+        tags.title or named.title or (numbered[2] if numbered else ""),
+        tags.number or named.number or (int(numbered[1]) or None if numbered else None),
+        tags.disc or named.disc or 1,
+    )
+    unknown = "unknown" in (found.artist.casefold(), found.album.casefold())
+    complete = found.artist and found.album and found.title and found.number
+    return found if complete and not unknown else None
+
+
+def _existing(store: Store, tags: Tags) -> tuple[Artist | None, Album | None, str | None]:
+    """The records these tags belong to, or why that cannot be told."""
+    artists = store.find_artists(tags.artist)
+    if len(artists) > 1:
+        return None, None, f"several artists called {tags.artist}"
+    if not artists:
+        return None, None, None
+    albums = store.find_albums(artists[0].id, tags.album)
+    if len(albums) > 1:
+        return None, None, f"several albums called {tags.album}"
+    return artists[0], albums[0] if albums else None, None
+
+
+def problem(store: Store, tags: Tags, accept: bool) -> str | None:
+    """Why a file with these tags cannot be linked to a track, if it cannot."""
+    artist, album, reason = _existing(store, tags)
+    if reason:
+        return reason
+    # equal names are only a candidate when the record came from the catalogue
+    if not accept and ((artist and artist.mbid) or (album and album.mbid)):
+        return "name matches a catalogued record; use --accept-matches"
+    for track in store.tracks(album.id) if album else []:
+        if (track.disc, track.number) == (tags.disc, tags.number):
+            if match_key(track.title) != match_key(tags.title):
+                return f"track {tags.number} is already {track.title!r}"
+    return None
+
+
+def link(store: Store, tags: Tags) -> int:
+    """The track id for tags that have no `problem`, creating records as needed."""
+    artist, album, _ = _existing(store, tags)
+    if not album:
+        album = store.save_album(Album(artist or Artist(tags.artist), tags.album))
+    for track in store.tracks(album.id):
+        if (track.disc, track.number) == (tags.disc, tags.number):
+            return track.id
+    return store.save_track(album.id, Track(tags.title, tags.number, tags.disc)).id
+
+
+@dataclass
+class ScanReport:
+    added: list[str] = field(default_factory=list)
+    unidentified: list[str] = field(default_factory=list)
+    removed: list[str] = field(default_factory=list)
+
+
+def scan(store: Store, library: Path, accept: bool = False) -> ScanReport:
+    report = ScanReport()
+    if not library.is_dir():  # an unplugged disk says nothing about the files
+        return report
+    known = {f.path: f for f in store.files("mac")}
+    for path, record in known.items():
+        if not (library / path).is_file():
+            store.mark_deleted(record.id)
+            report.removed.append(path)
+    for file in audio_files(library):
+        relative = file.relative_to(library).as_posix()
+        record = known.get(relative)
+        if record and record.track_id:
+            continue
+        tags = identify(file)
+        track_id = link(store, tags) if tags and not problem(store, tags, accept) else None
+        if not track_id:
+            report.unidentified.append(relative)
+        if record:
+            if track_id:
+                store.set_file_track(record.id, track_id)
+                report.added.append(relative)
+            continue
+        try:
+            codec, bitrate = audio_info(file)
+        except TagError:
+            codec, bitrate = None, None
+        store.add_file(
+            "mac",
+            relative,
+            track_id=track_id,
+            size=file.stat().st_size,
+            codec=codec,
+            bitrate=bitrate,
+        )
+        if track_id:
+            report.added.append(relative)
+    return report
+
+
+@dataclass
+class ImportReport:
+    copies: list[tuple[Path, PurePosixPath]] = field(default_factory=list)
+    owned: list[Path] = field(default_factory=list)
+    skipped: list[tuple[Path, str]] = field(default_factory=list)
+
+
+def import_folder(
+    store: Store, library: Path, folder: Path, apply: bool = False, accept: bool = False
+) -> ImportReport:
+    """Copy identifiable files into the library. Without `apply`, only say what would happen.
+
+    Originals are never moved or deleted.
+    """
+    if folder.resolve().is_relative_to(library.resolve()):
+        raise ValueError("that folder is inside the library; use scan")
+    report = ImportReport()
+    found = [(file, identify(file)) for file in audio_files(folder)]
+    multi_disc = {
+        (match_key(t.artist), match_key(t.album)) for _, t in found if t and t.disc > 1
+    }
+    planned: dict[tuple, str] = {}
+    taken: set[str] = set()
+    for file, tags in found:
+        if not tags:
+            report.skipped.append((file, "cannot identify"))
+            continue
+        if reason := problem(store, tags, accept):
+            report.skipped.append((file, reason))
+            continue
+        _, album, _ = _existing(store, tags)
+        album_key = (match_key(tags.artist), match_key(tags.album))
+        slot = (*album_key, tags.disc, tags.number)
+        if slot in planned:
+            if planned[slot] == match_key(tags.title):
+                report.owned.append(file)
+            else:
+                report.skipped.append((file, f"track {tags.number} has two titles here"))
+            continue
+        owned = {f.track_id for f in store.files("mac") if (library / f.path).is_file()}
+        if album and any(
+            t.id in owned and (t.disc, t.number) == (tags.disc, tags.number)
+            for t in store.tracks(album.id)
+        ):
+            report.owned.append(file)
+            continue
+        planned[slot] = match_key(tags.title)
+        if album:
+            tags = _as_recorded(store, album, tags)
+        wanted = mac_path(
+            album or Album(Artist(tags.artist), tags.album),
+            Track(tags.title, tags.number, tags.disc),
+            file.suffix[1:].lower(),
+            album_key in multi_disc,
+        )
+        directory = library / wanted.parent
+        names = {p.name for p in directory.iterdir()} if directory.is_dir() else set()
+        names |= {PurePosixPath(p).name for p in taken if PurePosixPath(p).parent == wanted.parent}
+        relative = wanted.parent / unique_name(wanted.stem, names, str(file), wanted.suffix)
+        taken.add(str(relative))
+        report.copies.append((file, relative))
+        if apply:
+            _copy(store, library, file, relative, tags)
+    return report
+
+
+def _as_recorded(store: Store, album: Album, tags: Tags) -> Tags:
+    """Spell names the way the database already does, not the way this file does."""
+    title = next(
+        (t.title for t in store.tracks(album.id) if (t.disc, t.number) == (tags.disc, tags.number)),
+        tags.title,
+    )
+    return replace(tags, artist=album.artist.name, album=album.title, title=title)
+
+
+def _copy(store: Store, library: Path, file: Path, relative: PurePosixPath, tags: Tags) -> None:
+    temp = library / ".tmp" / relative.name
+    temp.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(file, temp)
+    write_tags(temp, tags)
+    (library / relative).parent.mkdir(parents=True, exist_ok=True)
+    temp.replace(library / relative)
+    codec, bitrate = audio_info(library / relative)
+    store.add_file(
+        "mac",
+        str(relative),
+        track_id=link(store, tags),
+        size=(library / relative).stat().st_size,
+        codec=codec,
+        bitrate=bitrate,
+    )
+
+
+@dataclass(frozen=True)
+class AlbumStatus:
+    artist: str
+    title: str
+    year: int | None
+    tracks: int
+    mac: int
+    phone: int
+    missing: list[str]
+    quality: list[str]
+    error: str | None  # why the last download of this album failed
+
+
+def status(store: Store, artist: str | None = None) -> list[AlbumStatus]:
+    files = store.files("mac") + store.files("phone")
+    last_job = {j.album_id: j for j in store.jobs()}
+    result = []
+    for album in store.albums():
+        if artist and match_key(album.artist.name) != match_key(artist):
+            continue
+        tracks = store.tracks(album.id)
+        ids = {t.id for t in tracks}
+        mine = [f for f in files if f.track_id in ids]
+        have = {f.track_id for f in mine}
+        job = last_job.get(album.id)
+        result.append(
+            AlbumStatus(
+                album.artist.name,
+                album.title,
+                album.year,
+                len(tracks),
+                len({f.track_id for f in mine if f.location == "mac"}),
+                len({f.track_id for f in mine if f.location == "phone"}),
+                [f"{t.number:02} {t.title}" for t in tracks if t.id not in have],
+                sorted({f"{f.codec} {f.bitrate}k" for f in mine if f.codec and f.bitrate}),
+                job.error if job and job.state == "failed" else None,
+            )
+        )
+    return sorted(result, key=lambda a: (match_key(a.artist), a.year or 9999, a.title))

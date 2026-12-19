@@ -1,0 +1,97 @@
+import pytest
+
+from megam.adapters.tags import read_tags, write_tags
+from megam.db.store import Store
+from megam.domain.models import Album, Artist, Tags, Track
+from megam.usecases.library import import_folder, scan, status
+
+
+@pytest.fixture
+def env(tmp_path, make_audio):
+    class Env:
+        library = tmp_path / "library"
+        old = tmp_path / "old"
+        store = Store(tmp_path / "m.db")
+
+        def audio(self, relative, tags=None):
+            path = make_audio(relative)
+            if tags:
+                write_tags(path, tags)
+            return path
+
+        def snapshot(self):
+            return sorted(str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*.m*"))
+
+    env = Env()
+    env.library.mkdir()
+    yield env
+    env.store.close()
+
+
+def test_scan_registers_then_changes_nothing(env):
+    env.audio("library/A/B/01 - One.m4a", Tags("A", "B", "One", 1))
+    env.audio("library/loose.mp3")
+    env.audio("library/.tmp/half.m4a")
+    first = scan(env.store, env.library)
+    assert first.added == ["A/B/01 - One.m4a"] and first.unidentified == ["loose.mp3"]
+    second = scan(env.store, env.library)
+    assert (second.added, second.unidentified, second.removed) == ([], ["loose.mp3"], [])
+    assert len(env.store.files("mac")) == 2
+
+
+def test_scan_notices_removed_files_but_not_a_missing_disk(env):
+    path = env.audio("library/A/B/01 - One.m4a", Tags("A", "B", "One", 1))
+    scan(env.store, env.library)
+    assert scan(env.store, env.library.parent / "unplugged").removed == []
+    path.unlink()
+    assert scan(env.store, env.library).removed == ["A/B/01 - One.m4a"]
+
+
+def test_import_previews_then_copies_once(env):
+    # the old app's layout: number only in the file name, no title tag
+    env.audio("old/A/B/1 - One.mp3", Tags("A", "B"))
+    env.audio("old/A/B/2 - Two.mp3", Tags("A", "B"))
+    env.audio("old/mystery.mp3")
+    before = env.snapshot()
+
+    preview = import_folder(env.store, env.library, env.old)
+    assert env.snapshot() == before and env.store.files("mac") == []
+    assert [str(p) for _, p in preview.copies] == ["A/B/01 - One.mp3", "A/B/02 - Two.mp3"]
+    assert [reason for _, reason in preview.skipped] == ["cannot identify"]
+
+    import_folder(env.store, env.library, env.old, apply=True)
+    assert read_tags(env.library / "A/B/02 - Two.mp3") == Tags("A", "B", "Two", 2, 1)
+    assert set(before) <= set(env.snapshot())  # originals stay
+
+    again = import_folder(env.store, env.library, env.old, apply=True)
+    assert again.copies == [] and len(env.store.files("mac")) == 2
+    assert scan(env.store, env.library).added == []
+
+
+def test_a_match_with_a_catalogued_album_must_be_accepted(env):
+    album = env.store.save_album(Album(Artist("A", mbid="a"), "B", 2000, mbid="r"))
+    env.store.save_track(album.id, Track("One", 1))
+    env.audio("old/x.mp3", Tags("a", "b", "one", 1))
+    assert "accept" in import_folder(env.store, env.library, env.old).skipped[0][1]
+    done = import_folder(env.store, env.library, env.old, apply=True, accept=True)
+    assert [str(p) for _, p in done.copies] == ["A/B (2000)/01 - One.mp3"]
+    assert [a.id for a in env.store.albums()] == [album.id]
+
+
+def test_a_different_title_in_the_same_slot_is_not_merged(env):
+    env.audio("old/1.mp3", Tags("A", "B", "One", 1))
+    env.audio("old/2.mp3", Tags("A", "B", "Other", 1))
+    result = import_folder(env.store, env.library, env.old, apply=True)
+    assert len(result.copies) == 1 and "track 1" in result.skipped[0][1]
+
+
+def test_status(env):
+    album = env.store.save_album(Album(Artist("A"), "B"))
+    one = env.store.save_track(album.id, Track("One", 1))
+    env.store.save_track(album.id, Track("Two", 2))
+    env.store.add_file("phone", "x", track_id=one.id, codec="aac", bitrate=128)
+    env.store.set_job(env.store.add_job("get", album.id), "failed", "no playlist")
+    (row,) = status(env.store, "a")
+    assert (row.tracks, row.phone, row.mac, row.missing) == (2, 1, 0, ["02 Two"])
+    assert row.quality == ["aac 128k"] and row.error == "no playlist"
+    assert status(env.store, "nobody") == []

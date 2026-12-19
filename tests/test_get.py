@@ -133,13 +133,16 @@ def test_the_playlist_is_recorded_and_shown_after_a_failure(app, capsys):
     assert "https://p/full" in capsys.readouterr().out
 
 
-def test_no_cover_is_said_once(app, monkeypatch):
+def test_a_stand_in_cover_is_said_once(app, monkeypatch):
     asked = []
 
-    class NoCover(FakeCover):
+    class Stand(FakeCover):
+        used = "artist picture"
+
         def cover(self, album, source_url=None):
             asked.append(album)
+            return JPEG
 
-    monkeypatch.setattr(common, "make_cover", lambda c: NoCover())
+    monkeypatch.setattr(common, "make_cover", lambda c: Stand())
     code, out = app.run("--pick", "1")
-    assert code == 0 and "no cover" in out and len(asked) == 1
+    assert code == 0 and "cover: artist picture" in out and len(asked) == 1

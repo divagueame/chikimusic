@@ -128,7 +128,7 @@ def _print_report(report: get.Report, as_json: bool) -> None:
                     "downloaded": [t.title for t in report.downloaded],
                     "owned": [t.title for t in report.owned],
                     "missing": [t.title for t in report.missing],
-                    "no_cover": report.no_cover,
+                    "stand_in_cover": report.stand_in_cover,
                     "failed": [{"title": t.title, "error": e} for t, e in report.failed],
                 },
                 ensure_ascii=False,
@@ -140,8 +140,8 @@ def _print_report(report: get.Report, as_json: bool) -> None:
         print(f"missing: {track.number:02} {track.title}")
     for track, error in report.failed:
         print(f"failed: {track.number:02} {track.title}: {error}")
-    if report.no_cover:
-        print("no cover found")
+    if report.stand_in_cover:
+        print(f"cover: {report.stand_in_cover} (the album's own was not found)")
 
 
 def _get_list(config: Config, args) -> int:

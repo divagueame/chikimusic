@@ -46,7 +46,7 @@ The fake server is only as good as that spike.
 | Done | ID | Task | Needs | Done when |
 |---|---|---|---|---|
 | [x] | 4.1 | Tag writer and reader | 0.2 | tags read back for each format |
-| [x] | 4.2 | Cover art chain | 0.2, 0.3 | archive cover or "no cover"; no thumbnail guessing |
+| [x] | 4.2 | Cover art chain | 0.2, 0.3 | always a cover: archive, Deezer album, artist picture, thumbnail, plain image |
 | [x] | 4.3 | Track matching (pure function over `SourceTrack` from 0.2) | 0.2, 1.1 | gaps and extras flagged |
 | [ ] | 4.4 | Wire tags and cover into `get album` | 3.4, 4.1, 4.2, 4.3 | one real album is correct |
 
@@ -84,9 +84,17 @@ The fake server is only as good as that spike.
 | [ ] | 8.2 | Get flow | 8.1, 4.4 | uses the same use cases as the CLI |
 | [ ] | 8.3 | Phone flow | 8.1, 7.1, 7.2, 7.3 | delete needs confirmation |
 
-## L9 Later
+## L9 Repair and complete albums (not in the first version)
 
-Fetch missing tracks, convert formats, repair folders, GUI. Planned when reached.
+| Done | ID | Task | Needs | Done when |
+|---|---|---|---|---|
+| [ ] | 9.1 | List incomplete or suspect albums | 5.3 | missing, unidentified and stand-in covers listed |
+| [ ] | 9.2 | Fetch missing tracks: another playlist, else search each track | 3.4, 4.3 | a gap is filled; unsure matches are asked |
+| [ ] | 9.3 | Replace a wrong or bad track | 9.2 | old file kept until the new one is verified |
+| [ ] | 9.4 | Fix tags, covers and folders, with preview | 5.1, 4.2 | dry run, then fix on a sample folder |
+
+Until then, `get album … --url <another playlist>` already fills missing tracks,
+because owned ones are skipped. Also later: format conversion, GUI.
 
 ## Rules for parallel agents
 

@@ -5,12 +5,13 @@ import shutil
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 
-from megam.adapters.tags import TagError, audio_info, read_tags, write_tags
+from megam.adapters.tags import TagError, audio_info, has_cover, read_tags, write_tags
 from megam.db.store import Store
 from megam.domain.filenames import mac_path, unique_name
 from megam.domain.match import match_key
 from megam.domain.models import Album, Artist, Tags, Track
 from megam.domain.parsing import parse_filename
+from megam.domain.ports import CoverProvider
 
 AUDIO = {".m4a", ".mp3", ".opus", ".ogg"}
 _NUMBERED = re.compile(r"(\d{1,3})\s*-\s*(.+)")
@@ -140,7 +141,12 @@ class ImportReport:
 
 
 def import_folder(
-    store: Store, library: Path, folder: Path, apply: bool = False, accept: bool = False
+    store: Store,
+    library: Path,
+    folder: Path,
+    apply: bool = False,
+    accept: bool = False,
+    cover: CoverProvider | None = None,
 ) -> ImportReport:
     """Copy identifiable files into the library. Without `apply`, only say what would happen.
 
@@ -194,7 +200,7 @@ def import_folder(
         taken.add(str(relative))
         report.copies.append((file, relative))
         if apply:
-            _copy(store, library, file, relative, tags)
+            _copy(store, library, file, relative, tags, cover)
     return report
 
 
@@ -207,11 +213,21 @@ def _as_recorded(store: Store, album: Album, tags: Tags) -> Tags:
     return replace(tags, artist=album.artist.name, album=album.title, title=title)
 
 
-def _copy(store: Store, library: Path, file: Path, relative: PurePosixPath, tags: Tags) -> None:
+def _copy(
+    store: Store,
+    library: Path,
+    file: Path,
+    relative: PurePosixPath,
+    tags: Tags,
+    cover: CoverProvider | None,
+) -> None:
     temp = library / ".tmp" / relative.name
     temp.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(file, temp)
-    write_tags(temp, tags)
+    art = None
+    if cover and not has_cover(temp):
+        art = cover.cover(Album(Artist(tags.artist), tags.album))
+    write_tags(temp, tags, art)
     (library / relative).parent.mkdir(parents=True, exist_ok=True)
     temp.replace(library / relative)
     codec, bitrate = audio_info(library / relative)

@@ -12,6 +12,7 @@ Task numbers refer to [plan.md](plan.md).
 | Search playlists by name; batch from `Artist - Album` list; skip owned | 5.4 |
 | Tags, clean track names, cover art | 4.1, 4.2, 4.4 |
 | Show missing tracks (new) | 4.3, 5.3 |
+| Fix and complete albums (new) | L9 |
 | Fetch missing tracks (new) | L9 |
 | Database of downloads, failures, quality (new) | 1.4, 3.3, 5.3 |
 | Scan library; import old folders, including `vlc_dump/` | 5.1, 5.2 |
@@ -29,7 +30,7 @@ Task numbers refer to [plan.md](plan.md).
 | Download | yt-dlp breaks when YouTube changes; interrupted files | Easy upgrade; download to a temp folder, move when complete; record errors |
 | Quality | Source is lossy; converting to mp3 128k (as `musik` does) loses more | Keep original audio (m4a preferred), no re-encode; record codec and bitrate |
 | Tracklist match | Video titles noisy; order differs; releases of one album differ | Match by title and duration; flag unmatched tracks, don't guess |
-| Cover art | Web scraping is fragile and can attach a wrong image | Cover Art Archive only, else report "no cover"; no thumbnails, no scraping |
+| Cover art | Web scraping is fragile and can attach a wrong image | Every file gets one: Cover Art Archive, Deezer album, Deezer artist picture, video thumbnail, then a plain image; say when it is a stand-in |
 | Phone connection | IP changes; VLC probably has to stay open (to verify); server has no password | Host in config (a `.local` name may work); clear offline state. Anyone on the LAN can delete files through VLC itself, so megam cannot guard it: share only on a trusted network and switch sharing off after use |
 | Phone index | Listing has no artist/album; first tag read is slow | Read tags once, cache in the database, resumable |
 | Phone upload/delete | One flat folder, so names can clash; listed size is rounded | Spike first; unique names; delete local only on exact size match, unknown size keeps it |

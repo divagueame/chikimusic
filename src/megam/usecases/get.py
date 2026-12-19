@@ -21,7 +21,7 @@ class Report:
     owned: list[Track] = field(default_factory=list)
     missing: list[Track] = field(default_factory=list)  # no match in the playlist
     failed: list[tuple[Track, str]] = field(default_factory=list)
-    no_cover: bool = False
+    stand_in_cover: str | None = None  # set when the album's own cover was not found
 
     @property
     def complete(self) -> bool:
@@ -97,7 +97,8 @@ def download_album(
                 got = source.download(found, temp, cancelled)
                 if not art_asked:
                     art, art_asked = cover.cover(album, found.url), True
-                    report.no_cover = art is None
+                    kind = getattr(cover, "used", None)
+                    report.stand_in_cover = kind if kind != "album" else None
                 tags = Tags(album.artist.name, album.title, track.title, track.number, track.disc)
                 write_tags(got.path, tags, art)
                 size = got.path.stat().st_size

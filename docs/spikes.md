@@ -14,7 +14,9 @@
 - YouTube sometimes answers 403 on the media URL; a new attempt works, so downloads
   are tried 3 times.
 
-- A video thumbnail is often a frame, not the cover, so it is not used as one.
+- A video thumbnail is often a frame, not the cover, so it is a late fallback.
+- Deezer's public search (`api.deezer.com/search/album`, `/artist`) needs no key and
+  gives `cover_big` and `picture_big`.
 
 ## MusicBrainz
 

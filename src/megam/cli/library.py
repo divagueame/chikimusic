@@ -8,6 +8,8 @@ from megam.config import Config
 from megam.db.store import Store
 from megam.usecases import library
 
+from . import common
+
 
 def add_commands(commands) -> None:
     scan = commands.add_parser("scan", help="bring the database in line with the library folder")
@@ -46,7 +48,12 @@ def _import(config: Config, args) -> int:
         return 1
     with Store(config.db_path) as store:
         report = library.import_folder(
-            store, config.library_dir, args.folder, args.apply, args.accept_matches
+            store,
+            config.library_dir,
+            args.folder,
+            args.apply,
+            args.accept_matches,
+            common.make_cover(config),
         )
     for source, target in report.copies:
         print(f"{source}  ->  {target}")

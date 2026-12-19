@@ -1,9 +1,11 @@
 import pytest
 
-from megam.adapters.tags import read_tags, write_tags
+from megam.adapters.tags import has_cover, read_tags, write_tags
 from megam.db.store import Store
 from megam.domain.models import Album, Artist, Tags, Track
 from megam.usecases.library import import_folder, scan, status
+
+from tests.fakes import FakeCover
 
 
 @pytest.fixture
@@ -95,3 +97,11 @@ def test_status(env):
     assert (row.tracks, row.phone, row.mac, row.missing) == (2, 1, 0, ["02 Two"])
     assert row.quality == ["aac 128k"] and row.error == "no playlist"
     assert status(env.store, "nobody") == []
+
+
+def test_import_adds_a_cover_where_there_is_none(env):
+    env.audio("old/a.mp3", Tags("A", "B", "One", 1))
+    jpeg = b"\xff\xd8\xff" + b"0" * 100
+    import_folder(env.store, env.library, env.old, apply=True, cover=FakeCover(jpeg))
+    assert has_cover(env.library / "A/B/01 - One.mp3")
+    assert not has_cover(env.old / "a.mp3")

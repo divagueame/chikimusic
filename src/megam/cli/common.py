@@ -1,6 +1,6 @@
 """Building the real modules, and printing shared by the commands."""
 
-from megam.adapters.cover import CoverArtArchive
+from megam.adapters.cover import chain
 from megam.adapters.musicbrainz import MusicBrainz
 from megam.adapters.youtube import YouTube
 from megam.config import Config
@@ -16,7 +16,7 @@ def make_source(config: Config):
 
 
 def make_cover(config: Config):
-    return CoverArtArchive()
+    return chain()
 
 
 def artist_line(artist) -> str:

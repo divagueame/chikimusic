@@ -24,6 +24,14 @@
 - `release?release-group=…&inc=recordings+media` returns every edition (18 for
   *In Rainbows*), with extra discs and video media in some.
 
-## 6.0 Phone
+## 6.0 Phone (VLC for iOS, checked 2026-12-19, 6262 files)
 
-Not done: needs the phone with VLC WiFi sharing on.
+- `GET /libMediaVLC.xml`: 3 MB, about 2.5 s. No artist or album. One empty entry.
+- Files are served at `/download/<encoded path>`; `HEAD` gives the exact
+  `Content-Length` and `Range` requests work, so tags can be read without a full download.
+- `POST /upload.json` (multipart, field `file`) answers `"OK"`. The file shows in the
+  listing some seconds later, not at once.
+- A same-name upload does not overwrite: it becomes `name-1.ext`.
+- Names come back with decomposed accents (NFD).
+- **There is no delete.** `/delete?id=` (used by `musik`) answers 404, and the server
+  source (`VLCHTTPConnection.m`) has no delete route. Delete by hand in the VLC app.

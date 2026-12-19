@@ -18,7 +18,8 @@ Task numbers refer to [plan.md](plan.md).
 | Scan library; import old folders, including `vlc_dump/` | 5.1, 5.2 |
 | Repair folders, convert formats | L9 |
 | Phone status, list, export | 6.2, 6.3 |
-| Upload, download, remove, de-duplicate | 7.1-7.3 |
+| Upload, download | 7.1, 7.2 |
+| Remove, de-duplicate | 7.3: listed only; VLC has no delete over WiFi |
 | TUI | 8.1-8.3 |
 
 ## Review

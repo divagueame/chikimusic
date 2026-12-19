@@ -34,7 +34,8 @@ Python, yt-dlp, mutagen, SQLite, Textual (TUI, later).
 
 ## Status
 
-Search, download and library tools work (levels L0-L5). No phone support or TUI yet.
+Search, download, library and phone commands work (levels L0-L7). No TUI yet.
+The phone cannot be told to delete files; do that in the VLC app.
 
 - [Requirements and risks](docs/requirements.md)
 - [Naming rules and database](docs/design.md)
@@ -54,6 +55,11 @@ uv run megam get playlist "some name"   # then --pick 1,3
 uv run megam import ~/old/music         # preview; --apply copies, originals stay
 uv run megam scan
 uv run megam status
+uv run megam phone sync                 # needs phone_host
+uv run megam phone export
+uv run megam phone upload "Artist" "Album"     # preview; --apply, --keep
+uv run megam phone download "Artist" "Album"   # preview; --apply
+uv run megam phone duplicates
 uv run pytest -q
 ```
 

@@ -4,8 +4,7 @@ Code goes in `src/megam/{domain,db,adapters,usecases,cli,tui}`; `tests/` mirrors
 Every level ends in something testable. "Needs" lists direct prerequisites; tasks
 whose needs are met can run in parallel.
 
-**Blocking L6-L8: spike 6.0 needs the user's phone with VLC WiFi sharing on.**
-The fake server is only as good as that spike.
+Phone behaviour is recorded in [spikes.md](spikes.md). VLC cannot delete over WiFi.
 
 ## L0 Contracts (one agent)
 
@@ -63,18 +62,21 @@ The fake server is only as good as that spike.
 
 | Done | ID | Task | Needs | Done when |
 |---|---|---|---|---|
-| [ ] | 6.0 | Spike on the real phone | - | endpoints and size check documented |
-| [ ] | 6.1 | Fake VLC server | 6.0 | behaves as the spike found |
-| [ ] | 6.2 | VLC adapter: status, list, read tags | 0.2, 6.1 | contract tests |
+| [x] | 6.0 | Spike on the real phone | - | endpoints and size check documented |
+| [x] | 6.1 | Fake VLC server | 6.0 | behaves as the spike found |
+| [x] | 6.2 | VLC adapter: status, list, read tags | 0.2, 6.1 | contract tests |
 | [ ] | 6.3 | Phone index, export list | 1.3, 1.4, 6.2 | second run reads no files |
 
 ## L7 Phone, writes
 
 | Done | ID | Task | Needs | Done when |
 |---|---|---|---|---|
-| [ ] | 7.1 | Upload, verify, then delete local | 1.2, 6.3 | delete local only on exact size match; size unknown or different keeps it; a failure midway loses nothing |
-| [ ] | 7.2 | Download from phone | 6.3 | nothing preselected |
-| [ ] | 7.3 | Remove, de-duplicate, `--dry-run` | 6.3 | only listed files are deleted |
+| [x] | 7.1 | Upload, verify, then delete local | 1.2, 6.3 | delete local only on exact size match; size unknown or different keeps it; a failure midway loses nothing |
+| [x] | 7.2 | Download from phone | 6.3 | nothing preselected |
+| [x] | 7.3 | List copies to delete by hand in VLC (no delete over WiFi) | 6.3 | copies listed; nothing changed |
+
+Removing from the phone inside megam would need another route, such as USB file
+sharing (a second device adapter). Not planned until you ask for it.
 
 ## L8 TUI
 

@@ -94,9 +94,18 @@ sharing (a second device adapter). Not planned until you ask for it.
 | [ ] | 9.2 | Fetch missing tracks: another playlist, else search each track | 3.4, 4.3 | a gap is filled; unsure matches are asked |
 | [ ] | 9.3 | Replace a wrong or bad track | 9.2 | old file kept until the new one is verified |
 | [ ] | 9.4 | Fix tags, covers and folders, with preview | 5.1, 4.2 | dry run, then fix on a sample folder |
+| [ ] | 9.5 | `history`: everything ever downloaded or seen on the phone, with dates | 5.3 | removed files still listed |
+
+The database never drops a file record (removal only sets a date), so the history
+is already being kept.
 
 Until then, `get album … --url <another playlist>` already fills missing tracks,
 because owned ones are skipped. Also later: format conversion, GUI.
+
+## Ideas, not planned
+
+- Recommendations from Facebook: read a pasted list or the "Download your information"
+  export and hand it to `get list`. No scraping or login.
 
 ## Rules for parallel agents
 

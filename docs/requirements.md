@@ -12,6 +12,7 @@ Task numbers refer to [plan.md](plan.md).
 | Search playlists by name; batch from `Artist - Album` list; skip owned | 5.4 |
 | Tags, clean track names, cover art | 4.1, 4.2, 4.4 |
 | Show missing tracks (new) | 4.3, 5.3 |
+| Keep a history of downloads, also of removed files (new) | 1.4 keeps it; 9.5 shows it |
 | Fix and complete albums (new) | L9 |
 | Fetch missing tracks (new) | L9 |
 | Database of downloads, failures, quality (new) | 1.4, 3.3, 5.3 |

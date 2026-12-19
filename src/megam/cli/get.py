@@ -114,6 +114,7 @@ def _get_album(config: Config, args) -> int:
             tracks,
             chosen.matching,
             progress=_say,
+            playlist_url=chosen.candidate.url,
         )
     _print_report(report, args.json)
     return 0 if report.complete else 1
@@ -127,6 +128,7 @@ def _print_report(report: get.Report, as_json: bool) -> None:
                     "downloaded": [t.title for t in report.downloaded],
                     "owned": [t.title for t in report.owned],
                     "missing": [t.title for t in report.missing],
+                    "no_cover": report.no_cover,
                     "failed": [{"title": t.title, "error": e} for t, e in report.failed],
                 },
                 ensure_ascii=False,
@@ -138,6 +140,8 @@ def _print_report(report: get.Report, as_json: bool) -> None:
         print(f"missing: {track.number:02} {track.title}")
     for track, error in report.failed:
         print(f"failed: {track.number:02} {track.title}: {error}")
+    if report.no_cover:
+        print("no cover found")
 
 
 def _get_list(config: Config, args) -> int:
@@ -174,6 +178,7 @@ def _get_list(config: Config, args) -> int:
                 report = get.download_album(
                     source, cover, store, config.library_dir, album, saved,
                     ranked[0].matching, progress=_say,
+                    playlist_url=ranked[0].candidate.url,
                 )
                 if report.complete:
                     print(f"done: {label}")
@@ -209,6 +214,7 @@ def _get_playlist(config: Config, args) -> int:
             report = get.download_album(
                 source, common.make_cover(config), store, config.library_dir,
                 album, tracks, matching, progress=_say,
+                playlist_url=candidate.url,
             )
             print(f"{album.title}:")
             _print_report(report, False)

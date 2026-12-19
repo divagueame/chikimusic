@@ -1,5 +1,6 @@
 """The only module that talks to SQLite. Use one Store per thread."""
 
+import os
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
@@ -33,6 +34,10 @@ MIGRATIONS = [
             CHECK (state IN ('pending', 'running', 'done', 'failed')),
         error TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
     """,
+    """
+    ALTER TABLE job ADD COLUMN source_url TEXT;
+    ALTER TABLE job ADD COLUMN pid INTEGER;
+    """,
 ]
 
 
@@ -59,6 +64,20 @@ class Job:
     state: str
     error: str | None
     created_at: str
+    source_url: str | None
+    pid: int | None
+
+
+def _alive(pid: int | None) -> bool:
+    if not pid:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    return True
 
 
 class Store:
@@ -69,6 +88,8 @@ class Store:
         try:
             self._db.execute("PRAGMA foreign_keys = ON")
             self._migrate(path)
+            self._db.execute("PRAGMA journal_mode = WAL")  # read while another process writes
+            self._fail_dead_jobs()
         except BaseException:
             self._db.close()
             raise
@@ -87,6 +108,12 @@ class Store:
             except sqlite3.Error:
                 self._db.rollback()
                 raise
+
+    def _fail_dead_jobs(self) -> None:
+        """A crash leaves a job running; one of a live process is left alone."""
+        for row in self._rows("SELECT id, pid FROM job WHERE state IN ('pending', 'running')"):
+            if not _alive(row["pid"]):
+                self.set_job(row["id"], "failed", "interrupted")
 
     def close(self) -> None:
         self._db.close()
@@ -257,8 +284,16 @@ class Store:
     def mark_deleted(self, file_id: int) -> None:
         self._write("UPDATE file SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?", file_id)
 
-    def add_job(self, kind: str, album_id: int | None = None) -> int:
-        return self._write("INSERT INTO job (kind, album_id) VALUES (?, ?)", kind, album_id).lastrowid
+    def add_job(
+        self, kind: str, album_id: int | None = None, source_url: str | None = None
+    ) -> int:
+        return self._write(
+            "INSERT INTO job (kind, album_id, source_url, pid) VALUES (?, ?, ?, ?)",
+            kind,
+            album_id,
+            source_url,
+            os.getpid(),
+        ).lastrowid
 
     def set_job(self, job_id: int, state: str, error: str | None = None) -> None:
         self._write("UPDATE job SET state = ?, error = ? WHERE id = ?", state, error, job_id)

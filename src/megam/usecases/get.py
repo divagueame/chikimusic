@@ -21,6 +21,7 @@ class Report:
     owned: list[Track] = field(default_factory=list)
     missing: list[Track] = field(default_factory=list)  # no match in the playlist
     failed: list[tuple[Track, str]] = field(default_factory=list)
+    no_cover: bool = False
 
     @property
     def complete(self) -> bool:
@@ -69,6 +70,7 @@ def download_album(
     matching: Matching,
     progress: Callable[[str], None] = lambda _: None,
     cancelled: Callable[[], bool] = lambda: False,
+    playlist_url: str | None = None,
 ) -> Report:
     """`album` and `tracks` must come from `save`. A failed track does not stop the rest."""
     report = Report()
@@ -78,8 +80,8 @@ def download_album(
     multi_disc = any(t.disc > 1 for t in tracks)
     owned = owned_tracks(store, library)
     temp = library / ".tmp"
-    art = None
-    with job(store, "get", album.id) as log:
+    art, art_asked = None, False
+    with job(store, "get", album.id, playlist_url) as log:
         for track in tracks:
             found = sources.get((track.disc, track.number))
             if track.id in owned:
@@ -93,7 +95,9 @@ def download_album(
             try:
                 temp.mkdir(parents=True, exist_ok=True)
                 got = source.download(found, temp, cancelled)
-                art = art or cover.cover(album, found.url)
+                if not art_asked:
+                    art, art_asked = cover.cover(album, found.url), True
+                    report.no_cover = art is None
                 tags = Tags(album.artist.name, album.title, track.title, track.number, track.disc)
                 write_tags(got.path, tags, art)
                 size = got.path.stat().st_size

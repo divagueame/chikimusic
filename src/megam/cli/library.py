@@ -78,6 +78,8 @@ def _status(config: Config, args) -> int:
             print(f"    missing: {', '.join(row.missing)}")
         if row.error:
             print(f"    last download failed: {row.error}")
+            if row.playlist:
+                print(f"    playlist used: {row.playlist}")
     if not rows:
         print("nothing recorded")
     return 0

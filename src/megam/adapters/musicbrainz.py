@@ -1,10 +1,12 @@
 """MusicBrainz metadata, politely: one request a second, retries when it is busy."""
 
+import fcntl
 import json
 import time
 import urllib.error
 import urllib.request
 from collections import Counter
+from pathlib import Path
 from urllib.parse import urlencode
 
 from megam.domain.models import Album, Artist, Track
@@ -30,21 +32,47 @@ def http_json(url: str, headers: dict) -> tuple[int, dict]:
 
 
 class MusicBrainz:
-    def __init__(self, contact: str, fetch=http_json, sleep=time.sleep, clock=time.monotonic):
+    def __init__(
+        self,
+        contact: str,
+        fetch=http_json,
+        sleep=time.sleep,
+        clock=time.monotonic,
+        throttle_file: Path | None = None,  # shared by every megam process
+    ):
+        self._throttle_file = throttle_file
         self._headers = {"User-Agent": f"megam/0.1 ({contact})", "Accept": "application/json"}
         self._fetch, self._sleep, self._clock = fetch, sleep, clock
         self._last: float | None = None
         # shortcut: answers live for one run only; persist them if repeat runs feel slow
         self._cache: dict[str, dict] = {}
 
+    def _pause(self, last: float | None) -> None:
+        # a `last` in the future is from before a reboot: the clock restarted
+        if last is not None and 0 < (wait := 1.1 - (self._clock() - last)) <= 1.1:
+            self._sleep(wait)
+
+    def _wait_turn(self) -> None:
+        if not self._throttle_file:
+            self._pause(self._last)
+            self._last = self._clock()
+            return
+        self._throttle_file.parent.mkdir(parents=True, exist_ok=True)
+        with self._throttle_file.open("a+") as shared:
+            fcntl.flock(shared, fcntl.LOCK_EX)
+            shared.seek(0)
+            text = shared.read()
+            self._pause(float(text) if text else None)
+            shared.seek(0)
+            shared.truncate()
+            shared.write(str(self._clock()))
+
     def _get(self, path: str, **params) -> dict:
         url = f"{API}{path}?{urlencode(params | {'fmt': 'json'})}"
         if url in self._cache:
             return self._cache[url]
         for attempt in range(1, ATTEMPTS + 1):
-            if self._last is not None and (wait := 1.1 - (self._clock() - self._last)) > 0:
-                self._sleep(wait)
-            self._last = self._clock()
+            self._wait_turn()
             status, body = self._fetch(url, self._headers)
             if status == 200 and "error" not in body:
                 self._cache[url] = body

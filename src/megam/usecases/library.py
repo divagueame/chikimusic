@@ -236,6 +236,7 @@ class AlbumStatus:
     missing: list[str]
     quality: list[str]
     error: str | None  # why the last download of this album failed
+    playlist: str | None  # what it used, to run again with --url
 
 
 def status(store: Store, artist: str | None = None) -> list[AlbumStatus]:
@@ -261,6 +262,7 @@ def status(store: Store, artist: str | None = None) -> list[AlbumStatus]:
                 [f"{t.number:02} {t.title}" for t in tracks if t.id not in have],
                 sorted({f"{f.codec} {f.bitrate}k" for f in mine if f.codec and f.bitrate}),
                 job.error if job and job.state == "failed" else None,
+                job.source_url if job else None,
             )
         )
     return sorted(result, key=lambda a: (match_key(a.artist), a.year or 9999, a.title))

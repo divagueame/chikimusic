@@ -1,7 +1,6 @@
-"""Cover art: the Cover Art Archive first, then the video's thumbnail."""
+"""Cover art from the Cover Art Archive. No guessing: without one there is no cover."""
 
 import urllib.request
-from urllib.parse import parse_qs, urlparse
 
 from megam.domain.models import Album
 
@@ -29,25 +28,3 @@ class CoverArtArchive:
         return _image(
             self._fetch(f"https://coverartarchive.org/release-group/{album.mbid}/front-500")
         )
-
-
-class Thumbnail:
-    def __init__(self, fetch=http_bytes):
-        self._fetch = fetch
-
-    def cover(self, album: Album, source_url: str | None = None) -> bytes | None:
-        video = parse_qs(urlparse(source_url or "").query).get("v")
-        if not video:
-            return None
-        return _image(self._fetch(f"https://i.ytimg.com/vi/{video[0]}/hqdefault.jpg"))
-
-
-class CoverChain:
-    def __init__(self, providers):
-        self._providers = providers
-
-    def cover(self, album: Album, source_url: str | None = None) -> bytes | None:
-        for provider in self._providers:
-            if data := provider.cover(album, source_url):
-                return data
-        return None

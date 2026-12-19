@@ -84,3 +84,21 @@ def test_busy_server_is_retried_and_answers_are_cached():
 def test_gives_up_with_a_clear_error():
     with pytest.raises(MetadataError, match="busy"):
         Server(*[BUSY] * 5).client().search_artists("x")
+
+
+def test_two_processes_share_the_rate_limit(tmp_path):
+    waits = []
+
+    def client():
+        return MusicBrainz(
+            "c",
+            fetch=lambda url, headers: (200, {}),
+            sleep=waits.append,
+            clock=lambda: 50.0,
+            throttle_file=tmp_path / "mb.lock",
+        )
+
+    client().search_artists("a")
+    assert waits == []
+    client().search_artists("b")
+    assert waits == [pytest.approx(1.1)]

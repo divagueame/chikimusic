@@ -11,8 +11,8 @@ class JobLog:
 
 
 @contextmanager
-def job(store: Store, kind: str, album_id: int | None = None):
-    job_id = store.add_job(kind, album_id)
+def job(store: Store, kind: str, album_id: int | None = None, source_url: str | None = None):
+    job_id = store.add_job(kind, album_id, source_url)
     store.set_job(job_id, "running")
     log = JobLog()
     try:

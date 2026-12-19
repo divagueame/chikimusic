@@ -39,3 +39,7 @@ def test_unique_name_never_returns_a_taken_one():
     assert second.startswith("song [") and second.endswith("].m4a")
     third = unique_name("song", {"Song.m4a", second.upper()}, "1", ".m4a")
     assert third not in {"song.m4a", second}
+
+
+def test_the_short_id_is_the_same_every_time():
+    assert unique_name("a", {"a"}, "seed") == unique_name("a", {"a"}, "seed")

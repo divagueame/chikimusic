@@ -68,7 +68,7 @@ def test_migration_backs_up_and_keeps_data(tmp_path, monkeypatch):
     )
     with Store(path) as s:
         assert len(s.find_artists("X")) == 1
-    assert (tmp_path / "m.db.v1.bak").exists()
+    assert (tmp_path / f"m.db.v{len(store_module.MIGRATIONS) - 1}.bak").exists()
 
 
 def test_failed_migration_changes_nothing(tmp_path, monkeypatch):
@@ -92,3 +92,33 @@ def test_newer_database_is_refused(tmp_path):
         db.execute("PRAGMA user_version = 99")
     with pytest.raises(RuntimeError, match="newer"):
         Store(path)
+
+
+def test_an_old_database_gains_the_new_columns(tmp_path, monkeypatch):
+    path = tmp_path / "m.db"
+    everything = store_module.MIGRATIONS
+    monkeypatch.setattr(store_module, "MIGRATIONS", everything[:1])
+    with sqlite3.connect(path) as db:
+        db.executescript(everything[0])
+        db.execute("INSERT INTO job (kind, state) VALUES ('get', 'running')")
+        db.execute("PRAGMA user_version = 1")
+    monkeypatch.setattr(store_module, "MIGRATIONS", everything)
+    with Store(path) as s:
+        (job,) = s.jobs()
+    assert (job.state, job.error) == ("failed", "interrupted")
+
+
+def test_only_jobs_of_dead_processes_are_swept(tmp_path):
+    path = tmp_path / "m.db"
+    with Store(path) as s:
+        mine, crashed = s.add_job("get", source_url="u"), s.add_job("get")
+        s.set_job(mine, "running")
+        s.set_job(crashed, "running")
+    with sqlite3.connect(path) as db:
+        db.execute("UPDATE job SET pid = 2147483646 WHERE id = ?", (crashed,))
+    with Store(path) as s:
+        assert [(j.state, j.source_url) for j in s.jobs()] == [("running", "u"), ("failed", None)]
+
+
+def test_database_allows_a_reader_while_writing(store):
+    assert store._db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"

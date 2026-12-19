@@ -124,3 +124,22 @@ def test_cancel_marks_the_job(app, monkeypatch):
     monkeypatch.setattr(app.source, "download", interrupted)
     code, _ = app.run("--pick", "1")
     assert code == 130 and app.jobs() == [("failed", "cancelled")]
+
+
+def test_the_playlist_is_recorded_and_shown_after_a_failure(app, capsys):
+    app.source.broken = {"Two"}
+    app.run("--pick", "1")
+    assert cli.main(["status"]) == 0
+    assert "https://p/full" in capsys.readouterr().out
+
+
+def test_no_cover_is_said_once(app, monkeypatch):
+    asked = []
+
+    class NoCover(FakeCover):
+        def cover(self, album, source_url=None):
+            asked.append(album)
+
+    monkeypatch.setattr(common, "make_cover", lambda c: NoCover())
+    code, out = app.run("--pick", "1")
+    assert code == 0 and "no cover" in out and len(asked) == 1

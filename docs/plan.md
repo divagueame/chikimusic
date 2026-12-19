@@ -109,6 +109,9 @@ because owned ones are skipped. Also later: format conversion, GUI.
   export and hand it to `get list`. No scraping or login.
 - Suggestions: recommend artists and albums from what you own and your download history.
   Needs a source of "similar artists"; not chosen yet.
+- Packaging for others (Mac and Windows, no terminal). Needs a GUI, a bundled ffmpeg,
+  installers with code signing, and a way to update yt-dlp. Windows also needs replacements
+  for `fcntl` (adapters/musicbrainz.py) and the `os.kill` process check (db/store.py).
 
 ## Rules for parallel agents
 

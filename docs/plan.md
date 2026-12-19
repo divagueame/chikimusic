@@ -8,9 +8,9 @@ whose needs are met can run in parallel. Spikes 3.0 and 6.0 can start on day one
 
 | Done | ID | Task | Needs | Done when |
 |---|---|---|---|---|
-| [ ] | 0.1 | Skeleton, test runner, CLI entry | - | empty test run passes |
-| [ ] | 0.2 | Domain models and interfaces (metadata, source, cover, device) | 0.1 | imports, fakes work |
-| [ ] | 0.3 | Config and env validation, logging | 0.1 | missing setting gives a clear error |
+| [x] | 0.1 | Skeleton, test runner, CLI entry | - | empty test run passes |
+| [x] | 0.2 | Domain models and interfaces (metadata, source, cover, device) | 0.1 | imports, fakes work |
+| [x] | 0.3 | Config and env validation, logging | 0.1 | missing setting gives a clear error |
 
 ## L1 Names and data
 

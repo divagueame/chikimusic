@@ -1,0 +1,48 @@
+from pathlib import Path
+
+import pytest
+
+from megam.config import ConfigError, load
+
+
+def write(tmp_path, text):
+    path = tmp_path / "c.toml"
+    path.write_text(text)
+    return path
+
+
+def test_defaults_without_a_file(tmp_path):
+    config = load({"MEGAM_CONFIG": str(tmp_path / "none.toml")}, must_exist=False)
+    assert config.library_dir == Path.home() / "Music" / "megam"
+    assert config.phone_host is None
+
+
+def test_file_values_and_env_override(tmp_path):
+    path = write(tmp_path, 'library_dir = "~/x"\nphone_host = "a"\n')
+    config = load({"MEGAM_CONFIG": str(path), "MEGAM_PHONE_HOST": "b"})
+    assert config.library_dir == Path.home() / "x"
+    assert config.phone_host == "b"
+
+
+def test_missing_setting_names_it(tmp_path):
+    config = load({"MEGAM_CONFIG": str(write(tmp_path, ""))})
+    with pytest.raises(ConfigError, match="phone_host.*MEGAM_PHONE_HOST"):
+        config.require("phone_host")
+
+
+@pytest.mark.parametrize(
+    "text, message",
+    [
+        ("phone = 'x'", "unknown setting: phone"),
+        ("phone_host = 3", "phone_host must be text"),
+        ("phone_host =", "c.toml"),
+    ],
+)
+def test_bad_file(tmp_path, text, message):
+    with pytest.raises(ConfigError, match=message):
+        load({"MEGAM_CONFIG": str(write(tmp_path, text))})
+
+
+def test_explicit_path_must_exist(tmp_path):
+    with pytest.raises(ConfigError, match="not found"):
+        load({"MEGAM_CONFIG": str(tmp_path / "none.toml")})

@@ -1,0 +1,55 @@
+"""Settings from a TOML file, each overridable by MEGAM_<NAME>. Frozen contract."""
+
+import os
+import tomllib
+from collections.abc import Mapping
+from dataclasses import dataclass, fields
+from pathlib import Path
+
+DEFAULT_PATH = "~/.config/megam/config.toml"
+
+
+class ConfigError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Config:
+    library_dir: Path = Path.home() / "Music" / "megam"
+    db_path: Path = Path.home() / ".local" / "share" / "megam" / "megam.db"
+    phone_host: str | None = None
+    contact: str | None = None  # sent to MusicBrainz, which asks for one
+
+    def require(self, name: str) -> str:
+        value = getattr(self, name)
+        if not value:
+            raise ConfigError(
+                f"missing setting {name}: add it to {DEFAULT_PATH} or set MEGAM_{name.upper()}"
+            )
+        return value
+
+
+def load(env: Mapping[str, str] = os.environ, must_exist: bool = True) -> Config:
+    """Read settings. A file named by MEGAM_CONFIG must exist; the default one need not."""
+    explicit = env.get("MEGAM_CONFIG")
+    path = Path(explicit or DEFAULT_PATH).expanduser()
+    values: dict = {}
+    if path.exists():
+        try:
+            values = tomllib.loads(path.read_text(encoding="utf-8"))
+        except (tomllib.TOMLDecodeError, UnicodeDecodeError) as error:
+            raise ConfigError(f"{path}: {error}") from error
+    elif explicit and must_exist:
+        raise ConfigError(f"config file not found: {path}")
+
+    names = [f.name for f in fields(Config)]
+    if unknown := sorted(set(values) - set(names)):
+        raise ConfigError(f"{path}: unknown setting: {', '.join(unknown)}")
+    values |= {n: env[f"MEGAM_{n.upper()}"] for n in names if env.get(f"MEGAM_{n.upper()}")}
+    for name, value in values.items():
+        if not isinstance(value, str):
+            raise ConfigError(f"{name} must be text")
+    for name in ("library_dir", "db_path"):
+        if name in values:
+            values[name] = Path(values[name]).expanduser()
+    return Config(**values)

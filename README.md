@@ -34,8 +34,26 @@ Python, yt-dlp, mutagen, SQLite, Textual (TUI, later).
 
 ## Status
 
-Planning. No code yet.
+Foundations (level L0) are in place; no music features yet.
 
 - [Requirements and risks](docs/requirements.md)
 - [Naming rules and database](docs/design.md)
 - [Task plan and agent rules](docs/plan.md)
+
+## Run
+
+```sh
+uv sync
+uv run megam config     # show the settings in use
+uv run pytest -q
+```
+
+Settings are read from `~/.config/megam/config.toml` (or the file named by
+`MEGAM_CONFIG`). Each can be overridden by an environment variable `MEGAM_<NAME>`:
+
+```toml
+library_dir = "~/Music/megam"
+db_path = "~/.local/share/megam/megam.db"
+phone_host = "192.168.1.10"
+contact = "you@example.com"   # sent to MusicBrainz
+```

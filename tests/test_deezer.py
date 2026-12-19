@@ -106,3 +106,10 @@ def test_two_artists_of_that_name_are_not_guessed():
     both = Fallback(Busy(), second(artists=(DZ_ARTIST, other)))
     with pytest.raises(MetadataError, match="2 artists"):
         both.albums(MB_ARTIST)
+
+
+def test_a_deezer_id_goes_straight_to_deezer():
+    from megam.usecases.search import resolve_artist
+
+    both = Fallback(FakeMetadata([MB_ARTIST]), second())
+    assert resolve_artist(both, "Radiohead", "dz:399") == DZ_ARTIST

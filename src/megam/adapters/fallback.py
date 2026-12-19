@@ -17,6 +17,10 @@ class Fallback:
         self._first, self._second = first, second
         self._failure: MetadataError | None = None
 
+    def use_second(self) -> None:
+        """For when the user names something by the second catalogue's id."""
+        self._failure = self._failure or MetadataError("Deezer was asked for")
+
     def _ask(self, first, second):
         if not self._failure:
             try:

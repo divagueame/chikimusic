@@ -24,6 +24,8 @@ class OwnedAlbum:
 
 
 def resolve_artist(metadata: MetadataProvider, name: str, mbid: str | None = None) -> Artist:
+    if mbid and mbid.startswith("dz:") and hasattr(metadata, "use_second"):
+        metadata.use_second()  # the first catalogue cannot know this id
     found = metadata.search_artists(name)
     named = [a for a in found if match_key(a.name) == match_key(name)]
     matches = [a for a in found if mbid in (a.mbid, a.ref)] if mbid else named

@@ -11,6 +11,9 @@
 - Progress hooks report `downloading` and `finished`. Raising inside a hook cancels.
 - The video thumbnail is often WebP; `https://i.ytimg.com/vi/<id>/hqdefault.jpg` is JPEG.
 
+- YouTube sometimes answers 403 on the media URL; a new attempt works, so downloads
+  are tried 3 times.
+
 ## MusicBrainz
 
 - The search server can answer 503 "busy" for minutes while lookup and browse work.

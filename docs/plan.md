@@ -33,18 +33,18 @@ whose needs are met can run in parallel. Spikes 3.0 and 6.0 can start on day one
 | Done | ID | Task | Needs | Done when |
 |---|---|---|---|---|
 | [x] | 3.0 | Spike: yt-dlp playlists and formats | - | findings written in docs |
-| [ ] | 3.1 | Playlist candidates and scoring | 0.2, 3.0 | correct playlist ranks first |
-| [ ] | 3.2 | Downloader: temp folder, cancel, resume | 0.2, 3.0 | fake tests and one real run |
-| [ ] | 3.3 | Job records | 1.4 | failures visible and retryable |
-| [ ] | 3.4 | `get album` command | 1.2, 2.2, 3.1, 3.2, 3.3 | end to end with fakes |
+| [x] | 3.1 | Playlist candidates and scoring | 0.2, 3.0 | correct playlist ranks first |
+| [x] | 3.2 | Downloader: temp folder, cancel, resume | 0.2, 3.0 | fake tests and one real run |
+| [x] | 3.3 | Job records | 1.4 | failures visible and retryable |
+| [x] | 3.4 | `get album` command | 1.2, 2.2, 3.1, 3.2, 3.3 | end to end with fakes |
 
 ## L4 Tags
 
 | Done | ID | Task | Needs | Done when |
 |---|---|---|---|---|
-| [ ] | 4.1 | Tag writer and reader | 0.2 | tags read back for each format |
-| [ ] | 4.2 | Cover art chain | 0.2, 0.3 | fallback order test |
-| [ ] | 4.3 | Track matching | 1.1 | gaps and extras flagged |
+| [x] | 4.1 | Tag writer and reader | 0.2 | tags read back for each format |
+| [x] | 4.2 | Cover art chain | 0.2, 0.3 | fallback order test |
+| [x] | 4.3 | Track matching | 1.1 | gaps and extras flagged |
 | [ ] | 4.4 | Wire tags and cover into `get album` | 3.4, 4.1, 4.2, 4.3 | one real album is correct |
 
 ## L5 Library

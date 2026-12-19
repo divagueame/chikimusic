@@ -1,0 +1,126 @@
+import pytest
+
+from megam import cli
+from megam.adapters.tags import has_cover, read_tags
+from megam.cli import common
+from megam.db.store import Store
+from megam.domain.models import Album, Artist, Candidate, Downloaded, SourceTrack, Tags, Track
+
+from tests.fakes import FakeCover, FakeMetadata, FakeSource
+
+ARTIST = Artist("AC/DC", mbid="a1")
+ALBUM = Album(ARTIST, "Powerage", 1978, mbid="r1")
+TRACKS = [Track("One", 1, duration=100), Track("Two", 2, duration=200)]
+JPEG = b"\xff\xd8\xff" + b"0" * 100
+
+
+class Source(FakeSource):
+    """Downloads real audio files; `broken` titles fail."""
+
+    def __init__(self, template, candidates, broken=()):
+        super().__init__(candidates)
+        self.template, self.broken, self.downloaded = template, set(broken), []
+
+    def download(self, track, folder, cancelled):
+        if track.title in self.broken:
+            raise OSError("no network")
+        self.downloaded.append(track.title)
+        path = folder / f"{len(self.downloaded)}.m4a"
+        path.write_bytes(self.template.read_bytes())
+        return Downloaded(path, track.url, "aac", 128)
+
+
+def playlist(name, *titles):
+    seconds = {"One": 100, "Two": 200}
+    tracks = tuple(SourceTrack(f"{name}/{t}", t, seconds.get(t)) for t in titles)
+    return Candidate(f"https://p/{name}", name, tracks=tracks)
+
+
+@pytest.fixture
+def app(tmp_path, monkeypatch, capsys, make_audio):
+    (tmp_path / "c.toml").write_text(
+        f'db_path = "{tmp_path}/m.db"\nlibrary_dir = "{tmp_path}/music"\n'
+    )
+    monkeypatch.setenv("MEGAM_CONFIG", str(tmp_path / "c.toml"))
+    monkeypatch.setattr(common, "make_metadata", lambda c: FakeMetadata([ARTIST], [ALBUM], TRACKS))
+    monkeypatch.setattr(common, "make_cover", lambda c: FakeCover(JPEG))
+    template = make_audio("template.m4a")
+
+    class App:
+        music = tmp_path / "music"
+        source = Source(template, [playlist("half", "One"), playlist("full", "One", "Two")])
+
+        def run(self, *argv):
+            monkeypatch.setattr(common, "make_source", lambda c: self.source)
+            code = cli.main(["get", "album", "AC/DC", "powerage", *argv])
+            return code, capsys.readouterr().out
+
+        def jobs(self):
+            with Store(tmp_path / "m.db") as store:
+                return [(j.state, j.error) for j in store.jobs()]
+
+    return App()
+
+
+def test_nothing_is_chosen_for_you(app):
+    code, out = app.run()
+    assert code == 1 and "full" in out and "--pick" in out
+    assert app.source.downloaded == []
+
+
+def test_download_tags_and_records(app):
+    code, out = app.run("--pick", "1")
+    assert code == 0, out
+    first = app.music / "AC-DC" / "Powerage (1978)" / "01 - One.m4a"
+    assert read_tags(first) == Tags("AC/DC", "Powerage", "One", 1, 1) and has_cover(first)
+    assert app.jobs() == [("done", None)]
+    assert list((app.music / ".tmp").glob("*.m4a")) == []
+
+
+def test_running_again_downloads_nothing(app):
+    app.run("--pick", "1")
+    code, out = app.run("--pick", "1")
+    assert code == 0 and app.source.downloaded == ["One", "Two"] and "already" in out
+
+
+def test_missing_and_failed_tracks_are_reported_and_retried(app):
+    app.source.broken = {"Two"}
+    code, out = app.run("--pick", "1")
+    assert code == 1 and "failed: 02 Two" in out
+    assert app.jobs()[0][0] == "failed" and "no network" in app.jobs()[0][1]
+    app.source.broken = set()
+    code, _ = app.run("--pick", "1")
+    assert code == 0 and app.source.downloaded == ["One", "Two"]
+
+    code, out = app.run("--pick", "2")  # the half playlist; all owned by now
+    assert code == 0
+
+
+def test_partial_playlist_names_what_is_missing(app):
+    code, out = app.run("--pick", "2")
+    assert code == 1 and "missing: 02 Two" in out
+
+
+def test_an_existing_file_is_never_overwritten(app):
+    folder = app.music / "AC-DC" / "Powerage (1978)"
+    folder.mkdir(parents=True)
+    (folder / "01 - One.m4a").write_bytes(b"mine")
+    code, _ = app.run("--pick", "1")
+    assert code == 0 and (folder / "01 - One.m4a").read_bytes() == b"mine"
+    assert len(list(folder.glob("01 - One*.m4a"))) == 2
+
+
+def test_a_file_deleted_by_hand_is_downloaded_again(app):
+    app.run("--pick", "1")
+    (app.music / "AC-DC" / "Powerage (1978)" / "01 - One.m4a").unlink()
+    app.run("--pick", "1")
+    assert app.source.downloaded == ["One", "Two", "One"]
+
+
+def test_cancel_marks_the_job(app, monkeypatch):
+    def interrupted(*_):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(app.source, "download", interrupted)
+    code, _ = app.run("--pick", "1")
+    assert code == 130 and app.jobs() == [("failed", "cancelled")]

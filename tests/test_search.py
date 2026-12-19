@@ -3,6 +3,7 @@ import json
 import pytest
 
 from megam import cli
+from megam.cli import common
 from megam.db.store import Store
 from megam.domain.models import Album, Artist, Track
 
@@ -18,7 +19,7 @@ def run(tmp_path, monkeypatch, capsys):
     (tmp_path / "c.toml").write_text(f'db_path = "{tmp_path}/m.db"\n')
 
     def run(metadata, *argv):
-        monkeypatch.setattr(cli, "make_metadata", lambda config: metadata)
+        monkeypatch.setattr(common, "make_metadata", lambda config: metadata)
         code = cli.main(list(argv))
         return code, capsys.readouterr()
 

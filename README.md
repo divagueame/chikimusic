@@ -34,7 +34,7 @@ Python, yt-dlp, mutagen, SQLite, Textual (TUI, later).
 
 ## Status
 
-Foundations and the naming and database layer (levels L0, L1) are in place; no music features yet.
+Search and `get album` work (levels L0-L4). No library tools, phone support or TUI yet.
 
 - [Requirements and risks](docs/requirements.md)
 - [Naming rules and database](docs/design.md)
@@ -45,6 +45,10 @@ Foundations and the naming and database layer (levels L0, L1) are in place; no m
 ```sh
 uv sync
 uv run megam config     # show the settings in use
+uv run megam search artist "radiohead"
+uv run megam search albums "Radiohead"
+uv run megam get album "Radiohead" "In Rainbows"            # lists playlists, you choose
+uv run megam get album "Radiohead" "In Rainbows" --pick 1
 uv run pytest -q
 ```
 

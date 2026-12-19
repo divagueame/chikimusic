@@ -7,14 +7,13 @@ import sys
 from dataclasses import asdict
 from importlib.metadata import version
 
-from megam.adapters.musicbrainz import MetadataError, MusicBrainz
+from megam.adapters.musicbrainz import MetadataError
+from megam.adapters.youtube import SourceError
 from megam.config import Config, ConfigError, load
 from megam.db.store import Store
 from megam.usecases import search
 
-
-def make_metadata(config: Config):
-    return MusicBrainz(config.require("contact"))
+from . import common, get
 
 
 def _show_config(config: Config, args) -> int:
@@ -23,22 +22,17 @@ def _show_config(config: Config, args) -> int:
     return 0
 
 
-def _artist_line(artist) -> str:
-    note = f" ({artist.disambiguation})" if artist.disambiguation else ""
-    return f"{artist.mbid}  {artist.name}{note}"
-
-
 def _search_artist(config: Config, args) -> int:
-    artists = make_metadata(config).search_artists(args.name)
+    artists = common.make_metadata(config).search_artists(args.name)
     if args.json:
         print(json.dumps([asdict(a) for a in artists], ensure_ascii=False))
     else:
-        print("\n".join(map(_artist_line, artists)) or "no artist found")
+        print("\n".join(map(common.artist_line, artists)) or "no artist found")
     return 0 if artists else 1
 
 
 def _search_albums(config: Config, args) -> int:
-    metadata = make_metadata(config)
+    metadata = common.make_metadata(config)
     artist = search.resolve_artist(metadata, args.name, args.mbid)
     with Store(config.db_path) as store:
         albums = search.albums_with_ownership(metadata, store, artist)
@@ -89,6 +83,7 @@ def _parser() -> argparse.ArgumentParser:
         sub.add_argument("--json", action="store_true")
         if name == "albums":
             sub.add_argument("--mbid", help="choose between artists with the same name")
+    get.add_commands(commands)
     return parser
 
 
@@ -103,11 +98,14 @@ def main(argv: list[str] | None = None) -> int:
     except search.ArtistNotResolved as error:
         print(f"megam: no single artist called {error.name!r}; use --mbid", file=sys.stderr)
         for artist in error.candidates:
-            print(f"  {_artist_line(artist)}", file=sys.stderr)
+            print(f"  {common.artist_line(artist)}", file=sys.stderr)
         return 1
     except ConfigError as error:
         print(f"megam: {error}", file=sys.stderr)
         return 2
-    except MetadataError as error:
+    except KeyboardInterrupt:
+        print("megam: cancelled", file=sys.stderr)
+        return 130
+    except (MetadataError, SourceError) as error:
         print(f"megam: {error}", file=sys.stderr)
         return 1

@@ -34,7 +34,7 @@ Python, yt-dlp, mutagen, SQLite, Textual (TUI, later).
 
 ## Status
 
-Search and `get album` work (levels L0-L4). No library tools, phone support or TUI yet.
+Search, download and library tools work (levels L0-L5). No phone support or TUI yet.
 
 - [Requirements and risks](docs/requirements.md)
 - [Naming rules and database](docs/design.md)
@@ -49,6 +49,11 @@ uv run megam search artist "radiohead"
 uv run megam search albums "Radiohead"
 uv run megam get album "Radiohead" "In Rainbows"            # lists playlists, you choose
 uv run megam get album "Radiohead" "In Rainbows" --pick 1
+uv run megam get list albums.txt        # `Artist - Album` lines; exact matches only
+uv run megam get playlist "some name"   # then --pick 1,3
+uv run megam import ~/old/music         # preview; --apply copies, originals stay
+uv run megam scan
+uv run megam status
 uv run pytest -q
 ```
 

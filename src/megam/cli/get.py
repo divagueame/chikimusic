@@ -1,13 +1,16 @@
-"""`megam get album`."""
+"""`megam get album`, `get list` and `get playlist`."""
 
 import json
 import sys
+from pathlib import Path
 
+from megam.adapters.musicbrainz import MetadataError
+from megam.adapters.youtube import SourceError
 from megam.config import Config
 from megam.db.store import Store
 from megam.domain.match import match_key
 from megam.domain.models import Candidate
-from megam.usecases import get, playlists, search
+from megam.usecases import batch, get, playlists, search
 
 from . import common
 
@@ -24,6 +27,15 @@ def add_commands(commands) -> None:
     album.add_argument("--pick", type=int, help="number of the playlist to use")
     album.add_argument("--json", action="store_true")
     album.set_defaults(run=_get_album)
+
+    listed = kinds.add_parser("list", help="download `Artist - Album` lines of a file")
+    listed.add_argument("file", type=Path)
+    listed.set_defaults(run=_get_list)
+
+    playlist = kinds.add_parser("playlist", help="search playlists by name and download them")
+    playlist.add_argument("name")
+    playlist.add_argument("--pick", help="numbers to download, such as 1,3")
+    playlist.set_defaults(run=_get_playlist)
 
 
 def _say(message: str) -> None:
@@ -126,3 +138,79 @@ def _print_report(report: get.Report, as_json: bool) -> None:
         print(f"missing: {track.number:02} {track.title}")
     for track, error in report.failed:
         print(f"failed: {track.number:02} {track.title}: {error}")
+
+
+def _get_list(config: Config, args) -> int:
+    """No questions asked, so only a playlist that matches exactly is downloaded."""
+    try:
+        entries, unclear = batch.parse_album_list(args.file.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError) as error:
+        _say(f"cannot read {args.file}: {error}")
+        return 1
+    problems = [f"{line}: unclear line" for line in unclear]
+    metadata = common.make_metadata(config)
+    source = common.make_source(config)
+    cover = common.make_cover(config)
+    with Store(config.db_path) as store:
+        for name, title in entries:
+            label = f"{name} - {title}"
+            try:
+                artist = search.resolve_artist(metadata, name)
+                found = [a for a in metadata.albums(artist) if match_key(a.title) == match_key(title)]
+                if len(found) != 1:
+                    problems.append(f"{label}: {len(found)} albums with that title")
+                    continue
+                tracks = metadata.tracks(found[0])
+                album, saved = get.save(store, found[0], tracks)
+                have = get.owned_tracks(store, config.library_dir)
+                if saved and all(t.id in have for t in saved):
+                    print(f"already have: {label}")
+                    continue
+                ranked = playlists.rank_candidates(source, album, saved)
+                if not ranked or not ranked[0].exact:
+                    problems.append(f"{label}: no exact playlist, choose with `get album`")
+                    continue
+                _say(f"{label}: using {ranked[0].candidate.title}")
+                report = get.download_album(
+                    source, cover, store, config.library_dir, album, saved,
+                    ranked[0].matching, progress=_say,
+                )
+                if report.complete:
+                    print(f"done: {label}")
+                else:
+                    problems.append(f"{label}: {len(report.failed)} tracks failed")
+            except search.ArtistNotResolved:
+                problems.append(f"{label}: no single artist of that name")
+            except (MetadataError, SourceError) as error:
+                problems.append(f"{label}: {error}")
+    for line in problems:
+        print(f"not done: {line}")
+    return 1 if problems else 0
+
+
+def _get_playlist(config: Config, args) -> int:
+    source = common.make_source(config)
+    found = source.search_playlists(args.name)
+    if not found:
+        _say("no playlist found")
+        return 1
+    picks = [int(n) for n in (args.pick or "").split(",") if n.strip().isdigit()]
+    if not picks or not all(1 <= n <= len(found) for n in picks):
+        for number, candidate in enumerate(found, 1):
+            by = f"  · {candidate.channel}" if candidate.channel else ""
+            print(f"{number:2}. {candidate.title}{by}\n      {candidate.url}")
+        print("run again with --pick 1,3")
+        return 1
+    complete = True
+    with Store(config.db_path) as store:
+        for number in picks:
+            candidate = source.with_tracks(found[number - 1])
+            album, tracks, matching = batch.playlist_album(store, args.name, candidate)
+            report = get.download_album(
+                source, common.make_cover(config), store, config.library_dir,
+                album, tracks, matching, progress=_say,
+            )
+            print(f"{album.title}:")
+            _print_report(report, False)
+            complete = complete and report.complete
+    return 0 if complete else 1

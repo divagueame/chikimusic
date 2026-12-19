@@ -51,10 +51,10 @@ whose needs are met can run in parallel. Spikes 3.0 and 6.0 can start on day one
 
 | Done | ID | Task | Needs | Done when |
 |---|---|---|---|---|
-| [ ] | 5.1 | Scan and reconcile | 1.3, 1.4, 4.1 | a second scan changes nothing |
-| [ ] | 5.2 | Import old folders, with preview | 1.2, 5.1 | dry run, no duplicates |
-| [ ] | 5.3 | `status`: owned, missing, failed, quality | 3.3, 5.1 | query tests |
-| [ ] | 5.4 | Batch list, playlist name search | 4.4 | skips owned albums |
+| [x] | 5.1 | Scan and reconcile | 1.3, 1.4, 4.1 | a second scan changes nothing |
+| [x] | 5.2 | Import old folders, with preview | 1.2, 5.1 | dry run, no duplicates |
+| [x] | 5.3 | `status`: owned, missing, failed, quality | 3.3, 5.1 | query tests |
+| [x] | 5.4 | Batch list, playlist name search | 4.4 | skips owned albums |
 
 ## L6 Phone, read only
 

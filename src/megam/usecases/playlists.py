@@ -3,6 +3,7 @@
 import logging
 from dataclasses import dataclass
 
+from megam.domain.match import match_key
 from megam.domain.matching import Matching, match_tracks
 from megam.domain.models import Album, Candidate, Track
 from megam.domain.ports import AudioSource
@@ -28,11 +29,21 @@ def rank(candidate: Candidate, album: Album, tracks: list[Track]) -> Ranked:
     return Ranked(candidate, matching, max(0.0, found - 0.02 * len(matching.extra)))
 
 
+def _promise(candidate: Candidate, album: Album) -> int:
+    """How likely the title alone makes it that this is the album."""
+    title = f" {match_key(candidate.title)} "
+    wanted = match_key(album.title)
+    other_part = {"disk", "disc", "sides"} & set(title.split()) - set(wanted.split())
+    return 2 * (f" {wanted} " in title) + (f" {match_key(album.artist.name)} " in title) - bool(other_part)
+
+
 def rank_candidates(
-    source: AudioSource, album: Album, tracks: list[Track], limit: int = 8
+    source: AudioSource, album: Album, tracks: list[Track], search: int = 20, fetch: int = 5
 ) -> list[Ranked]:
+    """Listing a playlist takes about a second, so only the `fetch` likeliest are listed."""
+    found_all = source.search_playlists(f"{album.artist.name} {album.title}", search)
     ranked = []
-    for found in source.search_playlists(f"{album.artist.name} {album.title}", limit):
+    for found in sorted(found_all, key=lambda c: -_promise(c, album))[:fetch]:
         try:
             ranked.append(rank(source.with_tracks(found), album, tracks))
         except Exception as error:  # one broken playlist must not lose the others

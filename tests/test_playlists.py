@@ -1,3 +1,6 @@
+import json
+from pathlib import Path
+
 from megam.domain.models import Album, Artist, Candidate, SourceTrack, Track
 from megam.usecases.playlists import rank_candidates
 
@@ -34,3 +37,29 @@ def test_an_unreadable_playlist_is_skipped():
 
     source = Broken([playlist("bad"), playlist("ok", ("One", 100))])
     assert [r.candidate.title for r in rank_candidates(source, ALBUM, TRACKS)] == ["ok"]
+
+
+def test_recorded_search_needs_only_the_promising_playlists():
+    """20 real results for an album; tracklist as MusicBrainz has it."""
+    recorded = json.loads((Path(__file__).parent / "fixtures/yt_playlists.json").read_text())
+    candidates = [
+        Candidate(c["url"], c["title"], tracks=tuple(SourceTrack(*t) for t in c["tracks"]))
+        for c in recorded
+    ]
+    titles = [
+        "15 Step", "Bodysnatchers", "Nude", "Weird Fishes/Arpeggi", "All I Need",
+        "Faust Arp", "Reckoner", "House of Cards", "Jigsaw Falling Into Place", "Videotape",
+    ]
+    fetched = []
+
+    class Counting(FakeSource):
+        def with_tracks(self, candidate):
+            fetched.append(candidate.title)
+            return candidate
+
+    ranked = rank_candidates(
+        Counting(candidates),
+        Album(Artist("Radiohead"), "In Rainbows"),
+        [Track(t, n) for n, t in enumerate(titles, 1)],
+    )
+    assert ranked[0].exact and len(fetched) == 5

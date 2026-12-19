@@ -82,9 +82,9 @@ sharing (a second device adapter). Not planned until you ask for it.
 
 | Done | ID | Task | Needs | Done when |
 |---|---|---|---|---|
-| [ ] | 8.1 | Shell and job view | 3.3 | navigation test |
-| [ ] | 8.2 | Get flow | 8.1, 4.4 | uses the same use cases as the CLI |
-| [ ] | 8.3 | Phone flow | 8.1, 7.1, 7.2, 7.3 | delete needs confirmation |
+| [x] | 8.1 | Shell and job view | 3.3 | navigation test |
+| [x] | 8.2 | Get flow | 8.1, 4.4 | uses the same use cases as the CLI |
+| [x] | 8.3 | Phone flow | 8.1, 7.1, 7.2, 7.3 | delete needs confirmation |
 
 ## L9 Repair and complete albums (not in the first version)
 

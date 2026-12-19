@@ -61,6 +61,13 @@ def _search_albums(config: Config, args) -> int:
     return 0
 
 
+def _tui(config: Config, args) -> int:
+    from megam.tui.app import MegamApp  # only this command needs the interface
+
+    MegamApp(config).run()
+    return 0
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="megam", description="Private music manager.")
     parser.add_argument("--version", action="version", version=f"megam {version('megam')}")
@@ -73,6 +80,7 @@ def _parser() -> argparse.ArgumentParser:
         return sub
 
     command(commands, "config", _show_config, "show the settings in use")
+    command(commands, "tui", _tui, "open the terminal interface")
 
     searching = commands.add_parser("search", help="look up artists and albums")
     kinds = searching.add_subparsers(dest="kind", required=True)

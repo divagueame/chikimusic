@@ -34,7 +34,7 @@ Python, yt-dlp, mutagen, SQLite, Textual (TUI, later).
 
 ## Status
 
-Search, download, library and phone commands work (levels L0-L7). No TUI yet.
+Search, download, library and phone commands work (levels L0-L7). There is also a TUI (L8).
 The phone cannot be told to delete files; do that in the VLC app.
 
 - [Requirements and risks](docs/requirements.md)
@@ -54,6 +54,7 @@ uv run megam get list albums.txt        # `Artist - Album` lines; exact matches 
 uv run megam get playlist "some name"   # then --pick 1,3
 uv run megam import ~/old/music         # preview; --apply copies, originals stay
 uv run megam scan
+uv run megam tui                        # get, phone and jobs screens; Escape cancels
 uv run megam status
 uv run megam get album "Artist" "Title" --again   # also tracks already on the phone
 uv run megam get album "Artist" "Title" --quality small   # or: quality = "small" in the config

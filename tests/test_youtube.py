@@ -1,0 +1,94 @@
+from pathlib import Path
+
+import pytest
+import yt_dlp
+
+from megam.adapters.youtube import SourceError, YouTube
+from megam.domain.models import Candidate, SourceTrack
+from megam.domain.ports import AudioSource
+
+TRACK = SourceTrack("https://www.youtube.com/watch?v=abc", "t")
+
+
+def fake(info=None, error=None):
+    """A stand-in for yt_dlp.YoutubeDL."""
+    calls = []
+
+    class Fake:
+        def __init__(self, options):
+            self.options = options
+            calls.append(options)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+        def extract_info(self, url, download):
+            calls.append(url)
+            if not download:
+                return info
+            path = Path(self.options["paths"]["home"]) / "abc.m4a"
+            path.write_bytes(b"half")
+            for hook in self.options["progress_hooks"]:
+                hook({"status": "downloading"})
+            if error:
+                raise error
+            return {"requested_downloads": [{"filepath": str(path), "acodec": "mp4a.40.2", "abr": 129.4}]}
+
+    return Fake, calls
+
+
+def test_search_and_list():
+    ydl, calls = fake(
+        {
+            "entries": [
+                {"title": "One", "url": "u1", "duration": 10, "channel": "c"},
+                {"title": "[Private video]", "url": "u2"},
+                None,
+            ]
+        }
+    )
+    source = YouTube(ydl)
+    assert isinstance(source, AudioSource)
+    (found,) = source.search_playlists("a b&c", limit=5)
+    assert (found.url, found.title, found.channel) == ("u1", "One", "c")
+    assert "search_query=a+b%26c" in calls[1]
+    assert source.with_tracks(Candidate("p", "p")).tracks == (SourceTrack("u1", "One", 10),)
+
+
+def test_download_returns_a_finished_file(tmp_path):
+    ydl, _ = fake()
+    result = YouTube(ydl).download(TRACK, tmp_path, lambda: False)
+    assert result.path == tmp_path / "abc.m4a" and result.path.read_bytes() == b"half"
+    assert (result.codec, result.bitrate) == ("aac", 129)
+    assert list((tmp_path / ".part").iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "cancelled, error, raised",
+    [
+        (True, None, InterruptedError),
+        (False, yt_dlp.utils.DownloadError("boom"), SourceError),
+    ],
+)
+def test_failed_download_leaves_no_finished_file(tmp_path, cancelled, error, raised):
+    ydl, _ = fake(error=error)
+    with pytest.raises(raised):
+        YouTube(ydl).download(TRACK, tmp_path, lambda: cancelled)
+    assert not (tmp_path / "abc.m4a").exists()
+    assert list((tmp_path / ".part").rglob("abc.m4a"))  # kept for resuming
+
+
+def test_a_passing_refusal_is_retried(tmp_path):
+    ydl, _ = fake()
+    original, failures = ydl.extract_info, [yt_dlp.utils.DownloadError("HTTP Error 403")]
+
+    def flaky(self, url, download):
+        if failures:
+            raise failures.pop()
+        return original(self, url, download)
+
+    ydl.extract_info = flaky
+    assert YouTube(ydl).download(TRACK, tmp_path, lambda: False).path.exists()

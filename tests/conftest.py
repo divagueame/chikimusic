@@ -20,3 +20,12 @@ def make_audio(tmp_path):
         return path
 
     return make
+
+
+@pytest.fixture
+def vlc():
+    from tests.fake_vlc import FakeVlc
+
+    server = FakeVlc()
+    yield server
+    server.close()

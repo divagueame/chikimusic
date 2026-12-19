@@ -15,13 +15,15 @@ class TagError(Exception):
     pass
 
 
-def _open(path: Path, easy: bool = True):
+def _open(path, easy: bool = True):
+    """`path` is a path, or an open file that has a `name`."""
     try:
         audio = mutagen.File(path, easy=easy)
+        name = Path(path.name).name
     except mutagen.MutagenError as error:
-        raise TagError(f"cannot read {path.name}: {error}") from error
+        raise TagError(f"cannot read {Path(path.name).name}: {error}") from error
     if audio is None:
-        raise TagError(f"not an audio file: {path.name}")
+        raise TagError(f"not an audio file: {name}")
     return audio
 
 
@@ -30,13 +32,29 @@ def _number(audio, key: str) -> int | None:
     return int(text) if text.isdigit() and int(text) else None
 
 
-def read_tags(path: Path) -> Tags:
-    audio = _open(path)
+def _tags(audio) -> Tags:
     return Tags(
         *(audio.get(key, [""])[0].strip() for key in ("artist", "album", "title")),
         _number(audio, "tracknumber"),
         _number(audio, "discnumber"),
     )
+
+
+def read_tags(path: Path) -> Tags:
+    return _tags(_open(path))
+
+
+def read_remote(stream) -> tuple[Tags, str, int | None]:
+    """Tags, codec and kbps from an open file, reading only what mutagen needs."""
+    audio = _open(stream)
+    rate = getattr(audio.info, "bitrate", None)
+    return _tags(audio), _codec(audio), round(rate / 1000) if rate else None
+
+
+def _codec(audio) -> str:
+    kind = type(audio).__name__.lower().removeprefix("easy")
+    names = {"mp4": "aac", "mp3": "mp3", "oggopus": "opus", "oggvorbis": "vorbis"}
+    return names.get(kind, kind)
 
 
 def write_tags(path: Path, tags: Tags, cover: bytes | None = None) -> None:
@@ -85,8 +103,7 @@ def has_cover(path: Path) -> bool:
 def audio_info(path: Path) -> tuple[str, int | None]:
     """(codec, kbps). Opus does not say its bitrate, so it is worked out from the size."""
     audio = _open(path, easy=False)
-    kind = type(audio).__name__.lower()
-    codec = {"mp4": "aac", "mp3": "mp3", "oggopus": "opus", "oggvorbis": "vorbis"}.get(kind, kind)
+    codec = _codec(audio)
     rate = getattr(audio.info, "bitrate", None)
     if not rate and audio.info.length:
         rate = path.stat().st_size * 8 / audio.info.length

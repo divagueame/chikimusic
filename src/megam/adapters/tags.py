@@ -1,0 +1,93 @@
+"""Read and write tags of m4a, mp3, opus and ogg files."""
+
+import base64
+from pathlib import Path
+
+import mutagen
+from mutagen.flac import Picture
+from mutagen.id3 import APIC, ID3, PictureType
+from mutagen.mp4 import MP4, MP4Cover
+
+from megam.domain.models import Tags
+
+
+class TagError(Exception):
+    pass
+
+
+def _open(path: Path, easy: bool = True):
+    try:
+        audio = mutagen.File(path, easy=easy)
+    except mutagen.MutagenError as error:
+        raise TagError(f"cannot read {path.name}: {error}") from error
+    if audio is None:
+        raise TagError(f"not an audio file: {path.name}")
+    return audio
+
+
+def _number(audio, key: str) -> int | None:
+    text = audio.get(key, [""])[0].split("/")[0]
+    return int(text) if text.isdigit() and int(text) else None
+
+
+def read_tags(path: Path) -> Tags:
+    audio = _open(path)
+    return Tags(
+        *(audio.get(key, [""])[0].strip() for key in ("artist", "album", "title")),
+        _number(audio, "tracknumber"),
+        _number(audio, "discnumber"),
+    )
+
+
+def write_tags(path: Path, tags: Tags, cover: bytes | None = None) -> None:
+    """Set the non-empty values (and the cover); leave the rest as it is."""
+    audio = _open(path)
+    if audio.tags is None:
+        audio.add_tags()
+    for key, value in (
+        ("artist", tags.artist),
+        ("album", tags.album),
+        ("title", tags.title),
+        ("tracknumber", tags.number),
+        ("discnumber", tags.disc),
+    ):
+        if value:
+            audio[key] = str(value)
+    audio.save()
+    if cover:
+        _write_cover(path, cover)
+
+
+def _write_cover(path: Path, data: bytes) -> None:
+    png = data.startswith(b"\x89PNG")
+    mime = "image/png" if png else "image/jpeg"
+    audio = _open(path, easy=False)
+    if isinstance(audio, MP4):
+        image = MP4Cover.FORMAT_PNG if png else MP4Cover.FORMAT_JPEG
+        audio["covr"] = [MP4Cover(data, imageformat=image)]
+    elif isinstance(audio.tags, ID3):
+        audio.tags.setall("APIC", [APIC(mime=mime, type=PictureType.COVER_FRONT, data=data)])
+    else:  # opus, ogg
+        picture = Picture()
+        picture.data, picture.mime, picture.type = data, mime, PictureType.COVER_FRONT
+        audio["metadata_block_picture"] = [base64.b64encode(picture.write()).decode()]
+    audio.save()
+
+
+def has_cover(path: Path) -> bool:
+    audio = _open(path, easy=False)
+    if isinstance(audio.tags, ID3):
+        return bool(audio.tags.getall("APIC"))
+    tags = audio.tags or {}
+    return "covr" in tags or "metadata_block_picture" in tags
+
+
+def audio_info(path: Path) -> tuple[str, int | None]:
+    """(codec, kbps). Opus does not say its bitrate, so it is worked out from the size."""
+    audio = _open(path, easy=False)
+    kind = type(audio).__name__.lower()
+    codec = {"mp4": "aac", "mp3": "mp3", "oggopus": "opus", "oggvorbis": "vorbis"}.get(kind, kind)
+    rate = getattr(audio.info, "bitrate", None)
+    if not rate and audio.info.length:
+        rate = path.stat().st_size * 8 / audio.info.length
+    return codec, round(rate / 1000) if rate else None

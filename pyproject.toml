@@ -3,7 +3,10 @@ name = "megam"
 version = "0.1.0"
 description = "Private music manager"
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "mutagen>=1.48.1",
+    "yt-dlp>=2026.12.12",
+]
 
 [project.scripts]
 megam = "megam.cli:main"

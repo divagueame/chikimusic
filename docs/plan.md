@@ -25,14 +25,14 @@ whose needs are met can run in parallel. Spikes 3.0 and 6.0 can start on day one
 
 | Done | ID | Task | Needs | Done when |
 |---|---|---|---|---|
-| [ ] | 2.1 | MusicBrainz adapter (rate limit, cache) | 0.2, 0.3 | tests on recorded responses |
-| [ ] | 2.2 | `search artist/albums` command, owned markers | 2.1, 1.1, 1.4 | `--json` output test |
+| [x] | 2.1 | MusicBrainz adapter (rate limit, cache) | 0.2, 0.3 | tests on recorded responses |
+| [x] | 2.2 | `search artist/albums` command, owned markers | 2.1, 1.1, 1.4 | `--json` output test |
 
 ## L3 Download
 
 | Done | ID | Task | Needs | Done when |
 |---|---|---|---|---|
-| [ ] | 3.0 | Spike: yt-dlp playlists and formats | - | findings written in docs |
+| [x] | 3.0 | Spike: yt-dlp playlists and formats | - | findings written in docs |
 | [ ] | 3.1 | Playlist candidates and scoring | 0.2, 3.0 | correct playlist ranks first |
 | [ ] | 3.2 | Downloader: temp folder, cancel, resume | 0.2, 3.0 | fake tests and one real run |
 | [ ] | 3.3 | Job records | 1.4 | failures visible and retryable |

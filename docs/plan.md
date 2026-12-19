@@ -96,6 +96,7 @@ sharing (a second device adapter). Not planned until you ask for it.
 | [ ] | 9.4 | Fix tags, covers and folders, with preview | 5.1, 4.2 | dry run, then fix on a sample folder |
 | [ ] | 9.5 | `history`: everything ever downloaded or seen on the phone, with dates | 5.3 | removed files still listed |
 | [ ] | 9.6 | Find and clean up duplicates on Mac and phone, also differently named ones | 7.3 | copies listed; removal confirmed |
+| [ ] | 9.7 | Shrink the phone library: re-download at `small`, album by album, then list the old files to delete | 9.2, 9.6 | new copy verified before the old one is listed |
 
 The database never drops a file record (removal only sets a date), so the history
 is already being kept.

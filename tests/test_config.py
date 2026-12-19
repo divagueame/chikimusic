@@ -46,3 +46,11 @@ def test_bad_file(tmp_path, text, message):
 def test_explicit_path_must_exist(tmp_path):
     with pytest.raises(ConfigError, match="not found"):
         load({"MEGAM_CONFIG": str(tmp_path / "none.toml")})
+
+
+def test_quality_is_best_or_small(tmp_path):
+    path = tmp_path / "c.toml"
+    path.write_text('quality = "small"\n')
+    assert load({"MEGAM_CONFIG": str(path)}).quality == "small"
+    with pytest.raises(ConfigError, match="best or small"):
+        load({"MEGAM_CONFIG": str(path), "MEGAM_QUALITY": "tiny"})

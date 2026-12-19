@@ -16,7 +16,7 @@ def make_metadata(config: Config):
 
 
 def make_source(config: Config):
-    return YouTube()
+    return YouTube(quality=config.quality)
 
 
 def make_cover(config: Config):

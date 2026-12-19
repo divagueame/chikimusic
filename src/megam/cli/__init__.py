@@ -4,7 +4,7 @@ import argparse
 import json
 import logging
 import sys
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from importlib.metadata import version
 
 from megam.adapters.musicbrainz import MetadataError
@@ -98,7 +98,10 @@ def main(argv: list[str] | None = None) -> int:
         format="%(levelname)s %(name)s: %(message)s",
     )
     try:
-        return args.run(load(), args)
+        config = load()
+        if quality := getattr(args, "quality", None):
+            config = replace(config, quality=quality)
+        return args.run(config, args)
     except search.ArtistNotResolved as error:
         print(f"megam: no single artist called {error.name!r}; use --mbid", file=sys.stderr)
         for artist in error.candidates:

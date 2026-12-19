@@ -76,6 +76,36 @@ def owned_tracks(store: Store, library: Path) -> set[int]:
     return owned - {None}
 
 
+def had_before(store: Store, library: Path, album: Album) -> str | None:
+    """What is known of earlier copies of this album's tracks that are gone now."""
+    owned = owned_tracks(store, library)  # also notes files removed by hand
+    keys = (match_key(album.artist.name), match_key(album.title))
+    ours = {
+        t.id
+        for a in store.albums()
+        if (match_key(a.artist.name), match_key(a.title)) == keys
+        for t in store.tracks(a.id)
+    }
+    gone = [
+        f
+        for location in ("mac", "phone")
+        for f in store.files(location, include_deleted=True)
+        if f.deleted_at
+        and f.track_id not in owned
+        and (
+            f.track_id in ours
+            or (match_key(f.artist or ""), match_key(f.album or "")) == keys
+        )
+    ]
+    if not gone:
+        return None
+    count = len({f.track_id or f.path for f in gone})
+    note = f"you had this before: {count} track{'s' if count > 1 else ''}"
+    if dates := [f.downloaded_at for f in gone if f.downloaded_at]:
+        note += f", downloaded {min(dates)[:10]}"
+    return f"{note}, gone by {max(f.deleted_at for f in gone)[:10]}"
+
+
 def _destination(
     store: Store, library: Path, album: Album, track: Track, extension: str, multi_disc: bool
 ) -> PurePosixPath:

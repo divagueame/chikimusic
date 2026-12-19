@@ -55,6 +55,7 @@ uv run megam get playlist "some name"   # then --pick 1,3
 uv run megam import ~/old/music         # preview; --apply copies, originals stay
 uv run megam scan
 uv run megam status
+uv run megam get album "Artist" "Title" --quality small   # or: quality = "small" in the config
 uv run megam phone sync                 # needs phone_host
 uv run megam phone export
 uv run megam phone upload "Artist" "Album"     # preview; --apply, --keep

@@ -92,3 +92,15 @@ def test_a_passing_refusal_is_retried(tmp_path):
 
     ydl.extract_info = flaky
     assert YouTube(ydl).download(TRACK, tmp_path, lambda: False).path.exists()
+
+
+def test_quality_picks_the_format_and_never_resumes_the_other_one(tmp_path):
+    seen = []
+    for quality in ("best", "small"):
+        ydl, calls = fake(error=yt_dlp.utils.DownloadCancelled())
+        with pytest.raises(InterruptedError):
+            YouTube(ydl, quality).download(TRACK, tmp_path, lambda: False)
+        seen.append(calls[0])
+    assert seen[0]["format"].startswith("bestaudio[ext=m4a]")
+    assert seen[1]["format"].startswith("worstaudio[ext=m4a]")
+    assert seen[0]["paths"]["home"] != seen[1]["paths"]["home"]

@@ -170,3 +170,27 @@ def test_the_same_album_from_another_catalogue_is_one_record(tmp_path):
         save(store, from_deezer, tracks)
         save(store, from_mb, [Track("Other", 1)])  # different tracks: not the same album
         assert len(store.albums()) == 2
+
+
+def test_says_when_you_had_an_album_before(tmp_path):
+    from megam.db.store import Store
+    from megam.domain.models import Album, Artist, Track
+    from megam.usecases.get import had_before, save
+
+    library = tmp_path / "music"
+    library.mkdir()
+    (library / "one.m4a").write_bytes(b"x")
+    wanted = Album(Artist("a"), "b")
+    with Store(tmp_path / "m.db") as store:
+        assert had_before(store, library, wanted) is None
+        _, (one, two) = save(store, Album(Artist("A"), "B"), [Track("One", 1), Track("Two", 2)])
+        store.add_file("mac", "one.m4a", track_id=one.id, downloaded_at="2026-01-02T10:00:00")
+        store.add_file("phone", "p/two", artist="A", album="B")
+        assert had_before(store, library, wanted) is None  # both still there
+        (library / "one.m4a").unlink()
+        for record in store.files("phone"):
+            store.mark_deleted(record.id)
+        note = had_before(store, library, wanted)
+        assert "2 tracks" in note and "downloaded 2026-01-02" in note and "gone by 2" in note
+        store.add_file("phone", "p/one", track_id=one.id)  # moved, not gone
+        assert "1 track" in had_before(store, library, wanted)

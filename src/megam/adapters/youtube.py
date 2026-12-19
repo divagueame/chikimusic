@@ -14,6 +14,11 @@ PLAYLIST_SEARCH = "https://www.youtube.com/results?sp=EgIQAw%253D%253D&search_qu
 _QUIET = {"quiet": True, "no_warnings": True, "noprogress": True}
 _GONE = ("[Private video]", "[Deleted video]")
 ATTEMPTS = 3
+# as YouTube offers it, never re-encoded: about 128 kbps, or about 48 kbps at a third the size
+FORMATS = {
+    "best": "bestaudio[ext=m4a]/bestaudio/best",
+    "small": "worstaudio[ext=m4a]/worstaudio/worst",
+}
 
 
 class SourceError(Exception):
@@ -21,8 +26,8 @@ class SourceError(Exception):
 
 
 class YouTube:
-    def __init__(self, ydl=yt_dlp.YoutubeDL):
-        self._ydl = ydl
+    def __init__(self, ydl=yt_dlp.YoutubeDL, quality: str = "best"):
+        self._ydl, self._quality = ydl, quality
 
     def _entries(self, url: str, **options) -> list[dict]:
         try:
@@ -55,7 +60,8 @@ class YouTube:
         self, track: SourceTrack, folder: Path, cancelled: Callable[[], bool]
     ) -> Downloaded:
         # partial files stay in .part, so the next attempt resumes them
-        work = folder / ".part" / hashlib.sha1(track.url.encode()).hexdigest()[:12]
+        key = f"{self._quality} {track.url}".encode()
+        work = folder / ".part" / hashlib.sha1(key).hexdigest()[:12]
         work.mkdir(parents=True, exist_ok=True)
 
         def check(_progress):
@@ -63,7 +69,7 @@ class YouTube:
                 raise yt_dlp.utils.DownloadCancelled
 
         options = _QUIET | {
-            "format": "bestaudio[ext=m4a]/bestaudio/best",
+            "format": FORMATS[self._quality],
             "paths": {"home": str(work)},
             "outtmpl": "%(id)s.%(ext)s",
             "noplaylist": True,

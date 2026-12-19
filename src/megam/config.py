@@ -19,6 +19,7 @@ class Config:
     db_path: Path = Path.home() / ".local" / "share" / "megam" / "megam.db"
     phone_host: str | None = None
     contact: str | None = None  # sent to MusicBrainz, which asks for one
+    quality: str = "best"  # of downloads: best or small
 
     def require(self, name: str) -> str:
         value = getattr(self, name)
@@ -52,4 +53,6 @@ def load(env: Mapping[str, str] = os.environ, must_exist: bool = True) -> Config
     for name in ("library_dir", "db_path"):
         if name in values:
             values[name] = Path(values[name]).expanduser()
+    if values.get("quality", "best") not in ("best", "small"):
+        raise ConfigError("quality must be best or small")
     return Config(**values)

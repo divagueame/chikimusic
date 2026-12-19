@@ -13,6 +13,8 @@ Task numbers refer to [plan.md](plan.md).
 | Tags, clean track names, cover art | 4.1, 4.2, 4.4 |
 | Show missing tracks (new) | 4.3, 5.3 |
 | Keep a history of downloads, also of removed files (new) | 1.4 keeps it; 9.5 shows it |
+| Choose download quality: best or small (new) | 3.2 |
+| Say when an album was had before (new) | 5.3 |
 | Fix and complete albums (new) | L9 |
 | Fetch missing tracks (new) | L9 |
 | Database of downloads, failures, quality (new) | 1.4, 3.3, 5.3 |

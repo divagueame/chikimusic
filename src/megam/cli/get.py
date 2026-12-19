@@ -37,6 +37,9 @@ def add_commands(commands) -> None:
     playlist.add_argument("--pick", help="numbers to download, such as 1,3")
     playlist.set_defaults(run=_get_playlist)
 
+    for kind in (album, listed, playlist):
+        kind.add_argument("--quality", choices=["best", "small"], help="overrides the setting")
+
 
 def _say(message: str) -> None:
     print(message, file=sys.stderr, flush=True)
@@ -88,6 +91,10 @@ def _get_album(config: Config, args) -> int:
     if not tracks:
         _say("no tracklist found for this album")
         return 1
+
+    with Store(config.db_path) as store:
+        if note := get.had_before(store, config.library_dir, album):
+            _say(note)
 
     source = common.make_source(config)
     if args.url:
@@ -167,6 +174,8 @@ def _get_list(config: Config, args) -> int:
                 if "phone" in set().union(*store.album_locations(found[0])):
                     print(f"already have: {label} (on the phone)")
                     continue
+                if note := get.had_before(store, config.library_dir, found[0]):
+                    print(f"{label}: {note}")
                 tracks = metadata.tracks(found[0])
                 album, saved = get.save(store, found[0], tracks)
                 have = get.owned_tracks(store, config.library_dir)

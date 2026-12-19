@@ -25,10 +25,11 @@ class OwnedAlbum:
 
 def resolve_artist(metadata: MetadataProvider, name: str, mbid: str | None = None) -> Artist:
     found = metadata.search_artists(name)
-    if mbid:
-        matches = [a for a in found if mbid in (a.mbid, a.ref)]
-    else:
-        matches = [a for a in found if match_key(a.name) == match_key(name)]
+    named = [a for a in found if match_key(a.name) == match_key(name)]
+    matches = [a for a in found if mbid in (a.mbid, a.ref)] if mbid else named
+    # an id the answering catalogue cannot know: its only artist of that name will do
+    if mbid and not matches and len(named) == 1 and bool(named[0].ref) != mbid.startswith("dz:"):
+        matches = named
     if len(matches) != 1:
         raise ArtistNotResolved(name, matches or found)
     return matches[0]

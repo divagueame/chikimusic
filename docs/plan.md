@@ -107,6 +107,8 @@ because owned ones are skipped. Also later: format conversion, GUI.
 
 - Recommendations from Facebook: read a pasted list or the "Download your information"
   export and hand it to `get list`. No scraping or login.
+- Suggestions: recommend artists and albums from what you own and your download history.
+  Needs a source of "similar artists"; not chosen yet.
 
 ## Rules for parallel agents
 

@@ -61,3 +61,14 @@ def test_mbid_picks_the_artist(run):
 def test_search_artists(run):
     code, out = run(FakeMetadata([ARTIST]), "search", "artist", "bey")
     assert code == 0 and "Beyoncé" in out.out and "a1" in out.out
+
+
+def test_an_id_from_the_other_catalogue_falls_back_to_the_only_name_match():
+    from megam.usecases import search
+
+    deezer = FakeMetadata([Artist("A", ref="dz:1"), Artist("Abba", ref="dz:2")])
+    assert search.resolve_artist(deezer, "A", "a-mbid").ref == "dz:1"
+    brainz = FakeMetadata([Artist("A", mbid="a-mbid")])
+    assert search.resolve_artist(brainz, "A", "dz:1").mbid == "a-mbid"
+    with pytest.raises(search.ArtistNotResolved):  # a wrong id of the same catalogue
+        search.resolve_artist(brainz, "A", "other-mbid")

@@ -1,6 +1,7 @@
 """Terminal interface. It calls the same use cases as the command line."""
 
 from dataclasses import replace
+from datetime import UTC, datetime
 
 from rich.text import Text
 from textual import on
@@ -28,6 +29,11 @@ from megam.domain.match import match_key
 from megam.usecases import get, library, phone, playlists, search
 
 
+def _local_time(utc: str) -> str:
+    """The database keeps UTC."""
+    return datetime.fromisoformat(utc).replace(tzinfo=UTC).astimezone().strftime("%d %b %H:%M")
+
+
 class Confirm(ModalScreen[bool]):
     def __init__(self, question: str):
         super().__init__()
@@ -49,8 +55,9 @@ class MegamApp(App):
     CSS = """
     .row { height: auto; }
     .row Input { width: 1fr; }
-    TabbedContent { height: 2fr; }
-    Log { height: 1fr; border-top: solid $accent; }
+    TabbedContent { height: 1fr; }
+    Log { height: 6; border-top: solid $accent; }
+    #library Button, #library Checkbox { margin-right: 2; }
     Confirm { align: center middle; }
     #confirm { width: 70; height: auto; padding: 1 2; background: $surface; border: solid $accent; }
     """
@@ -83,15 +90,15 @@ class MegamApp(App):
                     yield Checkbox("also what is on the phone", id="again")
                 yield DataTable(id="results", cursor_type="row")
             with TabPane("Library", id="library"):
-                yield Input(placeholder="filter by artist or album", id="filter")
+                yield Input(placeholder="filter by artist or album", id="filter", compact=True)
                 with Horizontal(classes="row"):
-                    yield Button("Copy to phone", id="upload")
-                    yield Button("Copy to Mac", id="download")
-                    yield Checkbox("all the artist's albums", id="whole")
-                    yield Checkbox("keep Mac files", id="keep")
+                    yield Button("Copy to phone", id="upload", compact=True)
+                    yield Button("Copy to Mac", id="download", compact=True)
+                    yield Button("Sync phone", id="sync", compact=True)
+                    yield Button("Duplicates", id="duplicates", compact=True)
                 with Horizontal(classes="row"):
-                    yield Button("Sync phone", id="sync")
-                    yield Button("Duplicates", id="duplicates")
+                    yield Checkbox("all the artist's albums", id="whole", compact=True)
+                    yield Checkbox("keep Mac files", id="keep", compact=True)
                 yield DataTable(id="holdings", cursor_type="row")
             with TabPane("Jobs", id="jobs"):
                 yield DataTable(id="job-list", cursor_type="row")
@@ -275,20 +282,23 @@ class MegamApp(App):
     @on(Input.Changed, "#filter")
     def _show_library(self) -> None:
         wanted = self.query_one("#filter", Input).value.strip().casefold()
+        table = self.query_one("#holdings", DataTable)
+        chosen = None  # stay on the same album when the rows change
+        if 0 <= table.cursor_row < len(self._shown):
+            chosen = self._shown[table.cursor_row].artist, self._shown[table.cursor_row].album
         with Store(self._config.db_path) as store:
             self._shown = [
                 h
                 for h in library.holdings(store)
                 if wanted in f"{h.artist} {h.album}".casefold()
             ]
-        table = self.query_one("#holdings", DataTable)
-        row = table.cursor_row
         table.clear(columns=True)
-        table.add_columns("artist", "album", "Mac", "phone")
+        table.add_columns("Mac", "phone", "artist", "album")
         for h in self._shown:
-            cells = (h.artist or "(not identified)", h.album, h.mac or "", h.phone or "")
+            cells = (h.mac or "", h.phone or "", h.artist or "(not identified)", h.album)
             table.add_row(*(Text(str(cell)) for cell in cells))
-        table.move_cursor(row=row)
+        keys = [(h.artist, h.album) for h in self._shown]
+        table.move_cursor(row=keys.index(chosen) if chosen in keys else 0)
 
     @on(Button.Pressed, "#sync")
     def _sync(self) -> None:
@@ -385,5 +395,5 @@ class MegamApp(App):
         with Store(self._config.db_path) as store:
             names = {a.id: f"{a.artist.name} - {a.title}" for a in store.albums()}
             for job in reversed(store.jobs()):
-                cells = (job.state, job.kind, names.get(job.album_id, ""), job.error or "", job.created_at)
+                cells = (job.state, job.kind, names.get(job.album_id, ""), job.error or "", _local_time(job.created_at))
                 table.add_row(*(Text(str(cell)) for cell in cells))

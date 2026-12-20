@@ -104,6 +104,17 @@ is already being kept.
 Until then, `get album … --url <another playlist>` already fills missing tracks,
 because owned ones are skipped. Also later: format conversion, GUI.
 
+## Found in the check of 20 Dec 2026, not fixed
+
+- Old phone files: VLC's `-1`, `-2` suffix ended up in about 460 track titles (the file
+  name was used as the title). Fix in the filename fallback and repair the records (9.4).
+- 26 albums in 11 groups hold the same song list as another album of the artist (e.g. four
+  Baiuca albums, each with the same 44 songs). Likely wrong playlists picked by `musik`;
+  some may be real editions. Show them in 9.1.
+- Copying shows no progress in the TUI, only the result.
+- Unticked checkboxes still show an X (Textual's style), which reads like ticked.
+- `get` downloads of the same album from two processes share a partial folder.
+
 ## Ideas, not planned
 
 - Recommendations from Facebook: read a pasted list or the "Download your information"

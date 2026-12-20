@@ -134,6 +134,7 @@ def duplicates(store: Store) -> list[list[str]]:
 
 @dataclass
 class CopyReport:
+    matched: int = 0  # files by that artist and album where the copy starts from
     planned: list = field(default_factory=list)  # names (upload) or paths (download)
     present: list = field(default_factory=list)  # upload: already on the phone
     verified: list = field(default_factory=list)
@@ -182,7 +183,9 @@ def upload(
     taken = {f.name for f in listed}
     to_send: list[tuple] = []
     handled: set[int] = set()  # tracks: one copy each goes to the phone
-    for record, found, track, multi_disc in _wanted(store, "mac", artist, album):
+    wanted = _wanted(store, "mac", artist, album)
+    report.matched = len(wanted)
+    for record, found, track, multi_disc in wanted:
         local = library / record.path
         if not local.is_file() or not found:
             continue
@@ -280,7 +283,9 @@ def download(
     report = CopyReport()
     listed = {f.path: f for f in device.list_files()}
     have = {f.track_id for f in store.files("mac") if (library / f.path).is_file()} - {None}
-    for record, found, track, multi_disc in _wanted(store, "phone", artist, album):
+    wanted = _wanted(store, "phone", artist, album)
+    report.matched = len(wanted)
+    for record, found, track, multi_disc in wanted:
         remote = listed.get(record.path)
         if not remote or record.track_id in have:
             continue

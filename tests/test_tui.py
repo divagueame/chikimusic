@@ -39,7 +39,7 @@ def app(tmp_path, make_audio, vlc=None, artists=(ARTIST,)):
 
 def drive(application, steps):
     async def run():
-        async with application.run_test(size=(120, 50)) as pilot:
+        async with application.run_test(size=(80, 24)) as pilot:
 
             async def settle():
                 await pilot.pause()
@@ -113,7 +113,7 @@ def test_upload_asks_before_copying(tmp_path, make_audio, vlc):
     async def steps(pilot, settle):
         application.query_one("TabbedContent").active = "library"
         await pilot.pause()
-        assert rows(application, "#holdings") == [["A", "B", "1", ""]]
+        assert rows(application, "#holdings") == [["1", "", "A", "B"]]
         for answer in ("#no", "#yes"):
             assert vlc.files == {}
             await pilot.click("#upload")
@@ -121,7 +121,7 @@ def test_upload_asks_before_copying(tmp_path, make_audio, vlc):
             await pilot.click(answer)
             await settle()
         assert len(vlc.files) == 1 and not path.exists()
-        assert rows(application, "#holdings") == [["A", "B", "", "1"]]
+        assert rows(application, "#holdings") == [["", "1", "A", "B"]]
 
     drive(application, steps)
 
@@ -149,11 +149,11 @@ def test_library_filter_and_a_row_that_cannot_be_copied(tmp_path, make_audio, vl
     async def steps(pilot, settle):
         application.query_one("TabbedContent").active = "library"
         await pilot.pause()
-        assert [r[0] for r in rows(application, "#holdings")] == ["(not identified)", "Zed"]
+        assert [r[2] for r in rows(application, "#holdings")] == ["(not identified)", "Zed"]
         await pilot.click("#upload")
         assert "no artist and album" in log(application)
         application.query_one("#filter", Input).value = "songs"
         await pilot.pause()
-        assert rows(application, "#holdings") == [["Zed", "Songs", "", "1"]]
+        assert rows(application, "#holdings") == [["", "1", "Zed", "Songs"]]
 
     drive(application, steps)

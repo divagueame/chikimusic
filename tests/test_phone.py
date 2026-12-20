@@ -1,5 +1,6 @@
 import pytest
 
+from megam import cli
 from megam.adapters.tags import write_tags
 from megam.adapters.vlc import Vlc
 from megam.db.store import Store
@@ -227,3 +228,10 @@ def test_only_one_local_copy_of_a_track_is_sent(env):
     scan(env.store, env.library)
     report = env.upload(apply=True)
     assert len(env.server.files) == 1 and len(env.mac_files()) == 1 and report.kept
+
+
+def test_copying_an_unknown_name_says_so(tmp_path, monkeypatch, capsys, vlc):
+    monkeypatch.setenv("MEGAM_DB_PATH", str(tmp_path / "m.db"))
+    monkeypatch.setenv("MEGAM_PHONE_HOST", vlc.host)
+    assert cli.main(["phone", "upload", "Nobody"]) == 1
+    assert "nothing by that artist" in capsys.readouterr().err

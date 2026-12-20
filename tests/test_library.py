@@ -105,3 +105,10 @@ def test_import_adds_a_cover_where_there_is_none(env):
     import_folder(env.store, env.library, env.old, apply=True, cover=FakeCover(jpeg))
     assert has_cover(env.library / "A/B/01 - One.mp3")
     assert not has_cover(env.old / "a.mp3")
+
+
+def test_quality_is_shown_as_a_range():
+    from megam.cli.library import _quality_range
+
+    assert _quality_range(["mp3 80k", "mp3 48k", "aac"]) == "aac, mp3 48-80k"
+    assert _quality_range(["aac 128k"]) == "aac 128k"

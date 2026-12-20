@@ -72,6 +72,10 @@ def _export(config: Config, args) -> int:
 
 
 def _report(report: phone.CopyReport, apply: bool, verb: str) -> int:
+    if not report.matched:
+        where = "Mac" if verb == "upload" else "phone"
+        print(f"megam: nothing by that artist and album on the {where}", file=sys.stderr)
+        return 1
     for name in report.present:
         print(f"already on the phone: {name}")
     if not (report.planned or report.present or report.kept):

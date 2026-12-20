@@ -69,6 +69,20 @@ def _import(config: Config, args) -> int:
     return 0
 
 
+def _quality_range(qualities: list[str]) -> str:
+    """["mp3 48k", "mp3 80k", "aac"] as "aac, mp3 48-80k"."""
+    rates: dict[str, list[int]] = {}
+    for quality in qualities:
+        codec, _, rate = quality.partition(" ")
+        rates.setdefault(codec, []).extend([int(rate.rstrip("k"))] if rate else [])
+    parts = []
+    for codec, found in sorted(rates.items()):
+        low, high = (min(found), max(found)) if found else (None, None)
+        span = "" if low is None else f" {low}k" if low == high else f" {low}-{high}k"
+        parts.append(codec + span)
+    return ", ".join(parts)
+
+
 def _status(config: Config, args) -> int:
     with Store(config.db_path) as store:
         rows = library.status(store, args.artist)
@@ -76,7 +90,7 @@ def _status(config: Config, args) -> int:
         print(json.dumps([asdict(r) for r in rows], ensure_ascii=False))
         return 0
     for row in rows:
-        quality = f"  {', '.join(row.quality)}" if row.quality else ""
+        quality = f"  {_quality_range(row.quality)}" if row.quality else ""
         print(
             f"{row.artist} - {row.title}: {row.tracks - len(row.missing)}/{row.tracks}"
             f" (mac {row.mac}, phone {row.phone}){quality}"

@@ -104,3 +104,14 @@ contact = "you@example.com"   # sent to MusicBrainz
 3. Delete the music in VLC on the phone (this cannot be undone), then `megam phone sync`.
 4. `megam phone upload --all --apply`, with VLC open. Each Mac file goes once its copy is
    verified. It takes hours for thousands of files; run it again to continue.
+
+## A Mac app to hand out
+
+`packaging/build-mac.sh` makes `packaging/dist/Mega-Music-mac-<processor>.dmg` with Python,
+ffmpeg and Deno inside. It runs on macOS 12 or later with the same kind of processor as the
+Mac that built it. It is not signed with an Apple developer account, so the first start needs
+System Settings, Privacy & Security, "Open Anyway". YouTube changes often: build again after
+`uv lock --upgrade-package yt-dlp` and hand out the new one.
+
+Check a build: `"packaging/dist/Mega Music.app/Contents/MacOS/Mega Music" --selftest`
+(downloads one short video).

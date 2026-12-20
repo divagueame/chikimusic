@@ -5,3 +5,6 @@ __pycache__/
 albums.txt
 rebuild.log
 phone_albums.txt
+packaging/.venv/
+packaging/build/
+packaging/dist/

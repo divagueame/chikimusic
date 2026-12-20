@@ -1,0 +1,25 @@
+# Builds ChikiMusic for Windows on GitHub's machine. Run it by hand: Actions, Windows, Run workflow.
+name: Windows
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: pip install uv
+      - name: Tests (some expect a Mac, so they do not stop the build)
+        continue-on-error: true
+        run: uv run pytest -q
+      - run: ./packaging/build-windows.ps1
+      - name: Check the packaged app
+        run: |
+          $app = Start-Process packaging\dist\ChikiMusic\ChikiMusic.exe -ArgumentList "--selftest", "--no-download" -Wait -PassThru
+          Get-Content "$env:LOCALAPPDATA\ChikiMusic\ChikiMusic.log"
+          exit $app.ExitCode
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ChikiMusic-windows-x64
+          path: packaging/dist/ChikiMusic-windows-x64.zip

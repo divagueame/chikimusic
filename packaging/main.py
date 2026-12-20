@@ -15,8 +15,20 @@ from megam.gui.api import notify_desktop  # noqa: E402
 from megam.gui.app import create, quit_now, run  # noqa: E402
 
 
+def log_file() -> Path:
+    if sys.platform == "win32":
+        path = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "ChikiMusic" / "ChikiMusic.log"
+    else:
+        path = Path.home() / "Library" / "Logs" / "ChikiMusic.log"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 def selftest() -> int:
-    """Network and a hidden window: one short video is downloaded into a temporary folder."""
+    """Network and a hidden window: one short video is downloaded into a temporary folder.
+
+    `--no-download` leaves the video out: YouTube refuses build servers.
+    """
     import faulthandler
 
     import webview
@@ -38,9 +50,10 @@ def selftest() -> int:
     print("catalogue ok")
     with tempfile.TemporaryDirectory() as folder:
         config = Config(Path(folder) / "music", Path(folder) / "m.db", quality="small")
-        video = SourceTrack("https://www.youtube.com/watch?v=jNQXAC9IVRw", "test", 19)
-        got = common.make_source(config).download(video, Path(folder), lambda: False)
-        print("download ok:", got.codec, got.bitrate, got.path.stat().st_size, "bytes")
+        if "--no-download" not in sys.argv:
+            video = SourceTrack("https://www.youtube.com/watch?v=jNQXAC9IVRw", "test", 19)
+            got = common.make_source(config).download(video, Path(folder), lambda: False)
+            print("download ok:", got.codec, got.bitrate, got.path.stat().st_size, "bytes")
         window, seen = create(Api(config), hidden=True), []
 
         def look():
@@ -60,11 +73,12 @@ def selftest() -> int:
 
 
 def main() -> int:
-    if "--selftest" in sys.argv:
+    testing = "--selftest" in sys.argv
+    # a Windows app has no console at all: what it says goes to the log, tests too
+    if not testing or sys.stdout is None:
+        sys.stdout = sys.stderr = log_file().open("a", encoding="utf-8", buffering=1)
+    if testing:
         return selftest()
-    log = Path.home() / "Library" / "Logs" / "ChikiMusic.log"
-    log.parent.mkdir(parents=True, exist_ok=True)
-    sys.stdout = sys.stderr = log.open("a", buffering=1)
     try:
         run(settings.load(must_exist=False))
     except settings.ConfigError as error:

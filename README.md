@@ -121,3 +121,8 @@ System Settings, Privacy & Security, "Open Anyway". YouTube changes often: build
 
 Check a build: `"packaging/dist/ChikiMusic.app/Contents/MacOS/ChikiMusic" --selftest`
 (downloads one short video).
+
+For Windows, run `packaging/build-windows.ps1` on a Windows computer, or on GitHub: Actions,
+Windows, Run workflow, then download the artifact. It gives a zip: unpack it and open
+`ChikiMusic.exe`. It is not signed either, so Windows asks: "More info", "Run anyway". There,
+songs open in the usual player (no play bar), and the log is in `%LOCALAPPDATA%\ChikiMusic`.

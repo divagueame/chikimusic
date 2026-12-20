@@ -39,7 +39,7 @@ def playlist(name, *titles):
 @pytest.fixture
 def app(tmp_path, monkeypatch, capsys, make_audio):
     (tmp_path / "c.toml").write_text(
-        f'db_path = "{tmp_path}/m.db"\nlibrary_dir = "{tmp_path}/music"\n'
+        f'db_path = "{tmp_path.as_posix()}/m.db"\nlibrary_dir = "{tmp_path.as_posix()}/music"\n'
     )
     monkeypatch.setenv("MEGAM_CONFIG", str(tmp_path / "c.toml"))
     monkeypatch.setattr(common, "make_metadata", lambda c, **_: FakeMetadata([ARTIST], [ALBUM], TRACKS))

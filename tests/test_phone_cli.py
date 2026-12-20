@@ -6,7 +6,7 @@ from megam.domain.models import Tags
 
 def test_phone_commands(tmp_path, monkeypatch, capsys, vlc, make_audio):
     (tmp_path / "c.toml").write_text(
-        f'db_path = "{tmp_path}/m.db"\nlibrary_dir = "{tmp_path}/music"\nphone_host = "{vlc.host}"\n'
+        f'db_path = "{tmp_path.as_posix()}/m.db"\nlibrary_dir = "{tmp_path.as_posix()}/music"\nphone_host = "{vlc.host}"\n'
     )
     monkeypatch.setenv("MEGAM_CONFIG", str(tmp_path / "c.toml"))
     path = make_audio("one.m4a")

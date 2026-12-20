@@ -267,7 +267,9 @@ class Process:
         self.signals.append(number)
 
 
-def test_an_album_shows_its_songs_and_plays_them(tmp_path, make_audio):
+def test_an_album_shows_its_songs_and_plays_them(tmp_path, make_audio, monkeypatch):
+    for name, number in (("SIGSTOP", 19), ("SIGCONT", 18)):  # Windows has neither
+        monkeypatch.setattr(signal, name, getattr(signal, name, number), raising=False)
     api, item = fetch_two_songs(tmp_path, make_audio, [video("Two", "A - Topic")])
     first, second = (s["id"] for s in api.songs(item["id"]))
     played = []

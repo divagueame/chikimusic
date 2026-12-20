@@ -1,5 +1,7 @@
 """What the window's page can call. Public methods are exposed to it, `_` names are not."""
 
+import base64
+import hashlib
 import json
 import os
 import re
@@ -18,6 +20,7 @@ from pathlib import Path
 
 from megam import config as settings
 from megam.adapters.deezer import DeezerCatalog
+from megam.adapters.tags import TagError, read_cover
 from megam.cli import common
 from megam.config import Config
 from megam.db.store import Store
@@ -196,6 +199,7 @@ class Api:
         self._busy, self._cancel = threading.Lock(), threading.Event()
         self._metadata = None
         self._artists, self._albums = [], []  # the lists on screen
+        self._art: dict[tuple[str, str], Path] = {}  # a file of each album, for its cover
         self._queue: list[Item] = []
         self._opened: dict[int, Item] = {}  # Library albums whose songs were looked at
         self._ids = count(1)
@@ -670,6 +674,7 @@ class Api:
             if at is None:
                 raise RuntimeError(self._t("that song is not on this computer"))
             self._songs, self._album = songs, album.title
+            self._art[match_key(album.artist.name), match_key(album.title)] = songs[at][4]
             self._start(at)
 
     def _start(self, at: int, start: float = 0) -> None:
@@ -751,6 +756,7 @@ class Api:
             return {
                 "title": title,
                 "artist": artist,
+                "album": self._album,
                 "seconds": seconds,
                 "elapsed": int(until - self._since),
                 "paused": self._paused_at is not None,
@@ -800,12 +806,36 @@ class Api:
     def library(self) -> list[dict]:
         with Store(self._config.db_path) as store:
             found = library.holdings(store)
+        for h in found:
+            if h.file:
+                self._art[match_key(h.artist), match_key(h.album)] = self._config.library_dir / h.file
         return [
             {"artist": h.artist, "album": h.album, "computer": h.mac, "phone": h.phone,
              "both": h.both, "computer_size": h.to_copy_size, "phone_size": h.phone_size}
             for h in found
             if h.artist and h.album
         ]
+
+    def cover(self, artist: str, album: str) -> str:
+        """The album's picture as a data URL, "" if never seen.
+
+        A copy is kept: the files leave for the phone.
+        """
+        keys = match_key(artist), match_key(album)
+        kept = self._config.db_path.parent / "covers" / hashlib.sha1("\n".join(keys).encode()).hexdigest()
+        data = None
+        if (file := self._art.get(keys)) and file.is_file():
+            with suppress(TagError):
+                data = read_cover(file)
+        if data:
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            kept.write_bytes(data)
+        elif kept.is_file():
+            data = kept.read_bytes()
+        if not data:
+            return ""
+        kind = "png" if data.startswith(b"\x89PNG") else "jpeg"
+        return f"data:image/{kind};base64,{base64.b64encode(data).decode()}"
 
     def _copy(self, pairs: list, one) -> dict:
         """Run `one(store, device, artist, album, progress)` for each album."""

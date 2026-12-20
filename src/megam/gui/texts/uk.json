@@ -64,7 +64,6 @@
  "Nothing here yet. Search an artist to start.": "Тут ще нічого немає. Знайди виконавця, щоб почати.",
  "← Copy {n} to computer": "← Копіювати на комп'ютер ({n})",
  "Copy {n} to phone →": "Копіювати на телефон ({n}) →",
- "Copy {n} not on phone →": "Копіювати те, чого немає на телефоні ({n}) →",
  "✓ on computer too": "✓ і на комп'ютері",
  "Play": "Слухати",
  "Songs": "Пісні",
@@ -170,5 +169,11 @@
  "{first} and {second}": "{first} і {second}",
  "Popular now": "Зараз популярне",
  "no track list found": "список пісень не знайдено",
- "Arrows to move  ·  Enter to play  ·  P to pause  ·  Esc to go back": "Стрілки: рух  ·  Enter: слухати  ·  P: пауза  ·  Esc: назад"
+ "Arrows to move  ·  Enter to play  ·  P to pause  ·  Esc to go back": "Стрілки: рух  ·  Enter: слухати  ·  P: пауза  ·  Esc: назад",
+ "Close": "Закрити",
+ "{n} albums are not on your phone yet": "Ще не на телефоні, альбомів: {n}",
+ "{n} album is not on your phone yet": "Ще не на телефоні, альбомів: {n}",
+ "Send to phone →": "Перенести на телефон →",
+ "✓ Everything on this computer is on your phone too.": "✓ Усе з цього комп'ютера вже є й на телефоні.",
+ "Set up your phone": "Налаштувати телефон"
 }

@@ -60,9 +60,18 @@ def script(language: str, scene: str) -> str:
             ("Gorillaz", "Demon Days", 0, 15),
         )
     ]
+    sleeves = {f"Radiohead|{a['title']}": a["cover"] for a in albums}
+    for (key, look) in (
+        ("Rosalía|El mal querer", ("#b3122b", "#f4d9c6", '<circle cx="50" cy="42" r="24"/><path d="M20 100a30 30 0 0 1 60 0z"/>')),
+        ("Daft Punk|Discovery", ("#111118", "#d9d9e3", '<path d="M14 38h72v24H14z"/>')),
+        ("Manu Chao|Clandestino", ("#e8a21a", "#1c4d3a", '<path d="M50 12l38 76H12z"/>')),
+        ("Gorillaz|Demon Days", ("#2e6fdb", "#ffe4a1", '<path d="M10 10h38v38H10zM52 52h38v38H52z"/>')),
+    ):
+        sleeves[key] = cover(*look)
     data = {
+        "sleeves": sleeves,
         "items": items if scene == "downloads" else [],
-        "player": {"title": "Malamente", "artist": "Rosalía", "seconds": 214, "elapsed": 81,
+        "player": {"title": "Malamente", "artist": "Rosalía", "album": "El mal querer", "seconds": 214, "elapsed": 81,
                    "paused": False, "first": False, "last": False} if scene == "library" else None,
         "settings": {"library_dir": "", "phone_host": "my-iphone.local", "small": True, "auto_copy": False,
                      "ffmpeg": True, "language": language, "lang": language, "languages": LANGUAGES,
@@ -74,7 +83,8 @@ def script(language: str, scene: str) -> str:
         "albums": "$('artist').value='Radiohead';$('find').requestSubmit();"
                   "setTimeout(()=>{document.querySelector('.card').click();"
                   "setTimeout(()=>document.activeElement.blur(),300)},300)",
-        "library": "$('go-library').click()",
+        # headless never says what is on screen, so the covers are asked for by hand
+        "library": "$('go-library').click();setTimeout(()=>document.querySelectorAll('#content .art-box').forEach(b=>b.show()),500)",
         "downloads": "$('go-downloads').click()",
     }[scene]
     return f"""<script>
@@ -82,6 +92,7 @@ const demo = {json.dumps(data)};
 window.pywebview = {{ api: new Proxy({{
   status: async () => ({{items: demo.items, copy: {{running:false}}, playing: null, player: demo.player, blocked: "", text: ""}}),
   settings: async () => demo.settings, library: async () => demo.library, phone_online: async () => true,
+  cover: async (artist, album) => demo.sleeves[artist + '|' + album] ?? '',
   artists: async () => demo.artists, albums: async () => demo.albums, album_size: async i => demo.sizes[i],
 }}, {{get: (target, key) => target[key] ?? (async () => null)}}) }};
 addEventListener("load", () => {{

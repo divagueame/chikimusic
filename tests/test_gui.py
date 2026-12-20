@@ -274,6 +274,7 @@ def test_an_album_shows_its_songs_and_plays_them(tmp_path, make_audio):
     api._start_player = lambda *a: played.append(Process(*a)) or played[-1]
     api.play(first)
     assert api.status()["playing"] == first and api.status()["player"]["title"] == "One"
+    assert api.status()["player"]["album"] == api.playlist()["album"]
     api.play(first)  # again: pause
     assert api.status()["player"]["paused"] and played[0].signals == [signal.SIGSTOP]
     api.pause()
@@ -293,6 +294,22 @@ def test_an_album_shows_its_songs_and_plays_them(tmp_path, make_audio):
     assert played[-1].start == 20 and api.status()["player"]["paused"]
     api.stop()
     assert api.status()["player"] is None and all(p.over for p in played)
+
+
+def test_the_cover_of_a_song_outlives_the_file(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    api._make_cover = lambda c: FakeCover(b"\x89PNG-sleeve")
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    (row,) = api.library()
+    shown = api.cover(row["artist"], row["album"])
+    assert shown.startswith("data:image/png;base64,")
+    (file,) = (tmp_path / "music").rglob("*.m4a")
+    file.unlink()  # moved to the phone
+    assert api.cover(row["artist"], row["album"]) == shown
+    assert api.cover("A", "Nothing") == ""
 
 
 def test_starting_in_the_middle_plays_a_cut_of_the_song(make_audio, monkeypatch):

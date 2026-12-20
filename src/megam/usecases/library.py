@@ -273,6 +273,7 @@ class Holding:
     both: int = 0  # songs on the Mac that are on the phone too
     to_copy_size: int = 0  # bytes on the Mac that are not on the phone
     phone_size: int = 0
+    file: str = ""  # one of the Mac files, for its cover
 
 
 def holdings(store: Store) -> list[Holding]:
@@ -288,6 +289,8 @@ def holdings(store: Store) -> list[Holding]:
             key = match_key(artist), match_key(title)
             holding = found.setdefault(key, Holding(artist, title))
             setattr(holding, location, getattr(holding, location) + 1)
+            if location == "mac":
+                holding.file = record.path
             holding.both += location == "mac" and record.track_id in on_phone
             if location == "phone":
                 holding.phone_size += record.size or 0

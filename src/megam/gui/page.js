@@ -42,6 +42,27 @@ const image = (url, cls) => url
 
 const say = text => { $("status").textContent = text; };
 
+// a square with the album's initial until its cover arrives; asked for once
+const covers = new Map();
+function art(artist, album) {
+  const box = el("span", { className: "art-box", textContent: [...album][0]?.toUpperCase() ?? "" });
+  box.show = async () => {
+    const key = `${artist}|${album}`;
+    if (!covers.has(key)) covers.set(key, api().cover(artist, album));
+    const url = await covers.get(key);
+    if (url) box.replaceChildren(image(url, ""));
+    else covers.delete(key);  // it may turn up after a download
+  };
+  return box;
+}
+// the library can be long: only what is on screen asks
+const seenCovers = new IntersectionObserver(entries => {
+  for (const entry of entries.filter(e => e.isIntersecting)) {
+    seenCovers.unobserve(entry.target);
+    entry.target.show();
+  }
+});
+
 function actions(...buttons) {
   $("actions").replaceChildren(...buttons.filter(Boolean));
 }
@@ -64,6 +85,7 @@ const HINTS = {
 };
 
 function screen(draw, { reset = false, replace = false } = {}) {
+  closeSheet();
   if (reset) history = [];
   if (replace) history.pop();
   history.push(draw);
@@ -150,6 +172,7 @@ async function heartbeat() {
   if (seen(before) !== seen(latest)) {
     if (history.at(-1) === queue) showQueue();
     history.at(-1).live?.();
+    if (sheetOpen()) showSheet();
   }
   if (before.copy.running && !copy.running && copy.result) {
     say([t("Copied {n} songs to the phone.", { n: copy.result.copied }), ...copy.result.failed.slice(0, 8)].join("\n"));
@@ -170,9 +193,20 @@ function markQueued() {
 
 // -- the play bar --
 
+let playingAlbum;  // whose cover the bar shows
 function showPlayer(now) {
   $("player").hidden = !now;
-  if (!now) return;
+  if (!now) { playingAlbum = null; closeSheet(); return; }
+  const album = `${now.artist}|${now.album}`;
+  if (album !== playingAlbum) {
+    playingAlbum = album;
+    for (const id of ["now-art", "sheet-art"]) {
+      const box = art(now.artist, now.album);
+      $(id).replaceChildren(box);
+      box.show();
+    }
+  }
+  $("sheet-artist").textContent = now.artist;
   $("now-title").textContent = now.title;
   $("now-artist").textContent = now.artist;
   $("pause").textContent = now.paused ? "\u25b6\ufe0e" : "\u23f8\ufe0e";
@@ -190,39 +224,53 @@ $("close-player").onclick = () => playerDoes(() => api().stop());
 
 $("now-bar").onclick = event => playerDoes(() => api().seek(event.offsetX / event.target.clientWidth));
 
-// the songs of what is playing: a click anywhere else on the bar
-function nowPlaying() {
-  const show = async () => {
-    const focused = document.activeElement?.closest?.("#content [data-song]")?.dataset.song;
-    const list = await api().playlist();
-    if (history.at(-1) !== draw) return;
-    if (!list.songs.length) return back();
-    $("heading").textContent = list.album;
-    const rows = list.songs.map((s, n) => {
-      const now = s.id === latest.playing;
-      const row = el("button", { className: `row${now ? " now" : ""}`, onclick: () => play(s.id) },
-        el("span", { className: "what" },
-          el("b", { textContent: s.title }),
-          el("small", { textContent: length(s.seconds) })),
-        el("span", { className: "badge", textContent: now ? t(latest.player?.paused ? "Paused" : "Playing") : "" }));
-      row.dataset.song = n;
-      return row;
-    });
-    $("content").replaceChildren(el("div", { className: "list" }, ...rows));
-    $("content").querySelector(focused ? `[data-song="${focused}"]` : ".now")?.focus();
-  };
-  const draw = () => {
-    $("hint").textContent = t(HINTS.playing);
-    show();
-  };
-  draw.live = show;
-  draw.playing = true;
-  screen(draw);
+// the songs of what is playing: a sheet over the screen, opened by a click anywhere else on the bar
+const sheetOpen = () => $("sheet").classList.contains("open");
+
+async function showSheet() {
+  const focused = document.activeElement?.closest?.("#sheet [data-song]")?.dataset.song;
+  const list = await api().playlist();
+  if (!sheetOpen()) return;
+  if (!list.songs.length) return closeSheet();
+  $("sheet-title").textContent = list.album;
+  $("sheet-list").replaceChildren(...list.songs.map((s, n) => {
+    const now = s.id === latest.playing;
+    const row = el("button", { className: `row${now ? " now" : ""}`, onclick: () => play(s.id) },
+      el("span", { className: "what" },
+        el("b", { textContent: s.title }),
+        el("small", { textContent: length(s.seconds) })),
+      el("span", { className: "badge", textContent: now ? t(latest.player?.paused ? "Paused" : "Playing") : "" }));
+    row.dataset.song = n;
+    return row;
+  }));
+  $("sheet-list").querySelector(focused ? `[data-song="${focused}"]` : ".now, .row")?.focus();
 }
 
-const openPlaying = () => { if (!working && !history.at(-1)?.playing) nowPlaying(); };
-$("player").onclick = event => { if (!event.target.closest("button, progress")) openPlaying(); };
-$("now-what").onkeydown = event => { if (event.key === "Enter") openPlaying(); };
+let underHint = "";
+function openSheet() {
+  if (working || sheetOpen()) return;
+  underHint = $("hint").textContent;
+  $("hint").textContent = t(HINTS.playing);
+  $("sheet").classList.add("open");
+  document.querySelector("main").inert = true;
+  $("actions").hidden = true;
+  setTimeout(showSheet, 50);  // focus needs it visible
+}
+
+function closeSheet() {
+  if (!sheetOpen()) return;
+  $("sheet").classList.remove("open");
+  document.querySelector("main").inert = false;
+  $("actions").hidden = false;
+  $("hint").textContent = underHint;
+}
+
+$("player").onclick = event => {
+  if (!event.target.closest("button, progress")) sheetOpen() ? closeSheet() : openSheet();
+};
+$("now-what").onkeydown = event => { if (event.key === "Enter") { event.preventDefault(); openSheet(); } };
+$("sheet-close").onclick = closeSheet;
+document.querySelector("header").addEventListener("click", closeSheet);
 
 // -- screens --
 
@@ -585,16 +633,30 @@ async function library() {
     const up = chosen("c"), down = chosen("p");
     actions(
       down.length ? button(weigh(t("\u2190 Copy {n} to computer", { n: down.length }), picked("p"), "phone_size"), () => toComputer(down), !up.length) : null,
-      up.length ? button(weigh(t("Copy {n} to phone \u2192", { n: up.length }), picked("c"), "computer_size"), () => copyToPhone(up), true)
-        : !down.length && waiting.length
-          ? button(weigh(t("Copy {n} not on phone \u2192", { n: waiting.length }), waiting, "computer_size"), () => copyToPhone(waiting.map(pair)), true)
-          : null);
+      up.length ? button(weigh(t("Copy {n} to phone \u2192", { n: up.length }), picked("c"), "computer_size"), () => copyToPhone(up), true) : null);
+  };
+  // the question this screen answers first: what has not reached the phone yet?
+  const summary = () => {
+    if (!phoneSet) return el("div", { className: "summary" },
+      el("span", { textContent: t("Set up your phone in \u2699 Settings.") }),
+      button(t("Set up your phone"), openSettings, true));
+    if (!rows.some(r => r.computer)) return null;
+    if (!waiting.length) return el("div", { className: "summary" },
+      el("span", { textContent: t("\u2713 Everything on this computer is on your phone too.") }));
+    const bytes = waiting.reduce((sum, r) => sum + r.computer_size, 0);
+    return el("div", { className: "summary todo" },
+      el("span", {}, t(waiting.length > 1 ? "{n} albums are not on your phone yet" : "{n} album is not on your phone yet", { n: waiting.length }),
+        el("small", { textContent: bytes ? megabytes(bytes) : "" })),
+      button(t("Send to phone \u2192"), () => copyToPhone(waiting.map(pair)), true));
   };
   const row = (side, index) => {
     const r = rows[index], key = side + index, mine = side === "c";
     const songs = mine ? r.computer : r.phone;
-    const node = el("button", { className: "row" },
+    const picture = art(r.artist, r.album);
+    seenCovers.observe(picture);
+    const node = el("button", { className: `row${mine && r.both < r.computer ? " waiting" : ""}` },
       el("span", { className: "tick" }),
+      picture,
       el("span", { className: "what" },
         el("b", { textContent: r.album }),
         el("small", { textContent: `${r.artist}  ·  ${t(songs > 1 ? "{n} songs" : "{n} song", { n: songs })}` }),
@@ -612,7 +674,9 @@ async function library() {
       el("button", { className: "quiet side", textContent: t("Songs"), tabIndex: -1, onclick: node.open }));
   };
   const column = (title, side, field, wanted, empty, extra) => {
-    const shown = rows.map((r, i) => i).filter(i => rows[i][field] && `${rows[i].artist} ${rows[i].album}`.toLowerCase().includes(wanted));
+    const late = i => side === "c" && rows[i].both < rows[i].computer ? 0 : 1;  // the waiting ones first
+    const shown = rows.map((r, i) => i).filter(i => rows[i][field] && `${rows[i].artist} ${rows[i].album}`.toLowerCase().includes(wanted))
+      .sort((a, b) => late(a) - late(b));
     return el("section", { className: "column" },
       el("div", { className: "column-head" }, el("h3", { textContent: `${title} (${shown.length})` }), extra),
       shown.length ? el("div", { className: "list" }, ...shown.map(i => row(side, i)))
@@ -620,11 +684,12 @@ async function library() {
   };
   const draw = () => {
     const wanted = $("filter").value.trim().toLowerCase();
-    $("content").replaceChildren(el("div", { className: "columns" },
+    seenCovers.disconnect();
+    $("content").replaceChildren(...[summary(), el("div", { className: "columns" },
       column("\ud83d\udcbb " + t("On this computer"), "c", "computer", wanted, t("Nothing waiting here.")),
       column("\ud83d\udcf1 " + t("On your phone"), "p", "phone", wanted,
         phoneSet ? t("Press Refresh to read the phone.") : t("Set up your phone in \u2699 Settings."),
-        phoneSet ? el("button", { className: "quiet", textContent: t("Refresh"), title: t("Read the phone again"), onclick: syncPhone }) : null)));
+        phoneSet ? el("button", { className: "quiet", textContent: t("Refresh"), title: t("Read the phone again"), onclick: syncPhone }) : null))].filter(Boolean));
   };
   $("filter").oninput = draw;
   draw();
@@ -719,7 +784,7 @@ $("back").onclick = back;
 
 // -- keyboard --
 
-const focusable = () => [...$("content").querySelectorAll("button:not(:disabled):not(.remove):not(.side)")];
+const focusable = () => [...$(sheetOpen() ? "sheet-list" : "content").querySelectorAll("button:not(:disabled):not(.remove):not(.side)")];
 
 function move(key) {
   const all = focusable();
@@ -751,10 +816,11 @@ function move(key) {
 document.addEventListener("keydown", event => {
   if (document.querySelector("dialog[open]")) return;  // dialogs handle Enter and Esc
   const typing = document.activeElement.tagName === "INPUT";
-  const card = document.activeElement.closest?.("#content button");
+  const card = document.activeElement.closest?.("#content button, #sheet-list button");
   if (event.key === "Escape") {
     event.preventDefault();
-    if ($("more").open) $("more").open = false;
+    if (sheetOpen()) closeSheet();
+    else if ($("more").open) $("more").open = false;
     else if (working) { if (stoppable) cancel(); }
     else if (selected.size) focusable().filter(n => n.getAttribute("aria-pressed") === "true").forEach(n => n.click());
     else if (history.length > 1) back();
@@ -763,7 +829,7 @@ document.addEventListener("keydown", event => {
     if (move(event.key)) event.preventDefault();
   } else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
     event.preventDefault();
-    $("actions").querySelector(".primary")?.click();
+    if (!sheetOpen()) ($("actions").querySelector(".primary") ?? $("content").querySelector(".summary .primary"))?.click();
   } else if ((event.key === "Delete" || event.key === "Backspace") && card?.remove_) {
     event.preventDefault();
     card.remove_();

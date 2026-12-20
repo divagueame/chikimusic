@@ -77,8 +77,11 @@ uv run pytest -q
 The window speaks English, Spanish, German, French, Italian and Ukrainian: the computer's language,
 or the one chosen in Settings. A new one is a file in `gui/texts/` and a line in `gui/i18n.py`.
 
-Library shows the computer on one side and the phone on the other. A play bar at the
-bottom plays an album (P pauses; on the Mac only, elsewhere your usual player opens).
+Library shows the computer on one side and the phone on the other, with covers, and says
+first what has not reached the phone yet. A play bar at the bottom plays an album (P pauses;
+on the Mac only, elsewhere your usual player opens). Click the progress line to jump, or the
+rest of the bar for the song list, which slides up over the screen (Esc closes it). Covers
+come from the music files; a copy is kept next to the database for after they move.
 
 In the window: a song that turned out wrong can be swapped for another video (R in the
 song list, also reached from Library). Settings can copy each album to the phone as it

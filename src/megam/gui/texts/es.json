@@ -64,7 +64,6 @@
  "Nothing here yet. Search an artist to start.": "Aún no hay nada. Busca un artista para empezar.",
  "← Copy {n} to computer": "← Copiar {n} al ordenador",
  "Copy {n} to phone →": "Copiar {n} al teléfono →",
- "Copy {n} not on phone →": "Copiar {n} que faltan en el teléfono →",
  "✓ on computer too": "✓ también en el ordenador",
  "Play": "Reproducir",
  "Songs": "Canciones",
@@ -170,5 +169,11 @@
  "{first} and {second}": "{first} y {second}",
  "Popular now": "Popular ahora",
  "no track list found": "no se ha encontrado la lista de canciones",
- "Arrows to move  ·  Enter to play  ·  P to pause  ·  Esc to go back": "Flechas para moverte  ·  Intro para reproducir  ·  P para pausar  ·  Esc para volver"
+ "Arrows to move  ·  Enter to play  ·  P to pause  ·  Esc to go back": "Flechas para moverte  ·  Intro para reproducir  ·  P para pausar  ·  Esc para volver",
+ "Close": "Cerrar",
+ "{n} albums are not on your phone yet": "{n} discos aún no están en tu teléfono",
+ "{n} album is not on your phone yet": "{n} disco aún no está en tu teléfono",
+ "Send to phone →": "Pasar al teléfono →",
+ "✓ Everything on this computer is on your phone too.": "✓ Todo lo de este ordenador está también en tu teléfono.",
+ "Set up your phone": "Configurar el teléfono"
 }

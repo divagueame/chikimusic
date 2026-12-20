@@ -64,7 +64,6 @@
  "Nothing here yet. Search an artist to start.": "Rien pour l'instant. Cherchez un artiste pour commencer.",
  "← Copy {n} to computer": "← Copier {n} sur l'ordinateur",
  "Copy {n} to phone →": "Copier {n} sur le téléphone →",
- "Copy {n} not on phone →": "Copier les {n} absents →",
  "✓ on computer too": "✓ aussi sur l'ordinateur",
  "Play": "Lire",
  "Songs": "Morceaux",
@@ -170,5 +169,11 @@
  "{first} and {second}": "{first} et {second}",
  "Popular now": "Populaire en ce moment",
  "no track list found": "liste des morceaux introuvable",
- "Arrows to move  ·  Enter to play  ·  P to pause  ·  Esc to go back": "Flèches pour se déplacer  ·  Entrée pour écouter  ·  P pour pause  ·  Échap pour revenir"
+ "Arrows to move  ·  Enter to play  ·  P to pause  ·  Esc to go back": "Flèches pour se déplacer  ·  Entrée pour écouter  ·  P pour pause  ·  Échap pour revenir",
+ "Close": "Fermer",
+ "{n} albums are not on your phone yet": "{n} albums ne sont pas encore sur votre téléphone",
+ "{n} album is not on your phone yet": "{n} album n'est pas encore sur votre téléphone",
+ "Send to phone →": "Envoyer sur le téléphone →",
+ "✓ Everything on this computer is on your phone too.": "✓ Tout ce qui est sur cet ordinateur est aussi sur votre téléphone.",
+ "Set up your phone": "Configurer le téléphone"
 }

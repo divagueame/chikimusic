@@ -100,6 +100,19 @@ def has_cover(path: Path) -> bool:
     return "covr" in tags or "metadata_block_picture" in tags
 
 
+def read_cover(path: Path) -> bytes | None:
+    """The picture inside the file."""
+    audio = _open(path, easy=False)
+    if isinstance(audio.tags, ID3):
+        return next((p.data for p in audio.tags.getall("APIC")), None)
+    tags = audio.tags or {}
+    if "covr" in tags:
+        return bytes(tags["covr"][0])
+    if "metadata_block_picture" in tags:
+        return Picture(base64.b64decode(tags["metadata_block_picture"][0])).data
+    return None
+
+
 def audio_info(path: Path) -> tuple[str, int | None]:
     """(codec, kbps). Opus does not say its bitrate, so it is worked out from the size."""
     audio = _open(path, easy=False)

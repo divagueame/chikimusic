@@ -27,6 +27,14 @@ def add_commands(commands) -> None:
     status.add_argument("--json", action="store_true")
     status.set_defaults(run=_status)
 
+    titles = commands.add_parser("titles", help='remove the "-1" old phone files gave titles')
+    titles.add_argument("--apply", action="store_true", help="rename; without it only preview")
+    titles.set_defaults(run=_titles)
+
+    commands.add_parser("suspects", help="albums that hold the same songs").set_defaults(
+        run=_suspects
+    )
+
 
 def _scan(config: Config, args) -> int:
     with Store(config.db_path) as store:
@@ -66,6 +74,30 @@ def _import(config: Config, args) -> int:
     )
     if report.copies and not args.apply:
         print("run again with --apply to copy")
+    return 0
+
+
+def _titles(config: Config, args) -> int:
+    with Store(config.db_path) as store:
+        fixes = library.title_fixes(store)
+        for album, track, clean in fixes:
+            print(f"{album.artist.name} - {album.title}: {track.title}  ->  {clean}")
+        if args.apply and fixes:
+            print(f"copy of the database before the change: {store.backup('before-titles')}")
+            for _, track, clean in fixes:
+                store.rename_track(track.id, clean)
+    print(f"{'renamed' if args.apply else 'would rename'} {len(fixes)} titles")
+    if fixes and not args.apply:
+        print("run again with --apply to rename; files are not touched")
+    return 0
+
+
+def _suspects(config: Config, args) -> int:
+    with Store(config.db_path) as store:
+        found = library.suspects(store)
+    for artist, titles, songs in found:
+        print(f"{artist}: {', '.join(titles)}  (the same {songs} songs)")
+    print(f"{len(found)} groups to check")
     return 0
 
 

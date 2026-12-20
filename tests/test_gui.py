@@ -13,7 +13,7 @@ from tests.fakes import FakeCover, FakeMetadata
 from tests.test_tui import ALBUM, ARTIST, Source, Track
 
 
-def make(tmp_path, make_audio, vlc=None, opened=None, tracks=("One",)):
+def make(tmp_path, make_audio, vlc=None, opened=None, tracks=("One",), told=None):
     config = Config(
         library_dir=tmp_path / "music",
         db_path=tmp_path / "m.db",
@@ -28,6 +28,7 @@ def make(tmp_path, make_audio, vlc=None, opened=None, tracks=("One",)):
         cover=lambda c: FakeCover(),
         device=lambda c: Vlc(vlc.host),
         open_folder=(opened if opened is not None else []).append,
+        notify=(told if told is not None else []).append,  # no real notifications in tests
     )
 
 
@@ -175,7 +176,8 @@ def test_a_playlist_with_most_of_the_album_is_taken_and_completed(tmp_path, make
 
 def reopen(api):
     """The window closed and opened again."""
-    return Api(api._config, api._make_metadata, api._make_source, api._make_cover)
+    return Api(api._config, api._make_metadata, api._make_source, api._make_cover,
+               notify=api._notify)
 
 
 def test_an_unfinished_download_resumes_when_the_window_reopens(tmp_path, make_audio):
@@ -205,3 +207,49 @@ def test_missing_songs_can_still_be_fixed_after_reopening(tmp_path, make_audio):
 def test_a_damaged_queue_file_is_ignored(tmp_path, make_audio):
     (tmp_path / "m.queue.json").write_text("{not json")
     assert make(tmp_path, make_audio).status()["items"] == []
+
+
+def test_a_notification_says_when_the_queue_is_done(tmp_path, make_audio):
+    told = []
+    api = make(tmp_path, make_audio, told=told)
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    assert told == ["1 album ready"]
+
+
+def test_playlists_without_the_songs_are_not_offered(tmp_path, make_audio):
+    api = make(tmp_path, make_audio, tracks=("One", "Two"))
+    source = api._make_source(None)
+    source.candidates = [Candidate("p", "B", tracks=(SourceTrack("x", "Something else", 99),))]
+    source.videos = [video("One", "A - Topic"), video("Two", "A - Topic")]
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    assert api.status()["items"][0]["state"] in ("done", "partial")
+
+
+def test_an_album_with_no_song_found_can_still_be_fixed_by_hand(tmp_path, make_audio):
+    api = make(tmp_path, make_audio, tracks=("One", "Two"))
+    api._make_source(None).candidates = []
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    item = api.status()["items"][0]
+    assert item["state"] == "partial" and len(api.missing(item["id"])) == 2
+
+
+def test_none_of_the_playlists_means_song_by_song(tmp_path, make_audio):
+    api = make(tmp_path, make_audio, tracks=("One", "Two"))  # the playlist has only One
+    api._make_source(None).videos = [video("One", "A - Topic")]
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    api.pick(api.status()["items"][0]["id"], -1)
+    finish(api)
+    item = api.status()["items"][0]
+    assert (item["state"], item["note"]) == ("partial", "1 song. Missing: Two")

@@ -293,7 +293,11 @@ async function choose(id, title) {
       el("button", { className: "row", onclick: async () => { await api().pick(id, n); await heartbeat(); back(); } },
         el("span", { className: "what" },
           el("b", { textContent: o.title }),
-          el("small", { textContent: [o.channel, `${o.tracks} songs found`].filter(Boolean).join("  ·  ") })))));
+          el("small", { textContent: [o.channel, `${o.tracks} songs found`].filter(Boolean).join("  ·  ") })))),
+      el("button", { className: "row", onclick: async () => { await api().pick(id, -1); await heartbeat(); back(); } },
+        el("span", { className: "what" },
+          el("b", { textContent: "None of these" }),
+          el("small", { textContent: "Find the songs one by one" }))));
     $("content").append(list);
     list.firstChild?.focus();
   });
@@ -436,6 +440,16 @@ $("duplicates").onclick = async () => {
   screen(() => {
     $("heading").textContent = "Duplicates on the phone";
     $("hint").textContent = "Delete the extra ones in VLC. Esc to go back";
+    say(lines.length ? lines.join("\n") : "None found.");
+  });
+};
+$("suspects").onclick = async () => {
+  $("more").open = false;
+  const lines = await busy("Looking...", () => api().suspects());
+  if (!lines) return;
+  screen(() => {
+    $("heading").textContent = "Suspect albums";
+    $("hint").textContent = "Same songs under different names: download them again to check. Esc to go back";
     say(lines.length ? lines.join("\n") : "None found.");
   });
 };

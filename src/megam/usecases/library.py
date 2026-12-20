@@ -2,6 +2,7 @@
 
 import os
 import re
+import unicodedata
 import shutil
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
@@ -11,7 +12,7 @@ from megam.db.store import Store
 from megam.domain.filenames import mac_path, unique_name
 from megam.domain.match import match_key
 from megam.domain.models import Album, Artist, Tags, Track
-from megam.domain.parsing import parse_filename
+from megam.domain.parsing import parse_filename, strip_copy_suffix
 from megam.domain.ports import CoverProvider
 
 AUDIO = {".m4a", ".mp3", ".opus", ".ogg", ".flac"}
@@ -37,7 +38,7 @@ def fill_from_name(tags: Tags, filename: str) -> Tags:
     return Tags(
         tags.artist or named.artist,
         tags.album or named.album,
-        tags.title or named.title or title,
+        tags.title or strip_copy_suffix(named.title or title),
         tags.number or named.number or number or None,
         tags.disc or named.disc or disc or 1,
     )
@@ -313,3 +314,39 @@ def status(store: Store, artist: str | None = None) -> list[AlbumStatus]:
             )
         )
     return sorted(result, key=lambda a: (match_key(a.artist), a.year or 9999, a.title))
+
+
+def title_fixes(store: Store) -> list[tuple[Album, Track, str]]:
+    """Titles carrying a "-1" that a phone file name gave them, and what they should be."""
+    names: dict[int, list[str]] = {}
+    for f in store.files("phone", include_deleted=True):
+        if f.track_id:
+            stem = PurePosixPath(f.path).stem  # the phone writes accents decomposed
+            names.setdefault(f.track_id, []).append(unicodedata.normalize("NFC", stem))
+    return [
+        (album, track, clean)
+        for album in store.albums()
+        for track in store.tracks(album.id)
+        if (clean := strip_copy_suffix(track.title)) != track.title
+        and any(
+            name.endswith(unicodedata.normalize("NFC", track.title))
+            for name in names.get(track.id, [])
+        )
+    ]
+
+
+def suspects(store: Store, at_least: int = 4) -> list[tuple[str, list[str], int]]:
+    """Albums of one artist that hold the same songs: (artist, titles, songs).
+
+    Most likely the wrong playlist was downloaded for all but one of them.
+    """
+    groups: dict[tuple, list[Album]] = {}
+    for album in store.albums():
+        songs = frozenset(match_key(strip_copy_suffix(t.title)) for t in store.tracks(album.id))
+        if len(songs) >= at_least:  # short singles often share their songs rightly
+            groups.setdefault((album.artist.id, songs), []).append(album)
+    return sorted(
+        (albums[0].artist.name, sorted(a.title for a in albums), len(songs))
+        for (_, songs), albums in groups.items()
+        if len(albums) > 1
+    )

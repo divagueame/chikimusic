@@ -34,6 +34,28 @@ def open_in_file_manager(path: Path) -> None:
         subprocess.run(["open" if sys.platform == "darwin" else "xdg-open", path], check=False)
 
 
+def notify_desktop(text: str) -> None:
+    """A Mac notification; elsewhere nothing yet."""
+    if sys.platform == "darwin":
+        script = 'display notification (item 1 of argv) with title "Mega Music"'
+        # the text goes in as an argument: names come from the internet, never into the script
+        command = ["osascript", "-e", "on run argv", "-e", script, "-e", "end run", text]
+        subprocess.run(command, check=False, capture_output=True)
+
+
+def _summary(items: list) -> str:
+    """What the queue has to say once it stops."""
+    ready = sum(i.state == "done" for i in items)
+    fix = sum(i.state in ("partial", "failed") for i in items)
+    choose = sum(i.state == "choose" for i in items)
+    parts = [
+        f"{ready} album{'' if ready == 1 else 's'} ready" if ready else "",
+        f"{fix} to fix" if fix else "",
+        f"{choose} waiting for your choice" if choose else "",
+    ]
+    return ", ".join(p for p in parts if p)
+
+
 def _metadata(config: Config):
     return DeezerCatalog()  # it has pictures, needs no setup and is rarely busy
 
@@ -80,7 +102,7 @@ class Item:
     saved: Album | None = None  # as recorded, once something was downloaded
     tracks: list = field(default_factory=list)
     options: list = field(default_factory=list)  # ranked playlists
-    chosen: object = None  # the playlist the user picked
+    chosen: object = None  # the playlist the user picked; False: none, go song by song
     missing: list = field(default_factory=list)  # tracks still to be had
     videos: dict = field(default_factory=dict)  # per missing track, what was found
     picked: list = field(default_factory=list)  # (track, video) the user chose
@@ -91,14 +113,14 @@ class Item:
     def pending(self) -> bool:
         return self.state in ("waiting", "searching", "downloading")
 
-    def settle(self, owned: int = 0) -> None:
+    def settle(self) -> None:
         """What to say once there is nothing more to try."""
         songs = f"{self.got} song{'' if self.got == 1 else 's'}"
         if not self.missing:
             self.state = "done"
             self.note = songs if self.got else "you already had it"
         else:
-            self.state = "partial" if self.got or owned else "failed"
+            self.state = "partial"  # the songs can be picked by hand
             names = ", ".join(t.title for t in self.missing)
             self.note = f"{songs}. Missing: {names}"
 
@@ -136,11 +158,12 @@ class Api:
         cover=common.make_cover,
         device=common.make_device,
         open_folder=open_in_file_manager,
+        notify=notify_desktop,
     ):
         self._config = config
         self._make_metadata, self._make_source = metadata, source
         self._make_cover, self._make_device = cover, device
-        self._open = open_folder
+        self._open, self._notify = open_folder, notify
         self._busy, self._cancel = threading.Lock(), threading.Event()
         self._metadata = None
         self._artists, self._albums = [], []  # the lists on screen
@@ -278,16 +301,22 @@ class Api:
                 self._worker.start()
 
     def _work(self) -> None:
+        worked = []
         while True:
             with self._lock:
                 item = next((i for i in self._queue if i.state == "waiting"), None)
                 if not item:
                     self._worker = None
-                    return
+                    break
                 item.state, item.note = "searching", "finding the songs"
             self._fetch(item)
+            worked.append(item)
             with self._lock:
                 self._save()
+        with self._lock:  # those removed meanwhile are no news
+            summary = _summary([i for i in self._queue if i in worked])
+        if summary:
+            self._notify(summary)
 
     def _item(self, ident: int) -> Item | None:
         return next((i for i in self._queue if i.id == ident), None)
@@ -307,7 +336,7 @@ class Api:
     def pick(self, ident: int, option: int) -> None:
         with self._lock:
             if item := self._item(ident):
-                item.chosen = item.options[option]
+                item.chosen = item.options[option] if option >= 0 else False
                 item.state, item.note = "waiting", ""
         self._start_worker()
 
@@ -345,17 +374,19 @@ class Api:
 
     def _fetch_album(self, item: Item) -> None:
         config, chosen = self._config, item.chosen
-        if not chosen:
+        if chosen is None:
             item.tracks = self._metadata.tracks(item.album)
             if not item.tracks:
                 raise RuntimeError("no track list found")
             source = self._make_source(config)
-            item.options = playlists.rank_candidates(source, item.album, item.tracks)
-            best = item.options[0] if item.options else None
-            if best and not _good(best, item.tracks):
-                item.state, item.note = "choose", "not sure which one: choose"
-                return
-            chosen = best  # None: no playlist at all, so song by song
+            ranked = playlists.rank_candidates(source, item.album, item.tracks)
+            item.options = [r for r in ranked if r.matching.pairs]
+            chosen = item.options[0] if item.options else None
+            if chosen and not _good(chosen, item.tracks):
+                if 2 * len(chosen.matching.pairs) >= len(item.tracks):
+                    item.state, item.note = "choose", "not sure which one: choose"
+                    return
+                chosen = None  # nothing resembles the album: song by song
         if item.cancel.is_set():
             return
         item.state, item.note, item.done, item.got = "downloading", "starting", 0, 0
@@ -365,7 +396,6 @@ class Api:
             if item.again:
                 owned = {f.track_id for f in store.files("mac")}
             item.total = sum(t.id not in owned for t in tracks)
-            owned_here = len(tracks) - item.total
             item.saved, item.missing = album, []
             if chosen:
                 report = self._download_songs(
@@ -380,7 +410,7 @@ class Api:
                 item.note = f"looking for {track.title}"
                 if not self._find_alone(item, store, tracks, track):
                     item.missing.append(track)
-        item.settle(owned_here)
+        item.settle()
 
     def _download_songs(self, item: Item, store, tracks, matching, url) -> get.Report:
         before = item.got
@@ -434,7 +464,7 @@ class Api:
                 )
                 if track.id in {t.id for t in report.downloaded}:
                     item.missing = [t for t in item.missing if t.id != track.id]
-        item.settle(len(tracks) - len(item.missing) - item.got)
+        item.settle()
 
     # -- songs a playlist did not give --
 
@@ -564,6 +594,12 @@ class Api:
             self._phone_busy.release()
         self._report()
         return f"{report.added} new, {report.gone} gone, {report.unreadable} unreadable"
+
+    @_task
+    def suspects(self) -> list[str]:
+        with Store(self._config.db_path) as store:
+            found = library.suspects(store)
+        return [f"{artist}: {', '.join(titles)}  ({songs} songs)" for artist, titles, songs in found]
 
     @_task
     def duplicates(self) -> list[str]:

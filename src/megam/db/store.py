@@ -98,6 +98,7 @@ def _alive(pid: int | None) -> bool:
 class Store:
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
+        self._path = path
         self._db = sqlite3.connect(path)
         self._db.row_factory = sqlite3.Row
         try:
@@ -123,6 +124,17 @@ class Store:
             except sqlite3.Error:
                 self._db.rollback()
                 raise
+
+    def backup(self, label: str) -> Path:
+        """A copy of the database beside it, to go back to."""
+        target = self._path.with_name(f"{self._path.name}.{label}.bak")
+        copy = sqlite3.connect(target)
+        self._db.backup(copy)
+        copy.close()
+        return target
+
+    def rename_track(self, track_id: int, title: str) -> None:
+        self._write("UPDATE track SET title = ? WHERE id = ?", title, track_id)
 
     def _fail_dead_jobs(self) -> None:
         """A crash leaves a job running; one of a live process is left alone."""

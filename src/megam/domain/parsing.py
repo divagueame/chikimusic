@@ -8,6 +8,14 @@ from .models import Tags
 
 _NUMBER = re.compile(r"(?:(\d)-)?(\d{1,3})")
 _SHORT_ID = re.compile(r" \[[0-9a-f]{4}\]$")
+_COPY = re.compile(r"(.*[^\s-])-[1-9]")
+_NUMBERED_WORD = re.compile(r"\b(part|pt|vol|volume|no|op|chapter|episode|side|take|cd|disc)\.?$", re.I)
+
+
+def strip_copy_suffix(title: str) -> str:
+    """Without the "-1" VLC sticks on a name instead of overwriting; "Part-1" stays."""
+    found = _COPY.fullmatch(title)
+    return found[1] if found and not _NUMBERED_WORD.search(found[1]) else title
 
 
 @dataclass(frozen=True)

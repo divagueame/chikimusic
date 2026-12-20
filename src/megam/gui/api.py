@@ -1,11 +1,13 @@
 """What the window's page can call. Public methods are exposed to it, `_` names are not."""
 
+import json
 import os
 import shutil
 import subprocess
 import sys
 import threading
-from dataclasses import dataclass, field, replace
+from contextlib import suppress
+from dataclasses import asdict, dataclass, field, replace
 from itertools import count
 from functools import wraps
 from pathlib import Path
@@ -16,7 +18,7 @@ from megam.cli import common
 from megam.config import Config
 from megam.db.store import Store
 from megam.domain.match import match_key
-from megam.domain.models import Album
+from megam.domain.models import Album, Artist, Track
 from megam.usecases import get, library, phone, playlists, repair, search
 
 # A playlist is taken without asking if the songs it has match this well and it has
@@ -60,6 +62,10 @@ def _good(ranked, tracks) -> bool:
     return sum(p.score for p in pairs) / len(pairs) >= GOOD_ENOUGH
 
 
+def _album(values: dict | None) -> Album | None:
+    return Album(**values | {"artist": Artist(**values["artist"])}) if values else None
+
+
 @dataclass
 class Item:
     """One album of the download queue."""
@@ -95,6 +101,18 @@ class Item:
             self.state = "partial" if self.got or owned else "failed"
             names = ", ".join(t.title for t in self.missing)
             self.note = f"{songs}. Missing: {names}"
+
+    def stored(self) -> dict:
+        """What is needed to carry on after the window was closed."""
+        return {
+            "album": asdict(self.album),
+            "saved": asdict(self.saved) if self.saved else None,
+            "missing": [asdict(t) for t in self.missing],
+            "again": self.again,
+            # a choice is asked again: the playlists to choose from are not kept
+            "state": "waiting" if self.pending or self.state == "choose" else self.state,
+            "note": "" if self.pending or self.state == "choose" else self.note,
+        }
 
     def shown(self) -> dict:
         return {
@@ -135,6 +153,30 @@ class Api:
         self._copy_status = {"running": False, "text": "", "done": 0, "total": 0, "result": None}
         self._status = {}
         self._report()
+        self._queue_file = config.db_path.with_suffix(".queue.json")
+        self._load()
+
+    def _load(self) -> None:
+        """Bring back the albums that were not finished, and carry on with them."""
+        try:
+            for values in json.loads(self._queue_file.read_text(encoding="utf-8")):
+                values["album"], values["saved"] = _album(values["album"]), _album(values["saved"])
+                values["missing"] = [Track(**t) for t in values["missing"]]
+                self._queue.append(Item(next(self._ids), **values))
+        except (OSError, ValueError, KeyError, TypeError):
+            return  # none yet, or unreadable: start empty
+        if any(i.pending for i in self._queue):
+            self._metadata = self._make_metadata(self._config)
+            self._start_worker()
+
+    def _save(self) -> None:
+        """Call with the queue locked."""
+        unfinished = [i.stored() for i in self._queue if i.state != "done"]
+        with suppress(OSError):  # not worth stopping a download for
+            self._queue_file.parent.mkdir(parents=True, exist_ok=True)
+            partial = self._queue_file.with_suffix(".tmp")
+            partial.write_text(json.dumps(unfinished), encoding="utf-8")
+            os.replace(partial, self._queue_file)
 
     def _report(self, text: str = "", done: int = 0, total: int = 0) -> None:
         self._status = {"text": text, "done": done, "total": total}
@@ -225,6 +267,7 @@ class Api:
                 if (album.ref or album.title) not in already:
                     self._queue.append(Item(next(self._ids), album, again))
                     added += 1
+            self._save()
         self._start_worker()
         return added
 
@@ -243,6 +286,8 @@ class Api:
                     return
                 item.state, item.note = "searching", "finding the songs"
             self._fetch(item)
+            with self._lock:
+                self._save()
 
     def _item(self, ident: int) -> Item | None:
         return next((i for i in self._queue if i.id == ident), None)
@@ -272,6 +317,7 @@ class Api:
             if item and item.state == "failed":
                 item.state, item.note, item.chosen = "waiting", "", None
                 item.cancel.clear()
+                self._save()
         self._start_worker()
 
     def remove(self, ident: int) -> None:
@@ -280,6 +326,7 @@ class Api:
             if item := self._item(ident):
                 item.cancel.set()
                 self._queue.remove(item)
+                self._save()
 
     def clear_finished(self) -> None:
         with self._lock:

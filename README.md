@@ -55,6 +55,7 @@ uv run megam get playlist "some name"   # then --pick 1,3
 uv run megam import ~/old/music         # preview; --apply copies, originals stay
 uv run megam scan
 uv run megam gui                        # Mega Music, the window: search, download, library
+                                           # albums not finished when you close it resume next time
 uv run megam tui                        # Get (offers to copy to the phone), Library, Jobs; Escape cancels
 uv run megam status
 uv run megam get album "Artist" "Title" --again   # also tracks already on the phone

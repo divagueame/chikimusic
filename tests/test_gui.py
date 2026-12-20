@@ -171,3 +171,37 @@ def test_a_playlist_with_most_of_the_album_is_taken_and_completed(tmp_path, make
     finish(api)
     item = api.status()["items"][0]
     assert (item["state"], item["note"]) == ("done", "4 songs")
+
+
+def reopen(api):
+    """The window closed and opened again."""
+    return Api(api._config, api._make_metadata, api._make_source, api._make_cover)
+
+
+def test_an_unfinished_download_resumes_when_the_window_reopens(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    api.artists("A")
+    api.albums(0)
+    api._start_worker = lambda: None  # closed before anything happened
+    api.download([0], False)
+    again = reopen(api)
+    finish(again)
+    (item,) = again.status()["items"]
+    assert (item["title"], item["state"]) == ("B [Deluxe]", "done")
+    assert reopen(again).status()["items"] == []  # finished ones are not kept
+
+
+def test_missing_songs_can_still_be_fixed_after_reopening(tmp_path, make_audio):
+    api, item = fetch_two_songs(tmp_path, make_audio, [video("Two", "somebody abroad")])
+    again = reopen(api)
+    assert again.status()["items"][0]["note"] == item["note"]
+    (song,) = again.missing(item["id"])
+    assert again.videos(item["id"], song["id"])
+    again.pick_video(item["id"], song["id"], 0)
+    finish(again)
+    assert again.status()["items"][0]["state"] == "done"
+
+
+def test_a_damaged_queue_file_is_ignored(tmp_path, make_audio):
+    (tmp_path / "m.queue.json").write_text("{not json")
+    assert make(tmp_path, make_audio).status()["items"] == []

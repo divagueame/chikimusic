@@ -23,7 +23,7 @@ app = BUNDLE(
     bundle_identifier="com.megamusic.app",
     version=version,
     info_plist={
-        "CFBundleLocalizations": ["en", "es", "de", "fr", "it"],
+        "CFBundleLocalizations": ["en", "es", "de", "fr", "it", "uk"],
         "NSLocalNetworkUsageDescription": "Mega Music copies your albums to your phone over Wi-Fi.",
         "NSHighResolutionCapable": True,
     },

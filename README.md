@@ -74,7 +74,7 @@ uv run megam phone duplicates
 uv run pytest -q
 ```
 
-The window speaks English, Spanish, German, French and Italian: the computer's language,
+The window speaks English, Spanish, German, French, Italian and Ukrainian: the computer's language,
 or the one chosen in Settings. A new one is a file in `gui/texts/` and a line in `gui/i18n.py`.
 
 Library shows the computer on one side and the phone on the other. A play bar at the

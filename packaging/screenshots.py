@@ -17,31 +17,30 @@ from megam.gui.i18n import LANGUAGES, Translator
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 
 
-def cover(a: str, b: str, x: int) -> str:
+def cover(a: str, b: str, shape: str) -> str:
+    """A flat two-colour sleeve."""
     svg = (
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><linearGradient id="g" x2="1" y2="1">'
-        f'<stop stop-color="{a}"/><stop offset="1" stop-color="{b}"/></linearGradient>'
-        f'<rect width="100" height="100" fill="url(#g)"/><circle cx="{x}" cy="34" r="16" fill="#fff" opacity=".6"/>'
-        f'<path d="M0 78 Q{x} 52 100 74V100H0Z" fill="#000" opacity=".18"/></svg>'
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+        f'<rect width="100" height="100" fill="{a}"/><g fill="{b}">{shape}</g></svg>'
     )
     return "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
 
 
-# (title, year, two colours and a spot for the drawn cover, songs) of one artist
+# (title, year, paper, ink, drawing, songs) of one artist
 ALBUMS = [
-    ("OK Computer", 1997, "#2f4bff", "#22d3ee", 68, 12),
-    ("Kid A", 2000, "#ff5a36", "#f59e0b", 30, 10),
-    ("In Rainbows", 2007, "#10a37f", "#0ea5e9", 55, 10),
-    ("The Bends", 1995, "#8b5cf6", "#ec4899", 74, 12),
-    ("Amnesiac", 2001, "#0f172a", "#38bdf8", 40, 11),
+    ("OK Computer", 1997, "#e8e4da", "#1f3a8a", '<path d="M0 70L40 30L100 82V100H0Z"/>', 12),
+    ("Kid A", 2000, "#17130a", "#e8e4da", '<path d="M8 80L34 24L52 62L68 38L94 80Z"/>', 10),
+    ("In Rainbows", 2007, "#ff4d2e", "#ffd84d", '<path d="M0 20h100v9H0zM0 42h100v9H0zM0 64h100v9H0z"/>', 10),
+    ("The Bends", 1995, "#1f6f5b", "#f2b8a2", '<circle cx="50" cy="50" r="30"/>', 12),
+    ("Amnesiac", 2001, "#8c1c13", "#17130a", '<path d="M22 14h56v72H22z"/>', 11),
 ]
 
 
 def script(language: str, scene: str) -> str:
     t = Translator(language)
     albums = [
-        {"title": title, "year": year, "type": "Album", "cover": cover(a, b, x), "have": []}
-        for title, year, a, b, x, _ in ALBUMS
+        {"title": title, "year": year, "type": "Album", "cover": cover(a, b, shape), "have": []}
+        for title, year, a, b, shape, _ in ALBUMS
     ]
     songs = t("{n} songs", n=12)
     items = [
@@ -100,7 +99,7 @@ def main(target: Path) -> None:
                 html.write_text(page().replace("<style>", script(language, scene) + "<style>", 1))
                 subprocess.run(
                     [CHROME, "--headless=new", "--disable-gpu", f"--user-data-dir={work}/chrome",
-                     "--hide-scrollbars", "--window-size=1000,660", "--force-device-scale-factor=1.6",
+                     "--hide-scrollbars", "--window-size=1000,580", "--force-device-scale-factor=1.6",
                      "--virtual-time-budget=4000", f"--screenshot={target / f'{language}-{scene}.png'}",
                      html.as_uri()],
                     check=True, capture_output=True, timeout=60,

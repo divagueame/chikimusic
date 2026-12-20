@@ -5,7 +5,7 @@ import locale
 import sys
 from pathlib import Path
 
-LANGUAGES = {"en": "English", "es": "Español", "de": "Deutsch", "fr": "Français", "it": "Italiano"}
+LANGUAGES = {"en": "English", "es": "Español", "de": "Deutsch", "fr": "Français", "it": "Italiano", "uk": "Українська"}
 TEXTS = Path(__file__).parent / "texts"
 
 

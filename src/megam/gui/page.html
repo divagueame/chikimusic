@@ -52,8 +52,19 @@
   <form method="dialog">
     <h2>Settings</h2>
     <label>Music folder <input id="library-dir"></label>
-    <label>Phone address <input id="host" placeholder="192.168.1.10"></label>
-    <small>In VLC on the phone: Network, Sharing via WiFi. Leave empty if you copy files yourself.</small>
+    <label>Phone address <input id="host" placeholder="my-iphone.local"></label>
+    <details class="help">
+      <summary><span aria-hidden="true">ⓘ</span> Where do I find this?</summary>
+      <ol>
+        <li>Put your iPhone and this computer on the same Wi-Fi.</li>
+        <li>Install <b>VLC</b> (free, from the App Store) and open it.</li>
+        <li>Tap <b>Network</b>, then turn on <b>Sharing via WiFi</b>.</li>
+        <li>VLC shows an address, like <b>http://my-iphone.local</b> or <b>http://192.168.1.20</b>. Type it above.
+          The one with a name is better: it stays the same, the numbers can change.</li>
+        <li>Keep VLC open while copying. The dot next to <b>Phone</b> turns green.</li>
+      </ol>
+    </details>
+    <small>Leave the address empty if you copy files yourself.</small>
     <label class="check"><input type="checkbox" id="small"> Smaller files (saves space)</label>
     <label class="check"><input type="checkbox" id="auto-copy"> Copy each album to the phone when it is ready</label>
     <small>The copy on this computer is removed once it is checked on the phone.</small>

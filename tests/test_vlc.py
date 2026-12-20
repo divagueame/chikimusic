@@ -42,3 +42,8 @@ def test_unreachable():
     assert not phone.is_online()
     with pytest.raises(DeviceError, match="VLC"):
         phone.list_files()
+
+
+def test_the_address_can_be_pasted_as_vlc_shows_it(vlc):
+    assert Vlc(f"http://{vlc.host}/").is_online()
+    assert Vlc(f" http://{vlc.host} ").list_files() == Vlc(vlc.host).list_files()

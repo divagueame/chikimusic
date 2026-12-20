@@ -16,12 +16,12 @@ def test_the_app_bundle_starts_the_window_with_the_current_path(tmp_path, monkey
     assert "PATH='/opt/x y/bin'" in launcher.read_text() and "-m megam.cli gui" in launcher.read_text()
     assert launcher.stat().st_mode & 0o111
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
-    assert info["CFBundleName"] == "Mega Music"
+    assert info["CFBundleName"] == "ChikiMusic"
     assert install.install(tmp_path, icon=lambda target: None) == app  # ours: replaced
 
 
 def test_another_app_of_that_name_is_left_alone(tmp_path):
-    (tmp_path / "Mega Music.app").mkdir()
+    (tmp_path / "ChikiMusic.app").mkdir()
     with pytest.raises(FileExistsError):
         install.install(tmp_path, icon=lambda target: None)
 

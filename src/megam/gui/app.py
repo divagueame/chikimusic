@@ -12,7 +12,7 @@ from .api import Api, notify_desktop
 from .i18n import Translator
 
 
-NAME = "Mega Music"
+NAME = "ChikiMusic"
 HERE = Path(__file__).parent
 
 
@@ -76,7 +76,7 @@ def run(config: Config) -> None:
     held = only_one(config.db_path)
     if not held:
         notify_desktop(Translator(config.language)("It is already open."))
-        print("Mega Music is already open")
+        print("ChikiMusic is already open")
         return
     api = Api(config)
     create(api).events.closed += api.stop

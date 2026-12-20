@@ -59,7 +59,7 @@ def start_player(path: Path, start: float = 0) -> subprocess.Popen | None:
 def notify_desktop(text: str) -> None:
     """A Mac notification; elsewhere nothing yet."""
     if sys.platform == "darwin":
-        script = 'display notification (item 1 of argv) with title "Mega Music"'
+        script = 'display notification (item 1 of argv) with title "ChikiMusic"'
         # the text goes in as an argument: names come from the internet, never into the script
         command = ["osascript", "-e", "on run argv", "-e", script, "-e", "end run", text]
         subprocess.run(command, check=False, capture_output=True)
@@ -453,7 +453,7 @@ class Api:
                 return self._t("Wait for the downloads to finish first.")
         uv = shutil.which("uv")
         if not uv or not (self._project / "uv.lock").is_file():
-            return self._t("To update, download the newest Mega Music from its page.")
+            return self._t("To update, download the newest ChikiMusic from its page.")
         self._report(self._t("Updating the downloader..."))
         before = _locked_version(self._project)
         try:
@@ -468,7 +468,7 @@ class Api:
         if after == before:
             return self._t("The downloader is already the newest ({version}).", version=after)
         return self._t(
-            "Downloader updated from {before} to {after}. Close Mega Music and open it again.",
+            "Downloader updated from {before} to {after}. Close ChikiMusic and open it again.",
             before=before,
             after=after,
         )

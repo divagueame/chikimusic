@@ -130,7 +130,7 @@ For a friend who does not use a terminal, on Mac or Windows. One app, double-cli
 | [ ] | 10.4 | Update yt-dlp from inside the app | 10.1 | a stale copy recovers by itself (a checkout can: "Update downloader"; a built app cannot yet) |
 | [ ] | 10.5 | Build the Mac and Windows apps with ffmpeg included (PyInstaller, on GitHub) | 10.3, 10.4 | opens on a computer without Python |
 
-For this Mac, `megam install-app` adds `Mega Music.app` to ~/Applications; it runs the
+For this Mac, `megam install-app` adds `ChikiMusic.app` to ~/Applications; it runs the
 checkout, so it is not something to hand to anyone else.
 
 Without paid code signing both systems warn on first start.

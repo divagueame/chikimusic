@@ -1,4 +1,4 @@
-"""Make `Mega Music.app`, so the window opens from Spotlight. macOS only.
+"""Make `ChikiMusic.app`, so the window opens from Spotlight. macOS only.
 
 It starts this checkout with this Python: move the folder and it has to be made again.
 """
@@ -66,7 +66,7 @@ def install(folder: Path, icon=_make_icon) -> Path:
         f"export PATH={shlex.quote(os.environ.get('PATH', ''))}\n"
         'mkdir -p "$HOME/Library/Logs"\n'
         f"exec {shlex.quote(sys.executable)} -m megam.cli gui"
-        ' >> "$HOME/Library/Logs/MegaMusic.log" 2>&1\n'
+        ' >> "$HOME/Library/Logs/ChikiMusic.log" 2>&1\n'
     )
     launcher.chmod(0o755)
     icon(app / "Contents" / "Resources" / "icon.icns")

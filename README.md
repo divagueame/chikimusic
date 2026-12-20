@@ -1,4 +1,4 @@
-# Mega Music
+# ChikiMusic
 
 Private, single-user music manager. A from-scratch rebuild of `musik`.
 
@@ -53,11 +53,11 @@ uv run megam get album "Radiohead" "In Rainbows" --pick 1
 uv run megam get list albums.txt        # `Artist - Album` lines; each song taken where close enough
 uv run megam get playlist "some name"   # then --pick 1,3
 uv run megam import ~/old/music         # preview; --apply copies, originals stay
-uv run megam install-app                # macOS: open Mega Music from Spotlight
+uv run megam install-app                # macOS: open ChikiMusic from Spotlight
 uv run megam scan
 uv run megam titles                     # preview removing "-1" from titles; --apply renames
 uv run megam suspects                   # albums holding the same songs: likely wrong downloads
-uv run megam gui                        # Mega Music, the window: search, download, discover, library
+uv run megam gui                        # ChikiMusic, the window: search, download, discover, library
                                            # albums not finished when you close it resume next time
                                            # pauses for 30 min by itself if YouTube refuses
 uv run megam tui                        # Get (offers to copy to the phone), Library, Jobs; Escape cancels
@@ -113,11 +113,11 @@ bar to jump, or anywhere else on the bottom bar to see the album's songs.
 
 ## A Mac app to hand out
 
-`packaging/build-mac.sh` makes `packaging/dist/Mega-Music-mac-<processor>.dmg` with Python,
+`packaging/build-mac.sh` makes `packaging/dist/ChikiMusic-mac-<processor>.dmg` with Python,
 ffmpeg and Deno inside. It runs on macOS 12 or later with the same kind of processor as the
 Mac that built it. It is not signed with an Apple developer account, so the first start needs
 System Settings, Privacy & Security, "Open Anyway". YouTube changes often: build again after
 `uv lock --upgrade-package yt-dlp` and hand out the new one.
 
-Check a build: `"packaging/dist/Mega Music.app/Contents/MacOS/Mega Music" --selftest`
+Check a build: `"packaging/dist/ChikiMusic.app/Contents/MacOS/ChikiMusic" --selftest`
 (downloads one short video).

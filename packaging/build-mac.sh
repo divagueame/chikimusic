@@ -1,5 +1,5 @@
 #!/bin/sh
-# Mega Music.app and a .dmg to hand out, for this Mac's kind of processor.
+# ChikiMusic.app and a .dmg to hand out, for this Mac's kind of processor.
 set -eu
 cd "$(dirname "$0")"
 export UV_PROJECT_ENVIRONMENT="$PWD/.venv"  # apart from the one you work with
@@ -14,8 +14,8 @@ cp "$(.venv/bin/python -c 'import deno; print(deno.find_deno_bin())')" build/bin
 .venv/bin/pyinstaller --noconfirm --log-level WARN --workpath build/work --distpath dist megam.spec
 
 mkdir build/dmg
-ditto "dist/Mega Music.app" "build/dmg/Mega Music.app"
+ditto "dist/ChikiMusic.app" "build/dmg/ChikiMusic.app"
 ln -s /Applications build/dmg/Applications
-hdiutil create -quiet -volname "Mega Music" -srcfolder build/dmg -format UDZO \
-  "dist/Mega-Music-mac-$(uname -m).dmg"
+hdiutil create -quiet -volname "ChikiMusic" -srcfolder build/dmg -format UDZO \
+  "dist/ChikiMusic-mac-$(uname -m).dmg"
 ls -lh dist/*.dmg

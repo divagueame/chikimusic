@@ -52,7 +52,7 @@ class Confirm(ModalScreen[bool]):
 
 
 class MegamApp(App):
-    TITLE = "Mega Music"
+    TITLE = "ChikiMusic"
     CSS = """
     .row { height: auto; }
     .row Input { width: 1fr; }

@@ -14,17 +14,17 @@ a = Analysis(
     hiddenimports=collect_submodules("yt_dlp_ejs"),
     excludes=["textual", "megam.tui"],
 )
-exe = EXE(PYZ(a.pure), a.scripts, exclude_binaries=True, name="Mega Music", console=False)
-folder = COLLECT(exe, a.binaries, a.datas, name="Mega Music")
+exe = EXE(PYZ(a.pure), a.scripts, exclude_binaries=True, name="ChikiMusic", console=False)
+folder = COLLECT(exe, a.binaries, a.datas, name="ChikiMusic")
 app = BUNDLE(
     folder,
-    name="Mega Music.app",
+    name="ChikiMusic.app",
     icon="build/icon.icns",
-    bundle_identifier="com.megamusic.app",
+    bundle_identifier="com.chikimusic.app",
     version=version,
     info_plist={
         "CFBundleLocalizations": ["en", "es", "de", "fr", "it", "uk"],
-        "NSLocalNetworkUsageDescription": "Mega Music copies your albums to your phone over Wi-Fi.",
+        "NSLocalNetworkUsageDescription": "ChikiMusic copies your albums to your phone over Wi-Fi.",
         "NSHighResolutionCapable": True,
     },
 )

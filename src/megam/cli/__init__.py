@@ -93,7 +93,7 @@ def _install_app(config: Config, args) -> int:
     except FileExistsError as error:
         print(error)
         return 1
-    print(f"made {app}; search Spotlight for Mega Music")
+    print(f"made {app}; search Spotlight for ChikiMusic")
     return 0
 
 
@@ -111,7 +111,7 @@ def _parser() -> argparse.ArgumentParser:
     command(commands, "config", _show_config, "show the settings in use")
     command(commands, "tui", _tui, "open the terminal interface")
     command(commands, "gui", _gui, "open the window")
-    command(commands, "install-app", _install_app, "add Mega Music to your applications")
+    command(commands, "install-app", _install_app, "add ChikiMusic to your applications")
 
     searching = commands.add_parser("search", help="look up artists and albums")
     kinds = searching.add_subparsers(dest="kind", required=True)

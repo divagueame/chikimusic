@@ -1,4 +1,4 @@
-"""What runs when the packaged Mega Music is opened. `--selftest` checks the package."""
+"""What runs when the packaged ChikiMusic is opened. `--selftest` checks the package."""
 
 import os
 import shutil
@@ -62,7 +62,7 @@ def selftest() -> int:
 def main() -> int:
     if "--selftest" in sys.argv:
         return selftest()
-    log = Path.home() / "Library" / "Logs" / "MegaMusic.log"
+    log = Path.home() / "Library" / "Logs" / "ChikiMusic.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     sys.stdout = sys.stderr = log.open("a", buffering=1)
     try:

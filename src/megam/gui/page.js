@@ -368,31 +368,35 @@ function songs(id, album) {
         el("span", { className: `badge ${s.state === "missing" ? "failed" : ""}`, textContent: s.id === latest.playing ? "Stop" : SONG[s.state] }));
       row.dataset.song = n;
       row.onclick = () => s.state === "have" ? play(s.id) : s.state === "missing" ? videos(id, s) : null;
-      return row;
+      if (s.state !== "have") return row;
+      row.other_ = () => videos(id, s, true);
+      return el("div", { className: "entry" }, row,
+        el("button", { className: "quiet side", textContent: "Wrong song?", tabIndex: -1, onclick: row.other_ }));
     });
     $("content").replaceChildren(el("div", { className: "list" }, ...rows));
     say(item?.note || (rows.length ? "" : "Still looking for the songs."));
-    actions(item && ["failed", "partial"].includes(item.state)
+    actions(item && !item.local && ["failed", "partial"].includes(item.state)
       ? button("Try again", () => api().retry(id).then(heartbeat), true) : null);
     $("content").querySelector(`[data-song="${focused ?? 0}"]`)?.focus();
   };
   const draw = () => {
     $("heading").textContent = album;
-    $("hint").textContent = "Arrows to move  ·  Enter to play, or to find a missing song  ·  Esc to go back";
+    $("hint").textContent = "Arrows to move  ·  Enter to play or find  ·  R if it is the wrong song  ·  Esc to go back";
     show();
   };
   draw.live = show;
   screen(draw);
 }
 
-async function videos(id, song) {
+async function videos(id, song, replacing) {
   if (working) return;
   const found = await busy(`Looking for ${song.title}...`, () => api().videos(id, song.id));
   if (!found) return;
   screen(() => {
     $("heading").textContent = song.title;
     $("hint").textContent = "Enter to download it  ·  Esc to go back";
-    say(found.length ? `The song on the album lasts ${length(song.seconds) || "an unknown time"}.` : "Nothing found.");
+    say(found.length ? [`The song on the album lasts ${length(song.seconds) || "an unknown time"}.`,
+      replacing ? "The file you have is deleted once the new one has downloaded." : ""].join(" ") : "Nothing found.");
     pickList(found.map(v => ({ text: v.title, note: [v.channel, length(v.seconds)].filter(Boolean).join("  ·  ") })), async n => {
       await api().pick_video(id, song.id, n);
       history.pop();  // back to the songs
@@ -437,9 +441,17 @@ async function copyToPhone(pairs) {
 
 // -- library --
 
+async function openSongs({ artist, album }) {
+  if (working) return;
+  const id = await api().open_album(artist, album);
+  if (id === null) return say("The songs of this album are not known. Search the artist to download it.");
+  await heartbeat();
+  songs(id, album);
+}
+
 async function library() {
   $("heading").textContent = "Library";
-  $("hint").textContent = HINTS.list;
+  $("hint").textContent = "Arrows to move  ·  Enter for the songs  ·  Space to select  ·  Esc to go back";
   $("filter").hidden = false;
   $("more").hidden = false;
   const rows = await api().library();
@@ -460,13 +472,15 @@ async function library() {
       el("span", { className: "what" }, el("b", { textContent: r.album }), el("small", { textContent: r.artist })),
       el("span", { className: "badge", textContent: [r.computer && `${r.computer} on computer`, r.phone && `${r.phone} on phone`].filter(Boolean).join("  ·  ") }));
     node.setAttribute("aria-pressed", selected.has(index));
+    node.open = () => openSongs(r);
     node.onclick = () => {
       if (working) return;
       selected.has(index) ? selected.delete(index) : selected.add(index);
       node.setAttribute("aria-pressed", selected.has(index));
       update();
     };
-    return node;
+    return el("div", { className: "entry" }, node,
+      el("button", { className: "quiet side", textContent: "Songs", tabIndex: -1, onclick: node.open }));
   };
   const draw = () => {
     const wanted = $("filter").value.trim().toLowerCase();
@@ -569,7 +583,7 @@ $("back").onclick = back;
 
 // -- keyboard --
 
-const focusable = () => [...$("content").querySelectorAll("button:not(:disabled):not(.remove)")];
+const focusable = () => [...$("content").querySelectorAll("button:not(:disabled):not(.remove):not(.side)")];
 
 function move(key) {
   const all = focusable();
@@ -611,6 +625,9 @@ document.addEventListener("keydown", event => {
   } else if ((event.key === "Delete" || event.key === "Backspace") && card?.remove_) {
     event.preventDefault();
     card.remove_();
+  } else if (event.key.toLowerCase() === "r" && !typing && !event.metaKey && !event.ctrlKey && card?.other_) {
+    event.preventDefault();
+    card.other_();
   } else if (event.key === "Enter" && card?.open) {
     event.preventDefault();
     card.open();

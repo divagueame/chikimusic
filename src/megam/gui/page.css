@@ -102,6 +102,7 @@ dialog div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18p
 @keyframes pop { 40% { transform: scale(1.45); } }
 .card .queued { color: var(--accent); }
 .entry { display: flex; align-items: center; gap: 6px; }
-.entry .remove { color: var(--dim); }
+.entry .remove, .entry .side { color: var(--dim); }
+.entry > .row { min-width: 0; }
 #phone i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: currentColor; opacity: .35; }
 #phone.online i { background: #2ecc71; opacity: 1; }

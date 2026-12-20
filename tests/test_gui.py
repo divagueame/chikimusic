@@ -337,3 +337,41 @@ def test_the_queue_waits_when_youtube_blocks_and_carries_on(tmp_path, make_audio
 def test_the_header_says_whether_the_phone_is_there(tmp_path, make_audio, vlc):
     assert make(tmp_path, make_audio).phone_online() is None  # no phone set up
     assert make(tmp_path, make_audio, vlc).phone_online() is True
+
+
+def downloaded_one(tmp_path, make_audio):
+    """An album of one song, then the window reopened: only the Library knows it."""
+    api = make(tmp_path, make_audio)
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    again = reopen(api)
+    ident = again.open_album("a", "b [deluxe]")
+    (song,) = again.songs(ident)
+    (old,) = (tmp_path / "music").rglob("*.m4a")
+    again._make_source(None).videos = [video("One", "Other upload")]
+    assert again.videos(ident, song["id"])
+    return again, ident, song, old
+
+
+def test_a_wrong_song_is_replaced_from_the_library(tmp_path, make_audio):
+    api, ident, song, old = downloaded_one(tmp_path, make_audio)
+    api.pick_video(ident, song["id"], 0)
+    finish(api)
+    (new,) = (tmp_path / "music").rglob("*.m4a")
+    assert new != old and api.status()["items"][0]["state"] == "done"
+    assert [s["state"] for s in api.songs(ident)] == ["have"]
+
+
+def test_the_old_song_stays_if_the_new_one_fails(tmp_path, make_audio):
+    api, ident, song, old = downloaded_one(tmp_path, make_audio)
+
+    def broken(*args):
+        raise OSError("no network")
+
+    api._make_source(None).download = broken
+    api.pick_video(ident, song["id"], 0)
+    finish(api)
+    assert old.is_file()
+    assert "old file is kept" in api.status()["items"][0]["note"]

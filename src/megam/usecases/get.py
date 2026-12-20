@@ -157,6 +157,13 @@ def _destination(
     return folder / unique_name(wanted.stem, taken, str(track.id), wanted.suffix)
 
 
+def _discard_others(store: Store, library: Path, track_id: int, keep: str) -> None:
+    for record in store.files("mac"):
+        if record.track_id == track_id and record.path != keep:
+            (library / record.path).unlink(missing_ok=True)
+            store.mark_deleted(record.id)
+
+
 def download_album(
     source: AudioSource,
     cover: CoverProvider,
@@ -169,6 +176,7 @@ def download_album(
     cancelled: Callable[[], bool] = lambda: False,
     playlist_url: str | None = None,
     again: bool = False,  # also what is only on the phone
+    replace: frozenset[int] = frozenset(),  # track ids whose Mac file is the wrong song
 ) -> Report:
     """`album` and `tracks` must come from `save`. A failed track does not stop the rest."""
     report = Report()
@@ -179,6 +187,7 @@ def download_album(
     owned = owned_tracks(store, library)
     if again:
         owned = {f.track_id for f in store.files("mac")}  # vanished ones were just dropped
+    owned = owned - replace
     temp = library / ".tmp"
     art, art_asked = None, False
     with job(store, "get", album.id, playlist_url) as log:
@@ -218,6 +227,8 @@ def download_album(
                     downloaded_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 )
                 report.downloaded.append(track)
+                if track.id in replace:  # only now that the new one is in place
+                    _discard_others(store, library, track.id, str(relative))
             except (InterruptedError, SourceBlocked):
                 raise
             except Exception as error:  # record it and carry on with the next track

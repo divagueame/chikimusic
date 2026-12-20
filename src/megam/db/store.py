@@ -256,6 +256,10 @@ class Store:
     def albums(self) -> list[Album]:
         return self._albums("1")
 
+    def album_of(self, track_id: int) -> Album | None:
+        found = self._albums("id = (SELECT album_id FROM track WHERE id = ?)", track_id)
+        return found[0] if found else None
+
     def album_locations(self, album: Album) -> tuple[set[str], set[str]]:
         """Where the album has live files: (certain, only a name match without ids)."""
         rows = self._rows(

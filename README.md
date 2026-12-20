@@ -74,6 +74,9 @@ uv run megam phone duplicates
 uv run pytest -q
 ```
 
+Library shows the computer on one side and the phone on the other. A play bar at the
+bottom plays an album (P pauses; on the Mac only, elsewhere your usual player opens).
+
 In the window: a song that turned out wrong can be swapped for another video (R in the
 song list, also reached from Library). Settings can copy each album to the phone as it
 finishes; leave that off until the old music is gone from the phone, or it gets doubles.

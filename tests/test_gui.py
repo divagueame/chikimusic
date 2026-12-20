@@ -1,3 +1,4 @@
+import signal
 import threading
 import time
 from dataclasses import replace
@@ -62,7 +63,7 @@ def test_search_download_open_and_copy(tmp_path, make_audio, vlc):
     finish(api)
     assert api.status()["copy"]["result"] == {"copied": 1, "failed": []}
     assert len(vlc.files) == 1 and list(opened[0].iterdir())
-    assert api.library() == [{"artist": "A", "album": "B [Deluxe]", "computer": 1, "phone": 1}]
+    assert api.library() == [{"artist": "A", "album": "B [Deluxe]", "computer": 1, "phone": 1, "both": 1}]
     assert api.albums(0)[0]["have"] == ["computer", "phone"]
 
 
@@ -245,21 +246,40 @@ def test_discover_opens_like_a_search(tmp_path, make_audio):
     assert api.albums(0)[0]["title"] == ALBUM.title
 
 
+class Process:
+    """Stands in for the sound: runs until killed or `over` is set."""
+
+    def __init__(self, path):
+        self.name, self.over, self.signals = path.name, False, []
+
+    def poll(self):
+        return 0 if self.over else None
+
+    def kill(self):
+        self.over = True
+
+    def send_signal(self, number):
+        self.signals.append(number)
+
+
 def test_an_album_shows_its_songs_and_plays_them(tmp_path, make_audio):
-    api, item = fetch_two_songs(tmp_path, make_audio, [])
-    assert [(s["title"], s["state"]) for s in api.songs(item["id"])] == [("One", "have"), ("Two", "missing")]
-    first = api.songs(item["id"])[0]["id"]
-    played, stopped = [], []
-
-    class Process:
-        poll = staticmethod(lambda: None)
-        terminate = staticmethod(lambda: stopped.append(True))
-
-    api._start_player = lambda path: played.append(path.name) or Process()
+    api, item = fetch_two_songs(tmp_path, make_audio, [video("Two", "A - Topic")])
+    first, second = (s["id"] for s in api.songs(item["id"]))
+    played = []
+    api._start_player = lambda path: played.append(Process(path)) or played[-1]
     api.play(first)
-    assert played == ["01 - One.m4a"] and api.status()["playing"] == first
-    api.play(first)  # again: stop
-    assert stopped == [True] and api.status()["playing"] is None
+    assert api.status()["playing"] == first and api.status()["player"]["title"] == "One"
+    api.play(first)  # again: pause
+    assert api.status()["player"]["paused"] and played[0].signals == [signal.SIGSTOP]
+    api.pause()
+    assert not api.status()["player"]["paused"]
+    played[0].over = True  # the song ends
+    assert api.status()["playing"] == second and played[1].name == "02 - Two.m4a"
+    api.skip(1)  # nothing after the last
+    api.skip(-1)
+    assert api.status()["playing"] == first
+    api.stop()
+    assert api.status()["player"] is None and all(p.over for p in played)
 
 
 def test_a_broken_downloader_says_why_and_everything_can_be_tried_again(tmp_path, make_audio):

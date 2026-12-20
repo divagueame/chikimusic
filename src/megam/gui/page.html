@@ -29,8 +29,6 @@
     <details id="more" hidden>
       <summary title="More" aria-label="More">&#8943;</summary>
       <div>
-        <button id="sync">Read the phone again</button>
-        <button id="to-computer">Copy selected to this computer</button>
         <button id="duplicates">Show duplicates on the phone</button>
         <button id="suspects">Show suspect albums</button>
         <button id="update">Update downloader</button>
@@ -42,6 +40,16 @@
   <input id="filter" placeholder="Filter your library" autocomplete="off" hidden>
   <div id="content"></div>
 </main>
+
+<div id="player" hidden>
+  <button id="previous" class="quiet" aria-label="Previous song">&#9198;&#65038;</button>
+  <button id="pause" aria-label="Pause or play"></button>
+  <button id="next" class="quiet" aria-label="Next song">&#9197;&#65038;</button>
+  <span class="what"><b id="now-title"></b><small id="now-artist"></small></span>
+  <progress id="now-bar" max="1" value="0" aria-label="Position in the song"></progress>
+  <small id="now-time"></small>
+  <button id="close-player" class="quiet" aria-label="Stop playing">&#10005;</button>
+</div>
 
 <footer>
   <span id="hint"></span>

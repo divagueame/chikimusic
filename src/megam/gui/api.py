@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -176,7 +177,10 @@ class Api:
         self._make_metadata, self._make_source = metadata, source
         self._make_cover, self._make_device = cover, device
         self._open, self._notify = open_folder, notify
-        self._start_player, self._player = player, None  # (track id, process)
+        self._start_player, self._player = player, None  # the process making sound
+        self._songs, self._at = [], 0  # (id, title, artist, seconds, path) of what plays
+        self._since, self._paused_at = 0.0, None
+        self._player_lock = threading.RLock()
         self._busy, self._cancel = threading.Lock(), threading.Event()
         self._metadata = None
         self._artists, self._albums = [], []  # the lists on screen
@@ -226,7 +230,9 @@ class Api:
         with self._lock:
             items = [item.shown() for item in self._queue]
         copy = dict(self._copy_status)
+        self._advance()
         return self._status | {"items": items, "copy": copy, "playing": self._playing(),
+                                "player": self._now(),
                                 "blocked": self._blocked}
 
     def cancel(self) -> None:
@@ -612,28 +618,94 @@ class Api:
             for t in tracks
         ]
 
+    # -- the play bar --
+
     def play(self, track_id: int) -> None:
-        """Play a downloaded song, or stop it if it is the one playing."""
-        same = self._playing() == track_id
-        self.stop()
-        if same:
-            return
-        with Store(self._config.db_path) as store:
-            found = [f.path for f in store.files("mac") if f.track_id == track_id]
-        path = next((p for p in (self._config.library_dir / f for f in found) if p.is_file()), None)
-        if not path:
-            raise RuntimeError("that song is not on this computer")
-        self._player = track_id, self._start_player(path)
+        """Play a song and then the rest of its album; on the one playing, pause or go on."""
+        with self._player_lock:
+            if self._playing() == track_id:
+                return self.pause()
+            with Store(self._config.db_path) as store:
+                album = store.album_of(track_id)
+                paths = {f.track_id: self._config.library_dir / f.path for f in store.files("mac")}
+                tracks = store.tracks(album.id) if album else []
+            songs = [
+                (t.id, t.title, album.artist.name, t.duration, paths[t.id])
+                for t in tracks
+                if t.id in paths and paths[t.id].is_file()
+            ]
+            at = next((i for i, song in enumerate(songs) if song[0] == track_id), None)
+            if at is None:
+                raise RuntimeError("that song is not on this computer")
+            self._songs = songs
+            self._start(at)
+
+    def _start(self, at: int) -> None:
+        self._silence()
+        self._at, self._since, self._paused_at = at, time.monotonic(), None
+        self._player = self._start_player(self._songs[at][4])  # None: another app plays it
+
+    def _silence(self) -> None:
+        if self._player:
+            self._player.kill()  # a paused one would not notice a polite request
+            self._player = None
 
     def stop(self) -> None:
-        if self._player and self._player[1]:
-            self._player[1].terminate()
-        self._player = None
+        with self._player_lock:
+            self._silence()
+            self._songs, self._paused_at = [], None
+
+    def pause(self) -> None:
+        """Pause, or go on from there."""
+        with self._player_lock:
+            if not self._player:
+                return
+            if self._paused_at is None:
+                self._player.send_signal(signal.SIGSTOP)
+                self._paused_at = time.monotonic()
+            else:
+                self._player.send_signal(signal.SIGCONT)
+                self._since += time.monotonic() - self._paused_at
+                self._paused_at = None
+
+    def skip(self, step: int) -> None:
+        with self._player_lock:
+            if self._player and 0 <= self._at + step < len(self._songs):
+                self._start(self._at + step)
+
+    def _advance(self) -> None:
+        """When a song has finished, the next one; after the last, nothing."""
+        with self._player_lock:
+            if not self._player or self._player.poll() is None:
+                return
+            following = range(self._at + 1, len(self._songs))
+            at = next((i for i in following if self._songs[i][4].is_file()), None)
+            if at is None:
+                self.stop()
+            else:
+                self._start(at)
 
     def _playing(self) -> int | None:
-        if self._player and self._player[1] and self._player[1].poll() is None:
-            return self._player[0]
-        return None
+        with self._player_lock:
+            if self._player and self._player.poll() is None:
+                return self._songs[self._at][0]
+            return None
+
+    def _now(self) -> dict | None:
+        with self._player_lock:
+            if self._playing() is None:
+                return None
+            _, title, artist, seconds, _path = self._songs[self._at]
+            until = self._paused_at or time.monotonic()
+            return {
+                "title": title,
+                "artist": artist,
+                "seconds": seconds,
+                "elapsed": int(until - self._since),
+                "paused": self._paused_at is not None,
+                "first": self._at == 0,
+                "last": self._at == len(self._songs) - 1,
+            }
 
     def videos(self, ident: int, track_id: int) -> list[dict]:
         """Videos to choose from for one missing song."""
@@ -678,7 +750,8 @@ class Api:
         with Store(self._config.db_path) as store:
             found = library.holdings(store)
         return [
-            {"artist": h.artist, "album": h.album, "computer": h.mac, "phone": h.phone}
+            {"artist": h.artist, "album": h.album, "computer": h.mac, "phone": h.phone,
+             "both": h.both}
             for h in found
             if h.artist and h.album
         ]

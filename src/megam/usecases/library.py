@@ -270,12 +270,14 @@ class Holding:
     album: str
     mac: int = 0  # files
     phone: int = 0
+    both: int = 0  # songs on the Mac that are on the phone too
 
 
 def holdings(store: Store) -> list[Holding]:
     """Every album with a file on the Mac or the phone."""
     of_track = {t.id: a for a in store.albums() for t in store.tracks(a.id)}
     found: dict[tuple[str, str], Holding] = {}
+    on_phone = {f.track_id for f in store.files("phone") if f.track_id}
     for location in ("mac", "phone"):
         for record in store.files(location):
             album = of_track.get(record.track_id)
@@ -284,6 +286,7 @@ def holdings(store: Store) -> list[Holding]:
             key = match_key(artist), match_key(title)
             holding = found.setdefault(key, Holding(artist, title))
             setattr(holding, location, getattr(holding, location) + 1)
+            holding.both += location == "mac" and record.track_id in on_phone
     return sorted(found.values(), key=lambda h: (h.artist.casefold(), h.album.casefold()))
 
 

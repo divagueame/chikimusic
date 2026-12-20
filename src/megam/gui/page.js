@@ -49,7 +49,6 @@ function screen(draw, { reset = false, replace = false } = {}) {
 
 function redraw() {
   drawn++;
-  if (latest.playing) api().stop();  // leaving the songs
   selected = new Set();
   $("content").replaceChildren();
   $("content").className = "";
@@ -110,6 +109,7 @@ const pendingItems = items => items.filter(i => ["waiting", "searching", "downlo
 async function heartbeat() {
   const before = latest;
   latest = await api().status();
+  showPlayer(latest.player);
   const { items, copy } = latest;
   const pending = pendingItems(items);
   listed = new Map(items.map(i => [`${i.artist}|${i.title}`, i.state]));
@@ -123,7 +123,8 @@ async function heartbeat() {
   else $("progress").hidden = true;
 
   if (working && latest.text) say(latest.total ? `${latest.text}  (${latest.done}/${latest.total})` : latest.text);
-  if (JSON.stringify(before) !== JSON.stringify(latest)) {
+  const seen = state => JSON.stringify({ ...state, player: state.player?.paused });  // not every second
+  if (seen(before) !== seen(latest)) {
     if (history.at(-1) === queue) showQueue();
     history.at(-1).live?.();
   }
@@ -143,6 +144,26 @@ function markQueued() {
     node.querySelector(".queued").textContent = MARKS[state] ?? "";
   }
 }
+
+// -- the play bar --
+
+function showPlayer(now) {
+  $("player").hidden = !now;
+  if (!now) return;
+  $("now-title").textContent = now.title;
+  $("now-artist").textContent = now.artist;
+  $("pause").textContent = now.paused ? "\u25b6\ufe0e" : "\u23f8\ufe0e";
+  $("previous").disabled = now.first;
+  $("next").disabled = now.last;
+  $("now-bar").value = now.seconds ? Math.min(1, now.elapsed / now.seconds) : 0;
+  $("now-time").textContent = [length(now.elapsed) || "0:00", length(now.seconds)].filter(Boolean).join(" / ");
+}
+
+const playerDoes = action => action().then(heartbeat);
+$("pause").onclick = () => playerDoes(() => api().pause());
+$("previous").onclick = () => playerDoes(() => api().skip(-1));
+$("next").onclick = () => playerDoes(() => api().skip(1));
+$("close-player").onclick = () => playerDoes(() => api().stop());
 
 // -- screens --
 
@@ -380,7 +401,7 @@ function songs(id, album) {
         el("span", { className: "what" },
           el("b", { textContent: `${s.number}. ${s.title}` }),
           el("small", { textContent: length(s.seconds) })),
-        el("span", { className: `badge ${s.state === "missing" ? "failed" : ""}`, textContent: s.id === latest.playing ? "Stop" : SONG[s.state] }));
+        el("span", { className: `badge ${s.state === "missing" ? "failed" : ""}`, textContent: s.id === latest.playing ? (latest.player?.paused ? "Paused" : "Playing") : SONG[s.state] }));
       row.dataset.song = n;
       row.onclick = () => s.state === "have" ? play(s.id) : s.state === "missing" ? videos(id, s) : null;
       if (s.state !== "have") return row;
@@ -396,7 +417,7 @@ function songs(id, album) {
   };
   const draw = () => {
     $("heading").textContent = album;
-    $("hint").textContent = "Arrows to move  ·  Enter to play or find  ·  R if it is the wrong song  ·  Esc to go back";
+    $("hint").textContent = "Arrows to move  ·  Enter to play or find  ·  P to pause  ·  R if it is the wrong song  ·  Esc to go back";
     show();
   };
   draw.live = show;
@@ -464,63 +485,85 @@ async function openSongs({ artist, album }) {
   songs(id, album);
 }
 
+async function playAlbum({ artist, album }) {
+  const id = await api().open_album(artist, album);
+  const first = id !== null && (await api().songs(id)).find(s => s.state === "have");
+  if (!first) return say("No song of this album can be played.");
+  if (first.id !== latest.playing) await play(first.id);
+}
+
+async function toComputer(pairs) {
+  const done = await busy("Copying to this computer...", () => api().to_computer(pairs), true);
+  if (done) { redraw(); result("Copied", done); }
+}
+
+// what each side says about the other
+const onPhone = r => r.both >= r.computer ? "\u2713 on phone too" : r.both ? `${r.both} of ${r.computer} on phone` : "not on phone";
+
 async function library() {
   $("heading").textContent = "Library";
-  $("hint").textContent = "Arrows to move  ·  Enter for the songs  ·  Space to select  ·  Esc to go back";
+  $("hint").textContent = "Arrows to move  ·  Space to select  ·  Enter for the songs  ·  Esc to go back";
   $("filter").hidden = false;
   $("more").hidden = false;
   const rows = await api().library();
-  if (!rows.length) return say("Nothing here yet. Search an artist to start.");
-  const chosen = () => [...selected].map(i => [rows[i].artist, rows[i].album]);
-  const waiting = rows.map((r, i) => i).filter(i => rows[i].computer);
+  if (!rows.length && !phoneSet) return say("Nothing here yet. Search an artist to start.");
+  const pair = r => [r.artist, r.album];
+  const chosen = side => [...selected].filter(k => k[0] === side).map(k => pair(rows[k.slice(1)]));
+  const waiting = rows.filter(r => r.computer && r.both < r.computer);
   const update = () => {
-    const pairs = selected.size ? chosen() : waiting.map(i => [rows[i].artist, rows[i].album]);
-    actions(pairs.length
-      ? button(selected.size ? `Copy ${selected.size} selected to phone` : `Copy ${pairs.length} waiting to phone`,
-               () => copyToPhone(pairs), true)
-      : null);
+    const up = chosen("c"), down = chosen("p");
+    actions(
+      down.length ? button(`\u2190 Copy ${down.length} to computer`, () => toComputer(down), !up.length) : null,
+      up.length ? button(`Copy ${up.length} to phone \u2192`, () => copyToPhone(up), true)
+        : !down.length && waiting.length
+          ? button(`Copy ${waiting.length} not on phone \u2192`, () => copyToPhone(waiting.map(pair)), true)
+          : null);
   };
-  const row = index => {
-    const r = rows[index];
+  const row = (side, index) => {
+    const r = rows[index], key = side + index, mine = side === "c";
+    const songs = mine ? r.computer : r.phone;
     const node = el("button", { className: "row" },
       el("span", { className: "tick" }),
-      el("span", { className: "what" }, el("b", { textContent: r.album }), el("small", { textContent: r.artist })),
-      el("span", { className: "badge", textContent: [r.computer && `${r.computer} on computer`, r.phone && `${r.phone} on phone`].filter(Boolean).join("  ·  ") }));
-    node.setAttribute("aria-pressed", selected.has(index));
+      el("span", { className: "what" },
+        el("b", { textContent: r.album }),
+        el("small", { textContent: `${r.artist}  ·  ${songs} song${songs > 1 ? "s" : ""}` }),
+        el("small", { className: "other", textContent: mine ? onPhone(r) : r.computer ? "\u2713 on computer too" : "" })));
+    node.setAttribute("aria-pressed", selected.has(key));
     node.open = () => openSongs(r);
     node.onclick = () => {
       if (working) return;
-      selected.has(index) ? selected.delete(index) : selected.add(index);
-      node.setAttribute("aria-pressed", selected.has(index));
+      selected.has(key) ? selected.delete(key) : selected.add(key);
+      node.setAttribute("aria-pressed", selected.has(key));
       update();
     };
     return el("div", { className: "entry" }, node,
+      mine ? el("button", { className: "quiet side", textContent: "\u25b6\ufe0e", title: "Play", tabIndex: -1, onclick: () => playAlbum(r) }) : null,
       el("button", { className: "quiet side", textContent: "Songs", tabIndex: -1, onclick: node.open }));
+  };
+  const column = (title, side, field, wanted, empty, extra) => {
+    const shown = rows.map((r, i) => i).filter(i => rows[i][field] && `${rows[i].artist} ${rows[i].album}`.toLowerCase().includes(wanted));
+    return el("section", { className: "column" },
+      el("div", { className: "column-head" }, el("h3", { textContent: `${title} (${shown.length})` }), extra),
+      shown.length ? el("div", { className: "list" }, ...shown.map(i => row(side, i)))
+        : el("p", { className: "empty", textContent: wanted ? "Nothing matches." : empty }));
   };
   const draw = () => {
     const wanted = $("filter").value.trim().toLowerCase();
-    const shown = rows.map((r, i) => i).filter(i => `${rows[i].artist} ${rows[i].album}`.toLowerCase().includes(wanted));
-    const first = shown.filter(i => rows[i].computer), rest = shown.filter(i => !rows[i].computer);
-    $("content").replaceChildren();
-    if (first.length) $("content").append(el("h3", { textContent: "Waiting on this computer" }), el("div", { className: "list" }, ...first.map(row)));
-    if (rest.length) $("content").append(el("h3", { textContent: "On your phone" }), el("div", { className: "list" }, ...rest.map(row)));
+    $("content").replaceChildren(el("div", { className: "columns" },
+      column("\ud83d\udcbb On this computer", "c", "computer", wanted, "Nothing waiting here."),
+      column("\ud83d\udcf1 On your phone", "p", "phone", wanted,
+        phoneSet ? "Press Refresh to read the phone." : "Set up your phone in \u2699 Settings.",
+        phoneSet ? el("button", { className: "quiet", textContent: "Refresh", title: "Read the phone again", onclick: syncPhone }) : null)));
   };
   $("filter").oninput = draw;
   draw();
   update();
-  $("to-computer").onclick = async () => {
-    $("more").open = false;
-    if (!selected.size) return say("Select albums first (Space).");
-    const done = await busy("Copying to this computer...", () => api().to_computer(chosen()), true);
-    if (done) { redraw(); result("Copied", done); }
-  };
 }
 
-$("sync").onclick = async () => {
-  $("more").open = false;
+async function syncPhone() {
   const text = await busy("Reading the phone...", () => api().sync());
   if (text) { redraw(); say(text); }
-};
+}
 $("duplicates").onclick = async () => {
   $("more").open = false;
   const lines = await busy("Looking...", () => api().duplicates());
@@ -608,7 +651,13 @@ function move(key) {
   if (at < 0) { all[0].focus(); return true; }
   const from = all[at].getBoundingClientRect();
   let next;
-  if (key === "ArrowLeft") next = all[at - 1];
+  const column = all[at].closest(".column");
+  if (column && (key === "ArrowLeft" || key === "ArrowRight")) {  // across to the other side
+    const other = $("content").querySelectorAll(".column")[key === "ArrowRight" ? 1 : 0];
+    const far = n => Math.abs(n.getBoundingClientRect().top - from.top);
+    next = other === column ? undefined : [...other.querySelectorAll(".row")].sort((a, b) => far(a) - far(b))[0];
+  }
+  else if (key === "ArrowLeft") next = all[at - 1];
   else if (key === "ArrowRight") next = all[at + 1];
   else {  // the nearest one in the next line above or below
     const down = key === "ArrowDown";
@@ -650,6 +699,9 @@ document.addEventListener("keydown", event => {
   } else if (event.key === " " && card?.hasAttribute("aria-pressed")) {
     event.preventDefault();
     card.click();
+  } else if (event.key.toLowerCase() === "p" && !typing && !event.metaKey && !event.ctrlKey && latest.player) {
+    event.preventDefault();
+    playerDoes(() => api().pause());
   } else if (event.key === "/" && !typing) {
     event.preventDefault();
     $("artist").select();

@@ -10,10 +10,11 @@ log = logging.getLogger(__name__)
 
 
 def suggest(
-    catalog, owned: list[str], shuffle=random, seeds: int = 6, count: int = 24
+    catalog, owned: list[str], shuffle=random, seeds: int = 6, count: int = 24, say=str.format
 ) -> list[tuple[Artist, str]]:
     """(artist, why) for artists not owned. A different handful of yours each time.
 
+    `say(text, **values)` words the why, for a window in another language.
     `catalog` also has `related(artist)` and `popular()`, which only Deezer offers.
     """
     mine = {match_key(name) for name in owned}
@@ -28,7 +29,12 @@ def suggest(
         except Exception as error:  # one unknown artist must not empty the page
             log.warning("nothing like %s: %s", name, error)
     if not found:
-        return [(a, "Popular now") for a in catalog.popular() if match_key(a.name) not in mine][:count]
+        return [(a, say("Popular now")) for a in catalog.popular() if match_key(a.name) not in mine][:count]
     # those several of yours point to come first, the rest in any order
     ranked = sorted(found.values(), key=lambda f: (-len(f[1]), shuffle.random()))[:count]
-    return [(artist, f"Like {' and '.join(sorted(why)[:2])}") for artist, why in ranked]
+    def like(why: list[str]) -> str:
+        first, *rest = sorted(why)[:2]
+        names = say("{first} and {second}", first=first, second=rest[0]) if rest else first
+        return say("Like {names}", names=names)
+
+    return [(artist, like(why)) for artist, why in ranked]

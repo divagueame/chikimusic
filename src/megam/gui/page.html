@@ -12,10 +12,10 @@
   </button>
   <form id="find"><input id="artist" placeholder="Search an artist" autocomplete="off" spellcheck="false"></form>
   <nav>
-    <button id="go-downloads" class="quiet" hidden>Downloads <b id="count"></b></button>
-    <button id="phone" class="quiet" hidden><i></i>Phone</button>
-    <button id="go-discover" class="quiet">Discover</button>
-    <button id="go-library" class="quiet">Library</button>
+    <button id="go-downloads" class="quiet" hidden><span data-t>Downloads</span> <b id="count"></b></button>
+    <button id="phone" class="quiet" hidden><i></i><span data-t>Phone</span></button>
+    <button id="go-discover" data-t class="quiet">Discover</button>
+    <button id="go-library" data-t class="quiet">Library</button>
     <button id="go-settings" class="quiet icon" title="Settings" aria-label="Settings">&#9881;</button>
   </nav>
 </header>
@@ -24,15 +24,15 @@
 
 <main>
   <div id="title-row">
-    <button id="back" class="quiet" hidden>&larr; Back</button>
+    <button id="back" class="quiet" hidden>&larr; <span data-t>Back</span></button>
     <h1 id="heading"></h1>
     <details id="more" hidden>
       <summary title="More" aria-label="More">&#8943;</summary>
       <div>
-        <button id="duplicates">Show duplicates on the phone</button>
-        <button id="suspects">Show suspect albums</button>
-        <button id="update">Update downloader</button>
-        <button id="folder">Open the music folder</button>
+        <button id="duplicates" data-t>Show duplicates on the phone</button>
+        <button id="suspects" data-t>Show suspect albums</button>
+        <button id="update" data-t>Update downloader</button>
+        <button id="folder" data-t>Open the music folder</button>
       </div>
     </details>
   </div>
@@ -58,36 +58,37 @@
 
 <dialog id="settings">
   <form method="dialog">
-    <h2>Settings</h2>
-    <label>Music folder <input id="library-dir"></label>
-    <label>Phone address <input id="host" placeholder="my-iphone.local"></label>
+    <h2 data-t>Settings</h2>
+    <label>&#127760; <span data-t>Language</span> <select id="language"></select></label>
+    <label><span data-t>Music folder</span> <input id="library-dir"></label>
+    <label><span data-t>Phone address</span> <input id="host" placeholder="my-iphone.local"></label>
     <details class="help">
-      <summary><span aria-hidden="true">ⓘ</span> Where do I find this?</summary>
+      <summary><span aria-hidden="true">ⓘ</span> <span data-t>Where do I find this?</span></summary>
       <ol>
-        <li>Put your iPhone and this computer on the same Wi-Fi.</li>
-        <li>Install <b>VLC</b> (free, from the App Store) and open it.</li>
-        <li>Tap <b>Network</b>, then turn on <b>Sharing via WiFi</b>.</li>
-        <li>VLC shows an address, like <b>http://my-iphone.local</b> or <b>http://192.168.1.20</b>. Type it above.
+        <li data-t>Put your iPhone and this computer on the same Wi-Fi.</li>
+        <li data-t>Install <b>VLC</b> (free, from the App Store) and open it.</li>
+        <li data-t>Tap <b>Network</b>, then turn on <b>Sharing via WiFi</b>.</li>
+        <li data-t>VLC shows an address, like <b>http://my-iphone.local</b> or <b>http://192.168.1.20</b>. Type it above.
           The one with a name is better: it stays the same, the numbers can change.</li>
-        <li>Keep VLC open while copying. The dot next to <b>Phone</b> turns green.</li>
+        <li data-t>Keep VLC open while copying. The dot next to <b>Phone</b> turns green.</li>
       </ol>
     </details>
-    <small>Leave the address empty if you copy files yourself.</small>
-    <label class="check"><input type="checkbox" id="small"> Smaller files (saves space)</label>
-    <label class="check"><input type="checkbox" id="auto-copy"> Copy each album to the phone when it is ready</label>
-    <small>The copy on this computer is removed once it is checked on the phone.</small>
-    <div><button value="cancel">Cancel</button><button value="save" class="primary">Save</button></div>
+    <small data-t>Leave the address empty if you copy files yourself.</small>
+    <label class="check"><input type="checkbox" id="small"> <span data-t>Smaller files (saves space)</span></label>
+    <label class="check"><input type="checkbox" id="auto-copy"> <span data-t>Copy each album to the phone when it is ready</span></label>
+    <small data-t>The copy on this computer is removed once it is checked on the phone.</small>
+    <div><button value="cancel" data-t>Cancel</button><button value="save" data-t class="primary">Save</button></div>
   </form>
 </dialog>
 
 <dialog id="ask">
   <form method="dialog">
     <h2 id="ask-title"></h2>
-    <p>Keep the files on this computer as well? If not, each one is removed only after it is checked on the phone.</p>
+    <p data-t>Keep the files on this computer as well? If not, each one is removed only after it is checked on the phone.</p>
     <div>
-      <button value="">Cancel</button>
-      <button value="remove">Copy, then remove</button>
-      <button value="keep" class="primary">Copy and keep</button>
+      <button value="" data-t>Cancel</button>
+      <button value="remove" data-t>Copy, then remove</button>
+      <button value="keep" data-t class="primary">Copy and keep</button>
     </div>
   </form>
 </dialog>

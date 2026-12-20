@@ -8,6 +8,7 @@ import webview
 from megam.config import Config
 
 from .api import Api, notify_desktop
+from .i18n import Translator
 
 
 NAME = "Mega Music"
@@ -62,7 +63,7 @@ def only_one(db_path: Path):
 def run(config: Config) -> None:
     held = only_one(config.db_path)
     if not held:
-        notify_desktop("It is already open.")
+        notify_desktop(Translator(config.language)("It is already open."))
         print("Mega Music is already open")
         return
     api = Api(config)

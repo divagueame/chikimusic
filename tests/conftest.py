@@ -29,3 +29,9 @@ def vlc():
     server = FakeVlc()
     yield server
     server.close()
+
+
+@pytest.fixture(autouse=True)
+def english(monkeypatch):
+    """Tests read the window's messages; the computer running them may speak anything."""
+    monkeypatch.setattr("megam.gui.i18n.system_language", lambda: "en")

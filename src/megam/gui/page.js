@@ -56,6 +56,7 @@ const HINTS = {
   albums: "Arrows to move  ·  Space to select  ·  Enter to download  ·  ⌘/Ctrl+Enter for all  ·  Esc to go back",
   queue: "Arrows to move  ·  Enter to fix or retry  ·  Delete to remove  ·  Esc to go back",
   songs: "Arrows to move  ·  Enter to play or find  ·  P to pause  ·  R if it is the wrong song  ·  Esc to go back",
+  playing: "Arrows to move  ·  Enter to play  ·  P to pause  ·  Esc to go back",
   video: "Enter to download it  ·  Esc to go back",
   library: "Arrows to move  ·  Space to select  ·  Enter for the songs  ·  Esc to go back",
   duplicates: "Delete the extra ones in VLC. Esc to go back",
@@ -186,6 +187,42 @@ $("pause").onclick = () => playerDoes(() => api().pause());
 $("previous").onclick = () => playerDoes(() => api().skip(-1));
 $("next").onclick = () => playerDoes(() => api().skip(1));
 $("close-player").onclick = () => playerDoes(() => api().stop());
+
+$("now-bar").onclick = event => playerDoes(() => api().seek(event.offsetX / event.target.clientWidth));
+
+// the songs of what is playing: a click anywhere else on the bar
+function nowPlaying() {
+  const show = async () => {
+    const focused = document.activeElement?.closest?.("#content [data-song]")?.dataset.song;
+    const list = await api().playlist();
+    if (history.at(-1) !== draw) return;
+    if (!list.songs.length) return back();
+    $("heading").textContent = list.album;
+    const rows = list.songs.map((s, n) => {
+      const now = s.id === latest.playing;
+      const row = el("button", { className: `row${now ? " now" : ""}`, onclick: () => play(s.id) },
+        el("span", { className: "what" },
+          el("b", { textContent: s.title }),
+          el("small", { textContent: length(s.seconds) })),
+        el("span", { className: "badge", textContent: now ? t(latest.player?.paused ? "Paused" : "Playing") : "" }));
+      row.dataset.song = n;
+      return row;
+    });
+    $("content").replaceChildren(el("div", { className: "list" }, ...rows));
+    $("content").querySelector(focused ? `[data-song="${focused}"]` : ".now")?.focus();
+  };
+  const draw = () => {
+    $("hint").textContent = t(HINTS.playing);
+    show();
+  };
+  draw.live = show;
+  draw.playing = true;
+  screen(draw);
+}
+
+const openPlaying = () => { if (!working && !history.at(-1)?.playing) nowPlaying(); };
+$("player").onclick = event => { if (!event.target.closest("button, progress")) openPlaying(); };
+$("now-what").onkeydown = event => { if (event.key === "Enter") openPlaying(); };
 
 // -- screens --
 
@@ -379,6 +416,8 @@ function showQueue() {
     ready && phoneSet && !copy.running ? button(t("Copy to phone"), async () => copyToPhone(await api().queued()), true) : null);
 }
 
+const megabytes = bytes => bytes < 1e9 ? `${Math.max(1, Math.round(bytes / 1e6))} MB` : `${(bytes / 1e9).toFixed(1)} GB`;
+
 // measured: about 1.5 MB a song at small quality; 12 s with the pause before each one
 function estimate(counts) {
   if (!counts.length || counts.some(c => !c)) return null;  // not all known yet
@@ -386,7 +425,7 @@ function estimate(counts) {
   const minutes = Math.max(1, Math.round(songs * 12 / 60));
   const time = minutes < 90 ? `${minutes} min` : `${Math.round(minutes / 60)} h`;
   const mb = songs * ($("small").checked ? 1.5 : 4);
-  const size = mb < 1000 ? `${Math.round(mb)} MB` : `${(mb / 1000).toFixed(1)} GB`;
+  const size = megabytes(mb * 1e6);
   return el("small", { className: "estimate", textContent: [t(songs > 1 ? "{n} songs" : "{n} song", { n: songs }), t("about {time}", { time }), size].join("  ·  ") });
 }
 
@@ -536,13 +575,19 @@ async function library() {
   const pair = r => [r.artist, r.album];
   const chosen = side => [...selected].filter(k => k[0] === side).map(k => pair(rows[k.slice(1)]));
   const waiting = rows.filter(r => r.computer && r.both < r.computer);
+  // a button's text with how much it would move
+  const weigh = (text, list, field) => {
+    const bytes = list.reduce((sum, r) => sum + (r[field] || 0), 0);
+    return bytes ? `${text.replace(/ →$/, "")}  ·  ${megabytes(bytes)}${text.endsWith("→") ? " →" : ""}` : text;
+  };
+  const picked = side => [...selected].filter(k => k[0] === side).map(k => rows[k.slice(1)]);
   const update = () => {
     const up = chosen("c"), down = chosen("p");
     actions(
-      down.length ? button(t("\u2190 Copy {n} to computer", { n: down.length }), () => toComputer(down), !up.length) : null,
-      up.length ? button(t("Copy {n} to phone \u2192", { n: up.length }), () => copyToPhone(up), true)
+      down.length ? button(weigh(t("\u2190 Copy {n} to computer", { n: down.length }), picked("p"), "phone_size"), () => toComputer(down), !up.length) : null,
+      up.length ? button(weigh(t("Copy {n} to phone \u2192", { n: up.length }), picked("c"), "computer_size"), () => copyToPhone(up), true)
         : !down.length && waiting.length
-          ? button(t("Copy {n} not on phone \u2192", { n: waiting.length }), () => copyToPhone(waiting.map(pair)), true)
+          ? button(weigh(t("Copy {n} not on phone \u2192", { n: waiting.length }), waiting, "computer_size"), () => copyToPhone(waiting.map(pair)), true)
           : null);
   };
   const row = (side, index) => {

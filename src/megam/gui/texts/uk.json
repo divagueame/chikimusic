@@ -169,5 +169,6 @@
  "Like {names}": "Схоже на: {names}",
  "{first} and {second}": "{first} і {second}",
  "Popular now": "Зараз популярне",
- "no track list found": "список пісень не знайдено"
+ "no track list found": "список пісень не знайдено",
+ "Arrows to move  ·  Enter to play  ·  P to pause  ·  Esc to go back": "Стрілки: рух  ·  Enter: слухати  ·  P: пауза  ·  Esc: назад"
 }

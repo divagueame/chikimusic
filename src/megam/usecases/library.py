@@ -271,6 +271,8 @@ class Holding:
     mac: int = 0  # files
     phone: int = 0
     both: int = 0  # songs on the Mac that are on the phone too
+    to_copy_size: int = 0  # bytes on the Mac that are not on the phone
+    phone_size: int = 0
 
 
 def holdings(store: Store) -> list[Holding]:
@@ -287,6 +289,10 @@ def holdings(store: Store) -> list[Holding]:
             holding = found.setdefault(key, Holding(artist, title))
             setattr(holding, location, getattr(holding, location) + 1)
             holding.both += location == "mac" and record.track_id in on_phone
+            if location == "phone":
+                holding.phone_size += record.size or 0
+            elif record.track_id not in on_phone:
+                holding.to_copy_size += record.size or 0
     return sorted(found.values(), key=lambda h: (h.artist.casefold(), h.album.casefold()))
 
 

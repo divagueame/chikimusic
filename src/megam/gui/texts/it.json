@@ -169,5 +169,6 @@
  "Like {names}": "Come {names}",
  "{first} and {second}": "{first} e {second}",
  "Popular now": "Popolare ora",
- "no track list found": "elenco dei brani non trovato"
+ "no track list found": "elenco dei brani non trovato",
+ "Arrows to move  ·  Enter to play  ·  P to pause  ·  Esc to go back": "Frecce per muoverti  ·  Invio per ascoltare  ·  P per la pausa  ·  Esc per tornare"
 }

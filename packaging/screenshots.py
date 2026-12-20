@@ -52,7 +52,8 @@ def script(language: str, scene: str) -> str:
          "state": "waiting", "note": "", "done": 0, "total": 0, "local": False},
     ]
     library = [
-        {"artist": artist, "album": album, "computer": computer, "phone": phone, "both": min(computer, phone)}
+        {"artist": artist, "album": album, "computer": computer, "phone": phone, "both": min(computer, phone),
+         "computer_size": 0 if phone else computer * 1_500_000, "phone_size": phone * 1_500_000}
         for artist, album, computer, phone in (
             ("Radiohead", "OK Computer", 12, 0), ("Rosalía", "El mal querer", 11, 11),
             ("Daft Punk", "Discovery", 14, 14), ("Manu Chao", "Clandestino", 0, 16),

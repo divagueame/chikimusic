@@ -169,5 +169,6 @@
  "Like {names}": "Como {names}",
  "{first} and {second}": "{first} y {second}",
  "Popular now": "Popular ahora",
- "no track list found": "no se ha encontrado la lista de canciones"
+ "no track list found": "no se ha encontrado la lista de canciones",
+ "Arrows to move  ·  Enter to play  ·  P to pause  ·  Esc to go back": "Flechas para moverte  ·  Intro para reproducir  ·  P para pausar  ·  Esc para volver"
 }

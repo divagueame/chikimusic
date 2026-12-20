@@ -105,6 +105,9 @@ contact = "you@example.com"   # sent to MusicBrainz
 4. `megam phone upload --all --apply`, with VLC open. Each Mac file goes once its copy is
    verified. It takes hours for thousands of files; run it again to continue.
 
+In the window, the copy buttons say how much they move. While a song plays, click the progress
+bar to jump, or anywhere else on the bottom bar to see the album's songs.
+
 ## A Mac app to hand out
 
 `packaging/build-mac.sh` makes `packaging/dist/Mega-Music-mac-<processor>.dmg` with Python,

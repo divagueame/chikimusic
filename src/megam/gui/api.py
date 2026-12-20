@@ -7,6 +7,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from contextlib import suppress
@@ -36,10 +37,18 @@ def open_in_file_manager(path: Path) -> None:
         subprocess.run(["open" if sys.platform == "darwin" else "xdg-open", path], check=False)
 
 
-def start_player(path: Path) -> subprocess.Popen | None:
+def _from(path: Path, seconds: float) -> Path:
+    """The rest of a song as a file of its own: `afplay` cannot start in the middle."""
+    cut = Path(tempfile.gettempdir()) / f"megam-from-here{path.suffix}"
+    command = ["ffmpeg", "-v", "error", "-y", "-ss", str(seconds), "-i", path, "-map", "0:a", "-c", "copy", cut]
+    subprocess.run(command, check=True, capture_output=True, timeout=30)
+    return cut
+
+
+def start_player(path: Path, start: float = 0) -> subprocess.Popen | None:
     """The Mac plays it itself (the page's own player gets paused); elsewhere the usual app."""
     if sys.platform == "darwin":
-        return subprocess.Popen(["afplay", path])
+        return subprocess.Popen(["afplay", _from(path, start) if start else path])
     open_in_file_manager(path)  # shortcut: no Stop button there
     return None
 
@@ -181,7 +190,7 @@ class Api:
         self._make_cover, self._make_device = cover, device
         self._open, self._notify = open_folder, notify
         self._start_player, self._player = player, None  # the process making sound
-        self._songs, self._at = [], 0  # (id, title, artist, seconds, path) of what plays
+        self._songs, self._at, self._album = [], 0, ""  # (id, title, artist, seconds, path) of what plays
         self._since, self._paused_at = 0.0, None
         self._player_lock = threading.RLock()
         self._busy, self._cancel = threading.Lock(), threading.Event()
@@ -660,13 +669,14 @@ class Api:
             at = next((i for i, song in enumerate(songs) if song[0] == track_id), None)
             if at is None:
                 raise RuntimeError(self._t("that song is not on this computer"))
-            self._songs = songs
+            self._songs, self._album = songs, album.title
             self._start(at)
 
-    def _start(self, at: int) -> None:
+    def _start(self, at: int, start: float = 0) -> None:
         self._silence()
-        self._at, self._since, self._paused_at = at, time.monotonic(), None
-        self._player = self._start_player(self._songs[at][4])  # None: another app plays it
+        self._at, self._since, self._paused_at = at, time.monotonic() - start, None
+        path = self._songs[at][4]  # no player back: another app plays it
+        self._player = self._start_player(path, start) if start else self._start_player(path)
 
     def _silence(self) -> None:
         if self._player:
@@ -690,6 +700,24 @@ class Api:
                 self._player.send_signal(signal.SIGCONT)
                 self._since += time.monotonic() - self._paused_at
                 self._paused_at = None
+
+    def seek(self, fraction: float) -> None:
+        """Go to that point of the song playing."""
+        with self._player_lock:
+            if self._playing() is None or not (seconds := self._songs[self._at][3]):
+                return
+            paused = self._paused_at is not None
+            self._start(self._at, round(min(max(fraction, 0), 0.99) * seconds, 1))
+            if paused:
+                self.pause()
+
+    def playlist(self) -> dict:
+        """What is playing and what comes after: the songs of the album."""
+        with self._player_lock:
+            return {
+                "album": self._album if self._songs else "",
+                "songs": [{"id": i, "title": title, "seconds": s} for i, title, _, s, _ in self._songs],
+            }
 
     def skip(self, step: int) -> None:
         with self._player_lock:
@@ -774,7 +802,7 @@ class Api:
             found = library.holdings(store)
         return [
             {"artist": h.artist, "album": h.album, "computer": h.mac, "phone": h.phone,
-             "both": h.both}
+             "both": h.both, "computer_size": h.to_copy_size, "phone_size": h.phone_size}
             for h in found
             if h.artist and h.album
         ]

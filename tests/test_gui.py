@@ -10,6 +10,7 @@ from megam import config as settings
 from megam.adapters.vlc import Vlc
 from megam.config import Config
 from megam.domain.models import Candidate, SourceBlocked, SourceTrack
+from megam.gui import api as gui_api
 from megam.gui.api import Api
 from megam.gui.app import page
 from tests.fakes import FakeCover, FakeMetadata
@@ -59,11 +60,15 @@ def test_search_download_open_and_copy(tmp_path, make_audio, vlc):
     api.open_folder()
     assert [p.name for p in opened[0].iterdir()] == ["01 - One.m4a"]
     assert api.queued() == [["A", "B [Deluxe]"]]
+    row = api.library()[0]  # what a copy would take, before making it
+    assert row["computer_size"] > 0 and row["phone_size"] == 0
     api.to_phone(api.queued(), True)
     finish(api)
     assert api.status()["copy"]["result"] == {"copied": 1, "failed": []}
     assert len(vlc.files) == 1 and list(opened[0].iterdir())
-    assert api.library() == [{"artist": "A", "album": "B [Deluxe]", "computer": 1, "phone": 1, "both": 1}]
+    row = api.library()[0]
+    assert row.pop("phone_size") > 0
+    assert row == {"artist": "A", "album": "B [Deluxe]", "computer": 1, "phone": 1, "both": 1, "computer_size": 0}
     assert api.albums(0)[0]["have"] == ["computer", "phone"]
 
 
@@ -249,8 +254,8 @@ def test_discover_opens_like_a_search(tmp_path, make_audio):
 class Process:
     """Stands in for the sound: runs until killed or `over` is set."""
 
-    def __init__(self, path):
-        self.name, self.over, self.signals = path.name, False, []
+    def __init__(self, path, start=0):
+        self.name, self.start, self.over, self.signals = path.name, start, False, []
 
     def poll(self):
         return 0 if self.over else None
@@ -266,7 +271,7 @@ def test_an_album_shows_its_songs_and_plays_them(tmp_path, make_audio):
     api, item = fetch_two_songs(tmp_path, make_audio, [video("Two", "A - Topic")])
     first, second = (s["id"] for s in api.songs(item["id"]))
     played = []
-    api._start_player = lambda path: played.append(Process(path)) or played[-1]
+    api._start_player = lambda *a: played.append(Process(*a)) or played[-1]
     api.play(first)
     assert api.status()["playing"] == first and api.status()["player"]["title"] == "One"
     api.play(first)  # again: pause
@@ -278,8 +283,22 @@ def test_an_album_shows_its_songs_and_plays_them(tmp_path, make_audio):
     api.skip(1)  # nothing after the last
     api.skip(-1)
     assert api.status()["playing"] == first
+    listed = api.playlist()
+    assert listed["album"] and [s["id"] for s in listed["songs"]] == [first, second]
+    api._songs[0] = (*api._songs[0][:3], 100, api._songs[0][4])  # long enough to jump in
+    api.seek(0.5)
+    assert played[-1].start == 50 and api.status()["player"]["elapsed"] == 50
+    api.pause()
+    api.seek(0.2)  # paused stays paused
+    assert played[-1].start == 20 and api.status()["player"]["paused"]
     api.stop()
     assert api.status()["player"] is None and all(p.over for p in played)
+
+
+def test_starting_in_the_middle_plays_a_cut_of_the_song(make_audio, monkeypatch):
+    song = make_audio("song.m4a")
+    cut = gui_api._from(song, 0.1)
+    assert cut != song and cut.stat().st_size > 0 and song.exists()
 
 
 def test_a_broken_downloader_says_why_and_everything_can_be_tried_again(tmp_path, make_audio):

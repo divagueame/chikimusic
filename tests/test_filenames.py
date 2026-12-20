@@ -43,3 +43,8 @@ def test_unique_name_never_returns_a_taken_one():
 
 def test_the_short_id_is_the_same_every_time():
     assert unique_name("a", {"a"}, "seed") == unique_name("a", {"a"}, "seed")
+
+
+def test_windows_device_names_are_not_used():
+    assert sanitize("Con") == "_Con" and sanitize("nul.mp3") == "_nul.mp3"
+    assert sanitize("Contact") == "Contact"

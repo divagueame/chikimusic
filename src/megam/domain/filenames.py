@@ -7,6 +7,8 @@ from pathlib import PurePosixPath
 from .models import Album, Track
 
 MAX_BYTES = 200
+# Windows refuses these as names, with or without an extension
+_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"{d}{n}" for d in ("COM", "LPT") for n in range(1, 10))}
 _UNSAFE = str.maketrans({c: "-" for c in '/\\:*?"<>|'})
 
 
@@ -18,7 +20,8 @@ def sanitize(name: str, max_bytes: int = MAX_BYTES) -> str:
     """One safe path component."""
     name = unicodedata.normalize("NFC", name).translate(_UNSAFE)
     name = "".join(c for c in name if unicodedata.category(c) not in ("Cc", "Cs"))
-    return _cut(name.strip(" ."), max_bytes) or "_"
+    name = _cut(name.strip(" ."), max_bytes) or "_"
+    return f"_{name}" if name.split(".")[0].strip().upper() in _RESERVED else name
 
 
 def _with_extension(stem: str, extension: str) -> str:

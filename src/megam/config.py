@@ -1,5 +1,6 @@
 """Settings from a TOML file, each overridable by MEGAM_<NAME>. Frozen contract."""
 
+import json
 import os
 import tomllib
 from collections.abc import Mapping
@@ -56,3 +57,16 @@ def load(env: Mapping[str, str] = os.environ, must_exist: bool = True) -> Config
     if values.get("quality", "best") not in ("best", "small"):
         raise ConfigError("quality must be best or small")
     return Config(**values)
+
+
+def save(changes: Mapping[str, str], env: Mapping[str, str] = os.environ) -> None:
+    """Keep these settings in the file, with the rest; an empty one is removed.
+
+    Comments in the file are not kept.
+    """
+    path = Path(env.get("MEGAM_CONFIG") or DEFAULT_PATH).expanduser()
+    values = tomllib.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    values |= changes
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = [f"{k} = {json.dumps(v, ensure_ascii=False)}\n" for k, v in values.items() if v]
+    path.write_text("".join(lines), encoding="utf-8")

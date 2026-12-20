@@ -1,6 +1,5 @@
 """MusicBrainz metadata, politely: one request a second, retries when it is busy."""
 
-import fcntl
 import hashlib
 import json
 import time
@@ -11,6 +10,11 @@ from pathlib import Path
 from urllib.parse import urlencode, urlparse
 
 from megam.domain.models import Album, Artist, Track
+
+try:
+    import fcntl
+except ImportError:  # Windows: the rate limit then holds within one process only
+    fcntl = None
 
 API = "https://musicbrainz.org/ws/2/"
 ATTEMPTS = 5
@@ -59,7 +63,7 @@ class MusicBrainz:
             self._sleep(wait)
 
     def _wait_turn(self) -> None:
-        if not self._throttle_file:
+        if not self._throttle_file or not fcntl:
             self._pause(self._last)
             self._last = self._clock()
             return

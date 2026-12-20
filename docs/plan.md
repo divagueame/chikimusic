@@ -116,15 +116,26 @@ because owned ones are skipped. Also later: format conversion, GUI.
 - Unticked checkboxes still show an X (Textual's style), which reads like ticked.
 - `get` downloads of the same album from two processes share a partial folder.
 
+## L10 A window, and sharing it
+
+For a friend who does not use a terminal, on Mac or Windows. One app, double-clicked.
+
+| Done | ID | Task | Needs | Done when |
+|---|---|---|---|---|
+| [ ] | 10.1 | First window: search, download, open the folder, copy to VLC, settings | L7 | used once on a real album |
+| [ ] | 10.2 | Library screen in the window | 10.1 | same as the TUI's |
+| [ ] | 10.3 | Windows: run it on a real computer | 10.1 | download works there |
+| [ ] | 10.4 | Update yt-dlp from inside the app | 10.1 | a stale copy recovers by itself |
+| [ ] | 10.5 | Build the Mac and Windows apps with ffmpeg included (PyInstaller, on GitHub) | 10.3, 10.4 | opens on a computer without Python |
+
+Without paid code signing both systems warn on first start.
+
 ## Ideas, not planned
 
 - Recommendations from Facebook: read a pasted list or the "Download your information"
   export and hand it to `get list`. No scraping or login.
 - Suggestions: recommend artists and albums from what you own and your download history.
   Needs a source of "similar artists"; not chosen yet.
-- Packaging for others (Mac and Windows, no terminal). Needs a GUI, a bundled ffmpeg,
-  installers with code signing, and a way to update yt-dlp. Windows also needs replacements
-  for `fcntl` (adapters/musicbrainz.py) and the `os.kill` process check (db/store.py).
 
 ## Rules for parallel agents
 

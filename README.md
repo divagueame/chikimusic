@@ -54,6 +54,7 @@ uv run megam get list albums.txt        # `Artist - Album` lines; exact matches 
 uv run megam get playlist "some name"   # then --pick 1,3
 uv run megam import ~/old/music         # preview; --apply copies, originals stay
 uv run megam scan
+uv run megam gui                        # window: search, download, open the folder
 uv run megam tui                        # Get (offers to copy to the phone), Library, Jobs; Escape cancels
 uv run megam status
 uv run megam get album "Artist" "Title" --again   # also tracks already on the phone

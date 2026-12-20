@@ -2,6 +2,7 @@
 
 import os
 import sqlite3
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -77,6 +78,14 @@ class Job:
 def _alive(pid: int | None) -> bool:
     if not pid:
         return False
+    if sys.platform == "win32":  # there, os.kill(pid, 0) sends Ctrl+C instead of looking
+        import ctypes
+
+        kernel = ctypes.windll.kernel32
+        handle = kernel.OpenProcess(0x1000, False, pid)  # query limited information
+        if handle:
+            kernel.CloseHandle(handle)
+        return bool(handle)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:

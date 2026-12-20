@@ -6,6 +6,7 @@ import logging
 import sys
 from dataclasses import asdict, replace
 from importlib.metadata import version
+from pathlib import Path
 
 from megam.adapters.musicbrainz import MetadataError
 from megam.adapters.vlc import DeviceError
@@ -81,6 +82,21 @@ def _gui(config: Config, args) -> int:
     return 0
 
 
+def _install_app(config: Config, args) -> int:
+    if sys.platform != "darwin":
+        print("only for macOS so far")
+        return 1
+    from megam.gui.install import install
+
+    try:
+        app = install(Path.home() / "Applications")
+    except FileExistsError as error:
+        print(error)
+        return 1
+    print(f"made {app}; search Spotlight for Mega Music")
+    return 0
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="megam", description="Private music manager.")
     parser.add_argument("--version", action="version", version=f"megam {version('megam')}")
@@ -95,6 +111,7 @@ def _parser() -> argparse.ArgumentParser:
     command(commands, "config", _show_config, "show the settings in use")
     command(commands, "tui", _tui, "open the terminal interface")
     command(commands, "gui", _gui, "open the window")
+    command(commands, "install-app", _install_app, "add Mega Music to your applications")
 
     searching = commands.add_parser("search", help="look up artists and albums")
     kinds = searching.add_subparsers(dest="kind", required=True)

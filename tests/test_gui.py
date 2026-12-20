@@ -32,6 +32,10 @@ def make(tmp_path, make_audio, vlc=None, opened=None, tracks=("One",), told=None
     )
 
 
+def missing_of(api, ident):
+    return [s for s in api.songs(ident) if s["state"] == "missing"]
+
+
 def finish(api):
     """Wait for the background threads."""
     for thread in (api._worker, api._copier):
@@ -133,7 +137,7 @@ def test_an_unsure_video_is_left_for_the_user_to_pick(tmp_path, make_audio):
     # no sign that it is this artist playing
     api, item = fetch_two_songs(tmp_path, make_audio, [video("Two", "somebody abroad", 6)])  # 5 seconds off
     assert item["state"] == "partial"
-    (song,) = api.missing(item["id"])
+    (song,) = missing_of(api, item["id"])
     assert api.videos(item["id"], song["id"])[0]["channel"] == "somebody abroad"
     api.pick_video(item["id"], song["id"], 0)
     finish(api)
@@ -179,7 +183,7 @@ def test_missing_songs_can_still_be_fixed_after_reopening(tmp_path, make_audio):
     api, item = fetch_two_songs(tmp_path, make_audio, [video("Two", "somebody abroad", 6)])  # 5 seconds off
     again = reopen(api)
     assert again.status()["items"][0]["note"] == item["note"]
-    (song,) = again.missing(item["id"])
+    (song,) = missing_of(again, item["id"])
     assert again.videos(item["id"], song["id"])
     again.pick_video(item["id"], song["id"], 0)
     finish(again)
@@ -221,7 +225,7 @@ def test_an_album_with_no_song_found_can_still_be_fixed_by_hand(tmp_path, make_a
     api.download([0], False)
     finish(api)
     item = api.status()["items"][0]
-    assert item["state"] == "partial" and len(api.missing(item["id"])) == 2
+    assert item["state"] == "partial" and len(missing_of(api, item["id"])) == 2
 
 
 def test_the_closest_video_is_taken_without_asking(tmp_path, make_audio):
@@ -237,3 +241,56 @@ def test_discover_opens_like_a_search(tmp_path, make_audio):
     api._make_metadata = lambda c: FakeMetadata(albums=[ALBUM], popular=[ARTIST])
     assert api.discover() == [{"name": "A", "note": "Popular now", "picture": ""}]
     assert api.albums(0)[0]["title"] == ALBUM.title
+
+
+def test_an_album_shows_its_songs_and_plays_them(tmp_path, make_audio):
+    api, item = fetch_two_songs(tmp_path, make_audio, [])
+    assert [(s["title"], s["state"]) for s in api.songs(item["id"])] == [("One", "have"), ("Two", "missing")]
+    first = api.songs(item["id"])[0]["id"]
+    played, stopped = [], []
+
+    class Process:
+        poll = staticmethod(lambda: None)
+        terminate = staticmethod(lambda: stopped.append(True))
+
+    api._start_player = lambda path: played.append(path.name) or Process()
+    api.play(first)
+    assert played == ["01 - One.m4a"] and api.status()["playing"] == first
+    api.play(first)  # again: stop
+    assert stopped == [True] and api.status()["playing"] is None
+
+
+def test_a_broken_downloader_says_why_and_everything_can_be_tried_again(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    source = api._make_source(None)
+    good = source.download
+
+    def broken(track, folder, cancelled):
+        raise RuntimeError("ERROR: HTTP Error 403: Forbidden")
+
+    source.download = broken
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    item = api.status()["items"][0]
+    assert item["state"] == "partial" and "HTTP Error 403" in item["note"]
+    source.download = good
+    api.retry_all()
+    finish(api)
+    assert api.status()["items"][0]["state"] == "done"
+
+
+def test_updating_the_downloader_reports_the_versions(tmp_path, make_audio):
+    lock = tmp_path / "uv.lock"
+    lock.write_text('name = "yt-dlp"\nversion = "1.0"\n')
+    ran = []
+
+    def run(command, **_):
+        ran.append(command[1:])
+        lock.write_text('name = "yt-dlp"\nversion = "2.0"\n')
+
+    api = make(tmp_path, make_audio)
+    api._project, api._run = tmp_path, run
+    assert "1.0 to 2.0" in api.update_downloader()
+    assert ran == [["lock", "--upgrade-package", "yt-dlp"], ["sync"]]

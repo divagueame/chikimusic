@@ -127,8 +127,11 @@ For a friend who does not use a terminal, on Mac or Windows. One app, double-cli
 | [x] | 10.1 | First window: search, download, open the folder, copy to VLC, settings | L7 | used once on a real album |
 | [x] | 10.2 | Library screen in the window | 10.1 | same as the TUI's |
 | [ ] | 10.3 | Windows: run it on a real computer | 10.1 | download works there |
-| [ ] | 10.4 | Update yt-dlp from inside the app | 10.1 | a stale copy recovers by itself |
+| [ ] | 10.4 | Update yt-dlp from inside the app | 10.1 | a stale copy recovers by itself (a checkout can: "Update downloader"; a built app cannot yet) |
 | [ ] | 10.5 | Build the Mac and Windows apps with ffmpeg included (PyInstaller, on GitHub) | 10.3, 10.4 | opens on a computer without Python |
+
+For this Mac, `megam install-app` adds `Mega Music.app` to ~/Applications; it runs the
+checkout, so it is not something to hand to anyone else.
 
 Without paid code signing both systems warn on first start.
 

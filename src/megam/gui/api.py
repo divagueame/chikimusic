@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -28,6 +29,14 @@ def open_in_file_manager(path: Path) -> None:
         subprocess.run(["open" if sys.platform == "darwin" else "xdg-open", path], check=False)
 
 
+def start_player(path: Path) -> subprocess.Popen | None:
+    """The Mac plays it itself (the page's own player gets paused); elsewhere the usual app."""
+    if sys.platform == "darwin":
+        return subprocess.Popen(["afplay", path])
+    open_in_file_manager(path)  # shortcut: no Stop button there
+    return None
+
+
 def notify_desktop(text: str) -> None:
     """A Mac notification; elsewhere nothing yet."""
     if sys.platform == "darwin":
@@ -35,6 +44,17 @@ def notify_desktop(text: str) -> None:
         # the text goes in as an argument: names come from the internet, never into the script
         command = ["osascript", "-e", "on run argv", "-e", script, "-e", "end run", text]
         subprocess.run(command, check=False, capture_output=True)
+
+
+def _reason(error) -> str:
+    """The first line of an error, short enough for a row."""
+    lines = str(error).removeprefix("ERROR: ").strip().splitlines()
+    return (lines[0] if lines else type(error).__name__)[:120]
+
+
+def _locked_version(project: Path) -> str:
+    found = re.search(r'name = "yt-dlp"\nversion = "([^"]+)"', (project / "uv.lock").read_text())
+    return found[1] if found else "?"
 
 
 def _summary(items: list) -> str:
@@ -90,6 +110,7 @@ class Item:
     videos: dict = field(default_factory=dict)  # per missing track, what was found
     picked: list = field(default_factory=list)  # (track, video) the user chose
     got: int = 0  # songs downloaded so far
+    error: str = ""  # why a download did not work, the last time
     cancel: threading.Event = field(default_factory=threading.Event)
 
     @property
@@ -106,6 +127,8 @@ class Item:
             self.state = "partial"  # the songs can be picked by hand
             names = ", ".join(t.title for t in self.missing)
             self.note = f"{songs}. Missing: {names}"
+            if self.error:
+                self.note += f"  (download failed: {self.error})"
 
     def stored(self) -> dict:
         """What is needed to carry on after the window was closed."""
@@ -141,11 +164,13 @@ class Api:
         device=common.make_device,
         open_folder=open_in_file_manager,
         notify=notify_desktop,
+        player=start_player,
     ):
         self._config = config
         self._make_metadata, self._make_source = metadata, source
         self._make_cover, self._make_device = cover, device
         self._open, self._notify = open_folder, notify
+        self._start_player, self._player = player, None  # (track id, process)
         self._busy, self._cancel = threading.Lock(), threading.Event()
         self._metadata = None
         self._artists, self._albums = [], []  # the lists on screen
@@ -158,6 +183,7 @@ class Api:
         self._copy_status = {"running": False, "text": "", "done": 0, "total": 0, "result": None}
         self._status = {}
         self._report()
+        self._project, self._run = Path(__file__).resolve().parents[3], subprocess.run
         self._queue_file = config.db_path.with_suffix(".queue.json")
         self._load()
 
@@ -190,7 +216,8 @@ class Api:
         """Asked for again and again while something is going on."""
         with self._lock:
             items = [item.shown() for item in self._queue]
-        return self._status | {"items": items, "copy": dict(self._copy_status)}
+        copy = dict(self._copy_status)
+        return self._status | {"items": items, "copy": copy, "playing": self._playing()}
 
     def cancel(self) -> None:
         """Stop the copy, or the lookup on screen; downloads are removed one by one."""
@@ -315,13 +342,45 @@ class Api:
         return next((i for i in self._queue if i.id == ident), None)
 
     def retry(self, ident: int) -> None:
+        self._retry(lambda item: item.id == ident)
+
+    def retry_all(self) -> None:
+        self._retry(lambda item: True)
+
+    def _retry(self, wanted) -> None:
         with self._lock:
-            item = self._item(ident)
-            if item and item.state == "failed":
-                item.state, item.note = "waiting", ""
-                item.cancel.clear()
-                self._save()
+            for item in self._queue:
+                if item.state in ("failed", "partial") and wanted(item):
+                    item.state, item.note, item.error = "waiting", "", ""
+                    item.missing, item.got = [], 0
+                    item.cancel.clear()
+            self._save()
+        self._metadata = self._metadata or self._make_metadata(self._config)
         self._start_worker()
+
+    @_task
+    def update_downloader(self) -> str:
+        """YouTube changes often; a newer yt-dlp is nearly always the cure."""
+        with self._lock:
+            if self._worker:
+                return "Wait for the downloads to finish first."
+        uv = shutil.which("uv")
+        if not uv or not (self._project / "uv.lock").is_file():
+            return "This copy cannot update itself."
+        self._report("Updating the downloader...")
+        before = _locked_version(self._project)
+        try:
+            for command in (["lock", "--upgrade-package", "yt-dlp"], ["sync"]):
+                self._run([uv, *command], cwd=self._project, check=True, capture_output=True,
+                          text=True, timeout=300)
+        except subprocess.CalledProcessError as error:
+            return f"Update failed: {_reason(error.stderr)}"
+        except (OSError, subprocess.TimeoutExpired) as error:
+            return f"Update failed: {_reason(error)}"
+        after = _locked_version(self._project)
+        if after == before:
+            return f"The downloader is already the newest ({after})."
+        return f"Downloader updated from {before} to {after}. Close Mega Music and open it again."
 
     def remove(self, ident: int) -> None:
         """Take an album off the queue, stopping it first if it is being downloaded."""
@@ -344,7 +403,7 @@ class Api:
         except InterruptedError:
             item.state, item.note = "failed", "cancelled"
         except Exception as error:  # one album must not stop the queue
-            item.state, item.note = "failed", str(error)
+            item.state, item.note = "failed", _reason(error)
 
     def _fetch_album(self, item: Item) -> None:
         config = self._config
@@ -399,6 +458,8 @@ class Api:
             playlist_url=url,
             again=item.again,
         )
+        if report.failed:
+            item.error = _reason(report.failed[-1][1])
         item.got = before + len(report.downloaded)
         item.done = item.got
         return report
@@ -429,12 +490,51 @@ class Api:
 
     # -- songs a playlist did not give --
 
-    def missing(self, ident: int) -> list[dict]:
+    def songs(self, ident: int) -> list[dict]:
+        """Every song of an album in the queue, and where it stands."""
         item = self._item(ident)
+        if not item:
+            return []
+        with Store(self._config.db_path) as store:
+            tracks = store.tracks(item.saved.id) if item.saved else item.tracks
+            mac = {f.track_id for f in store.files("mac") if (self._config.library_dir / f.path).is_file()}
+            phone_ = {f.track_id for f in store.files("phone")}
+        missing = {t.id for t in item.missing}
+
+        def state(track) -> str:
+            if track.id in mac:
+                return "have"
+            if track.id in phone_:
+                return "phone"
+            return "missing" if track.id in missing else "waiting"
+
         return [
-            {"id": t.id, "number": t.number, "title": t.title, "seconds": t.duration}
-            for t in (item.missing if item else [])
+            {"id": t.id, "number": t.number, "title": t.title, "seconds": t.duration, "state": state(t)}
+            for t in tracks
         ]
+
+    def play(self, track_id: int) -> None:
+        """Play a downloaded song, or stop it if it is the one playing."""
+        same = self._playing() == track_id
+        self.stop()
+        if same:
+            return
+        with Store(self._config.db_path) as store:
+            found = [f.path for f in store.files("mac") if f.track_id == track_id]
+        path = next((p for p in (self._config.library_dir / f for f in found) if p.is_file()), None)
+        if not path:
+            raise RuntimeError("that song is not on this computer")
+        self._player = track_id, self._start_player(path)
+
+    def stop(self) -> None:
+        if self._player and self._player[1]:
+            self._player[1].terminate()
+        self._player = None
+
+    def _playing(self) -> int | None:
+        if self._player and self._player[1] and self._player[1].poll() is None:
+            return self._player[0]
+        return None
 
     def videos(self, ident: int, track_id: int) -> list[dict]:
         """Videos to choose from for one missing song."""

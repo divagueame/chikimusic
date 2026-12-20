@@ -7,7 +7,7 @@ import webview
 
 from megam.config import Config
 
-from .api import Api
+from .api import Api, notify_desktop
 
 
 NAME = "Mega Music"
@@ -40,8 +40,33 @@ def set_icon() -> None:
     NSApplication.sharedApplication().setApplicationIconImage_(icon)
 
 
+def only_one(db_path: Path):
+    """An open file to keep while the window is, or None if one is already open.
+
+    Two windows would work through the same queue at once.
+    """
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    held = db_path.with_suffix(".gui.lock").open("w")
+    try:
+        import fcntl
+    except ImportError:  # shortcut: no such lock on Windows, when two windows bite there
+        return held
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        held.close()
+        return None
+    return held
+
+
 def run(config: Config) -> None:
-    create(Api(config))
+    held = only_one(config.db_path)
+    if not held:
+        notify_desktop("It is already open.")
+        print("Mega Music is already open")
+        return
+    api = Api(config)
+    create(api).events.closed += api.stop
     if sys.platform != "darwin":  # elsewhere the packaged app carries its icon
         return webview.start()
     from Foundation import NSBundle

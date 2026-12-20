@@ -53,6 +53,7 @@ uv run megam get album "Radiohead" "In Rainbows" --pick 1
 uv run megam get list albums.txt        # `Artist - Album` lines; each song taken where close enough
 uv run megam get playlist "some name"   # then --pick 1,3
 uv run megam import ~/old/music         # preview; --apply copies, originals stay
+uv run megam install-app                # macOS: open Mega Music from Spotlight
 uv run megam scan
 uv run megam titles                     # preview removing "-1" from titles; --apply renames
 uv run megam suspects                   # albums holding the same songs: likely wrong downloads

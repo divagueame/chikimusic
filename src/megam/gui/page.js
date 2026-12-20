@@ -48,6 +48,7 @@ function screen(draw, { reset = false, replace = false } = {}) {
 
 function redraw() {
   drawn++;
+  if (latest.playing) api().stop();  // leaving the songs
   selected = new Set();
   $("content").replaceChildren();
   $("content").className = "";
@@ -58,6 +59,12 @@ function redraw() {
   actions();
   $("back").hidden = history.length < 2;
   history.at(-1)();
+}
+
+async function updateDownloader() {
+  if (working) return;
+  const text = await busy("Updating the downloader...", () => api().update_downloader());
+  if (text) say(text);
 }
 
 function back() {
@@ -115,7 +122,10 @@ async function heartbeat() {
   else $("progress").hidden = true;
 
   if (working && latest.text) say(latest.total ? `${latest.text}  (${latest.done}/${latest.total})` : latest.text);
-  if (history.at(-1) === queue && JSON.stringify(before) !== JSON.stringify(latest)) showQueue();
+  if (JSON.stringify(before) !== JSON.stringify(latest)) {
+    if (history.at(-1) === queue) showQueue();
+    history.at(-1).live?.();
+  }
   if (before.copy.running && !copy.running && copy.result) {
     say([`Copied ${copy.result.copied} songs to the phone.`, ...copy.result.failed.slice(0, 8)].join("\n"));
   }
@@ -271,10 +281,7 @@ function showQueue() {
         item.state === "downloading" ? el("span", { className: "bar" }, el("i", { style: `width:${share}%` })) : null),
       el("span", { className: `badge ${item.state}`, textContent: item.state === "downloading" ? `${item.done}/${item.total}` : STATES[item.state] }));
     row.dataset.id = item.id;
-    row.onclick = () => {
-      if (item.state === "partial") fix(item.id, item.title);
-      else if (item.state === "failed") api().retry(item.id).then(heartbeat);
-    };
+    row.onclick = () => songs(item.id, item.title);
     row.remove_ = () => api().remove(item.id).then(heartbeat);
     return el("div", { className: "entry" }, row,
       el("button", { className: "quiet remove", textContent: "✕", title: "Remove", tabIndex: -1, onclick: row.remove_ }));
@@ -292,7 +299,10 @@ function showQueue() {
   ].filter(Boolean).join(" "));
 
   const ready = count("done") + count("partial") > 0;
+  const stuck = !left && count("partial") + count("failed") > 0;
   actions(
+    stuck ? button("Update downloader", updateDownloader) : null,
+    stuck ? button("Try all again", () => api().retry_all().then(heartbeat)) : null,
     copy.running ? button("Stop copying", cancel) : null,
     ready ? button("Clear finished", () => api().clear_finished().then(heartbeat)) : null,
     ready ? button("Open folder", () => api().open_folder()) : null,
@@ -311,15 +321,47 @@ function pickList(rows, onpick) {
   list.firstChild?.focus();
 }
 
-// the songs an album lacks, then the videos that might be one of them
-async function fix(id, album) {
-  const songs = await api().missing(id);
-  screen(() => {
-    $("heading").textContent = `Missing from ${album}`;
-    $("hint").textContent = "Arrows to move  ·  Enter to look for it  ·  Esc to go back";
-    say("Choose a song to see what YouTube has.");
-    pickList(songs.map(s => ({ text: `${s.number}. ${s.title}`, note: length(s.seconds) })), n => videos(id, songs[n]));
-  });
+const SONG = { have: "Play", phone: "On your phone", missing: "Missing: find it", waiting: "Waiting" };
+
+async function play(id) {
+  try {
+    await api().play(id);
+  } catch (error) {
+    return say("Cannot play it: " + error.message);
+  }
+  await heartbeat();
+}
+
+// an album of the queue: what it holds, and what can be done about each song
+function songs(id, album) {
+  const show = async () => {
+    const focused = document.activeElement?.closest?.("#content [data-song]")?.dataset.song;
+    const found = await api().songs(id);
+    if (history.at(-1) !== draw) return;
+    const item = latest.items.find(i => i.id === id);
+    const rows = found.map((s, n) => {
+      const row = el("button", { className: "row" },
+        el("span", { className: "what" },
+          el("b", { textContent: `${s.number}. ${s.title}` }),
+          el("small", { textContent: length(s.seconds) })),
+        el("span", { className: `badge ${s.state === "missing" ? "failed" : ""}`, textContent: s.id === latest.playing ? "Stop" : SONG[s.state] }));
+      row.dataset.song = n;
+      row.onclick = () => s.state === "have" ? play(s.id) : s.state === "missing" ? videos(id, s) : null;
+      return row;
+    });
+    $("content").replaceChildren(el("div", { className: "list" }, ...rows));
+    say(item?.note || (rows.length ? "" : "Still looking for the songs."));
+    actions(item && ["failed", "partial"].includes(item.state)
+      ? button("Try again", () => api().retry(id).then(heartbeat), true) : null);
+    $("content").querySelector(`[data-song="${focused ?? 0}"]`)?.focus();
+  };
+  const draw = () => {
+    $("heading").textContent = album;
+    $("hint").textContent = "Arrows to move  ·  Enter to play, or to find a missing song  ·  Esc to go back";
+    show();
+  };
+  draw.live = show;
+  screen(draw);
 }
 
 async function videos(id, song) {
@@ -332,7 +374,7 @@ async function videos(id, song) {
     say(found.length ? `The song on the album lasts ${length(song.seconds) || "an unknown time"}.` : "Nothing found.");
     pickList(found.map(v => ({ text: v.title, note: [v.channel, length(v.seconds)].filter(Boolean).join("  ·  ") })), async n => {
       await api().pick_video(id, song.id, n);
-      history.splice(-2);  // back to the queue
+      history.pop();  // back to the songs
       await heartbeat();
       redraw();
     });
@@ -449,6 +491,7 @@ $("suspects").onclick = async () => {
     say(lines.length ? lines.join("\n") : "None found.");
   });
 };
+$("update").onclick = () => { $("more").open = false; updateDownloader(); };
 $("folder").onclick = () => { $("more").open = false; api().open_folder(); };
 
 // -- settings --

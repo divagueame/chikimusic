@@ -47,14 +47,14 @@ The phone cannot be told to delete files; do that in the VLC app.
 uv sync
 uv run megam config     # show the settings in use
 uv run megam search artist "radiohead"
-uv run megam search albums "Radiohead"
+uv run megam search albums "Radiohead"   # tracks and length per album; one lookup each
 uv run megam get album "Radiohead" "In Rainbows"            # lists playlists, you choose
 uv run megam get album "Radiohead" "In Rainbows" --pick 1
 uv run megam get list albums.txt        # `Artist - Album` lines; exact matches only
 uv run megam get playlist "some name"   # then --pick 1,3
 uv run megam import ~/old/music         # preview; --apply copies, originals stay
 uv run megam scan
-uv run megam tui                        # get, phone and jobs screens; Escape cancels
+uv run megam tui                        # Get, Library (Mac and phone, copy either way) and Jobs tabs; Escape cancels
 uv run megam status
 uv run megam get album "Artist" "Title" --again   # also tracks already on the phone
 uv run megam get album "Artist" "Title" --quality small   # or: quality = "small" in the config

@@ -70,6 +70,7 @@ def test_find_an_album_and_download_the_chosen_playlist(tmp_path, make_audio):
         assert rows(application, "#results")[0][1] == "B [Deluxe]"  # brackets kept
         assert not list((tmp_path / "music").rglob("*.m4a"))
         application.query_one("#results").focus()
+        assert rows(application, "#results")[0][3:5] == ["1", "0:01"]
         await pilot.press("enter")  # the album: now its playlists
         await settle()
         assert "B [full]" in rows(application, "#results")[0]
@@ -110,9 +111,9 @@ def test_upload_asks_before_copying(tmp_path, make_audio, vlc):
         scan(store, tmp_path / "music")
 
     async def steps(pilot, settle):
-        application.query_one("TabbedContent").active = "phone"
+        application.query_one("TabbedContent").active = "library"
         await pilot.pause()
-        application.query_one("#phone-artist", Input).value = "A"
+        assert rows(application, "#holdings") == [["A", "B", "1", ""]]
         for answer in ("#no", "#yes"):
             assert vlc.files == {}
             await pilot.click("#upload")
@@ -120,6 +121,7 @@ def test_upload_asks_before_copying(tmp_path, make_audio, vlc):
             await pilot.click(answer)
             await settle()
         assert len(vlc.files) == 1 and not path.exists()
+        assert rows(application, "#holdings") == [["A", "B", "", "1"]]
 
     drive(application, steps)
 
@@ -129,10 +131,29 @@ def test_an_unreachable_phone_is_reported(tmp_path, make_audio, vlc):
     vlc.close()
 
     async def steps(pilot, settle):
-        application.query_one("TabbedContent").active = "phone"
+        application.query_one("TabbedContent").active = "library"
         await pilot.pause()
         await pilot.click("#sync")
         await settle()
         assert "WiFi sharing" in log(application)
+
+    drive(application, steps)
+
+
+def test_library_filter_and_a_row_that_cannot_be_copied(tmp_path, make_audio, vlc):
+    application = app(tmp_path, make_audio, vlc)
+    with Store(tmp_path / "m.db") as store:
+        store.add_file("phone", "x/loose.mp3", size=1)
+        store.add_file("phone", "x/b.mp3", size=1, artist="Zed", album="Songs")
+
+    async def steps(pilot, settle):
+        application.query_one("TabbedContent").active = "library"
+        await pilot.pause()
+        assert [r[0] for r in rows(application, "#holdings")] == ["(not identified)", "Zed"]
+        await pilot.click("#upload")
+        assert "no artist and album" in log(application)
+        application.query_one("#filter", Input).value = "songs"
+        await pilot.pause()
+        assert rows(application, "#holdings") == [["Zed", "Songs", "", "1"]]
 
     drive(application, steps)

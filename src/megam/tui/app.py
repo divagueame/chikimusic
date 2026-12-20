@@ -6,6 +6,7 @@ from rich.text import Text
 from textual import on
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical
+from textual.coordinate import Coordinate
 from textual.screen import ModalScreen
 from textual.widgets import (
     Button,
@@ -24,7 +25,7 @@ from megam.cli import common
 from megam.config import Config
 from megam.db.store import Store
 from megam.domain.match import match_key
-from megam.usecases import get, phone, playlists, search
+from megam.usecases import get, library, phone, playlists, search
 
 
 class Confirm(ModalScreen[bool]):
@@ -68,6 +69,7 @@ class MegamApp(App):
         self._make_metadata, self._make_source = metadata, source
         self._make_cover, self._make_device = cover, device
         self._rows: list = []  # what choosing each row of #results does
+        self._shown: list = []  # the holdings in #holdings
 
     def compose(self) -> ComposeResult:
         with TabbedContent():
@@ -80,16 +82,17 @@ class MegamApp(App):
                     yield Checkbox("smaller files", self._config.quality == "small", id="small")
                     yield Checkbox("also what is on the phone", id="again")
                 yield DataTable(id="results", cursor_type="row")
-            with TabPane("Phone", id="phone"):
+            with TabPane("Library", id="library"):
+                yield Input(placeholder="filter by artist or album", id="filter")
                 with Horizontal(classes="row"):
-                    yield Input(placeholder="artist", id="phone-artist")
-                    yield Input(placeholder="album (empty: all)", id="phone-album")
+                    yield Button("Copy to phone", id="upload")
+                    yield Button("Copy to Mac", id="download")
+                    yield Checkbox("all the artist's albums", id="whole")
+                    yield Checkbox("keep Mac files", id="keep")
                 with Horizontal(classes="row"):
-                    yield Button("Sync", id="sync")
-                    yield Button("Upload", id="upload")
-                    yield Button("Download", id="download")
+                    yield Button("Sync phone", id="sync")
                     yield Button("Duplicates", id="duplicates")
-                    yield Checkbox("keep local files", id="keep")
+                yield DataTable(id="holdings", cursor_type="row")
             with TabPane("Jobs", id="jobs"):
                 yield DataTable(id="job-list", cursor_type="row")
         yield Log()
@@ -106,7 +109,7 @@ class MegamApp(App):
 
     def _start(self, task) -> None:
         """Run one task at a time off the screen's thread; show what goes wrong."""
-        if any(not w.is_finished for w in self.workers):
+        if any(not w.is_finished and w.group != "sizes" for w in self.workers):
             self._say("wait for the current task, or press Escape to cancel it")
             return
 
@@ -126,6 +129,7 @@ class MegamApp(App):
         self.workers.cancel_all()
 
     def _show(self, columns: list[str], rows: list[tuple], choices: list) -> None:
+        self.workers.cancel_group(self, "sizes")  # they belong to the old rows
         table = self.query_one("#results", DataTable)
         table.clear(columns=True)
         table.add_columns(*columns)
@@ -173,20 +177,42 @@ class MegamApp(App):
             if len(matches) == 1:
                 return self._playlists(metadata, matches[0].album)
             found = matches or found
-        self.call_from_thread(
-            self._show,
-            ["year", "album", "type", "have"],
+        self.call_from_thread(self._show_albums, metadata, found)
+
+    def _show_albums(self, metadata, found: list) -> None:
+        self._show(
+            ["year", "album", "type", "tracks", "length", "have"],
             [
                 (
                     a.album.year or "",
                     a.album.title,
                     a.album.type,
+                    "...",
+                    "",
                     " ".join(a.owned + [f"{m}?" for m in a.maybe]),
                 )
                 for a in found
             ],
             [lambda a=a: self._playlists(metadata, a.album) for a in found],
         )
+
+        def count() -> None:
+            worker = get_current_worker()
+            for row, item in enumerate(found):
+                if worker.is_cancelled:
+                    return
+                size = search.album_size(metadata, item.album)
+                if not worker.is_cancelled:
+                    self.call_from_thread(self._show_size, worker, row, *size)
+
+        self.run_worker(count, thread=True, group="sizes", exclusive=True)
+
+    def _show_size(self, worker, row: int, tracks, seconds) -> None:
+        if worker.is_cancelled:  # the table has other rows by now
+            return
+        table = self.query_one("#results", DataTable)
+        table.update_cell_at(Coordinate(row, 3), Text(str(tracks or "?")), update_width=True)
+        table.update_cell_at(Coordinate(row, 4), Text(common.length_text(seconds)), update_width=True)
 
     def _playlists(self, metadata, album) -> None:
         self._tell(f"searching playlists for {album.title}...")
@@ -239,10 +265,30 @@ class MegamApp(App):
             self._tell(f"missing: {track.number:02} {track.title}")
         for track, error in report.failed:
             self._tell(f"failed: {track.number:02} {track.title}: {error}")
+        if report.downloaded:
+            self._tell("to put it on the phone: Library tab, choose the album, Copy to phone")
         if report.stand_in_cover:
             self._tell(f"cover: {report.stand_in_cover} (the album's own was not found)")
 
-    # -- phone --
+    # -- library --
+
+    @on(Input.Changed, "#filter")
+    def _show_library(self) -> None:
+        wanted = self.query_one("#filter", Input).value.strip().casefold()
+        with Store(self._config.db_path) as store:
+            self._shown = [
+                h
+                for h in library.holdings(store)
+                if wanted in f"{h.artist} {h.album}".casefold()
+            ]
+        table = self.query_one("#holdings", DataTable)
+        row = table.cursor_row
+        table.clear(columns=True)
+        table.add_columns("artist", "album", "Mac", "phone")
+        for h in self._shown:
+            cells = (h.artist or "(not identified)", h.album, h.mac or "", h.phone or "")
+            table.add_row(*(Text(str(cell)) for cell in cells))
+        table.move_cursor(row=row)
 
     @on(Button.Pressed, "#sync")
     def _sync(self) -> None:
@@ -258,6 +304,7 @@ class MegamApp(App):
                 f"{r.added} new ({r.unidentified} not linked), {r.linked} linked by name,"
                 f" {r.gone} gone, {r.unreadable} unreadable"
             )
+            self.call_from_thread(self._show_library)
 
         self._start(task)
 
@@ -275,12 +322,17 @@ class MegamApp(App):
     @on(Button.Pressed, "#upload, #download")
     def _copy(self, event: Button.Pressed) -> None:
         kind = event.button.id
-        artist = self.query_one("#phone-artist", Input).value.strip()
-        album = self.query_one("#phone-album", Input).value.strip() or None
-        keep = self.query_one("#keep", Checkbox).value
-        if not artist:
-            self._say("name an artist first")
+        row = self.query_one("#holdings", DataTable).cursor_row
+        if not 0 <= row < len(self._shown):
+            self._say("nothing to copy: the list is empty")
             return
+        artist, album = self._shown[row].artist, self._shown[row].album
+        if self.query_one("#whole", Checkbox).value:
+            album = None
+        if not artist or album == "":
+            self._say("that row has no artist and album to copy by")
+            return
+        keep = self.query_one("#keep", Checkbox).value
         self._start(lambda: self._transfer(kind, artist, album, keep, apply=False))
 
     def _transfer(self, kind, artist, album, keep, apply: bool) -> None:
@@ -300,15 +352,18 @@ class MegamApp(App):
         for name, reason in report.kept:
             self._tell(f"not copied: {name}: {reason}")
         if apply:
+            self.call_from_thread(self._show_library)
             return self._tell(f"copied {len(report.verified)}, failed {len(report.kept)}")
         for name in report.planned:
             self._tell(str(name))
         removes = kind == "upload" and not keep
+        where = "to the phone" if kind == "upload" else "to the Mac"
+        what = f"{artist} - {album}" if album else f"all of {artist}"
         if not (report.planned or (removes and report.present)):
-            return self._tell(f"nothing to {kind}")
-        question = f"{kind.title()} {len(report.planned)} files?"
+            return self._tell(f"nothing to copy {where}: {what}")
+        question = f"Copy {len(report.planned)} files of {what} {where}?"
         if removes:
-            question += " Local copies are removed once verified on the phone."
+            question += " Mac files are removed once verified on the phone."
 
         def answered(yes: bool | None) -> None:
             if yes:
@@ -320,6 +375,8 @@ class MegamApp(App):
 
     @on(TabbedContent.TabActivated)
     def _show_jobs(self, event: TabbedContent.TabActivated) -> None:
+        if event.pane.id == "library":
+            self._show_library()
         if event.pane.id != "jobs":
             return
         table = self.query_one("#job-list", DataTable)

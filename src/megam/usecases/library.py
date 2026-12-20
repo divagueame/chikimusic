@@ -263,6 +263,29 @@ class AlbumStatus:
     playlist: str | None  # what it used, to run again with --url
 
 
+@dataclass
+class Holding:
+    artist: str  # empty when the file could not be identified
+    album: str
+    mac: int = 0  # files
+    phone: int = 0
+
+
+def holdings(store: Store) -> list[Holding]:
+    """Every album with a file on the Mac or the phone."""
+    of_track = {t.id: a for a in store.albums() for t in store.tracks(a.id)}
+    found: dict[tuple[str, str], Holding] = {}
+    for location in ("mac", "phone"):
+        for record in store.files(location):
+            album = of_track.get(record.track_id)
+            artist = album.artist.name if album else record.artist or ""
+            title = album.title if album else record.album or ""
+            key = match_key(artist), match_key(title)
+            holding = found.setdefault(key, Holding(artist, title))
+            setattr(holding, location, getattr(holding, location) + 1)
+    return sorted(found.values(), key=lambda h: (h.artist.casefold(), h.album.casefold()))
+
+
 def status(store: Store, artist: str | None = None) -> list[AlbumStatus]:
     files = store.files("mac") + store.files("phone")
     last_job = {j.album_id: j for j in store.jobs()}

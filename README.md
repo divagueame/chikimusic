@@ -1,6 +1,13 @@
 # ChikiMusic
 
-Private, single-user music manager. A from-scratch rebuild of `musik`.
+A small music manager. A from-scratch rebuild of `musik`.
+
+## Use at your own risk
+
+Shared for educational purposes. The software is provided as is, with no warranty:
+use it at your own risk, and change it as you like ([MIT licence](LICENSE)).
+You are responsible for what you download and for following the laws and terms
+that apply to you. Bundled tools and libraries keep their own licences.
 
 ## Goal
 

@@ -95,3 +95,11 @@ dialog label input { margin-top: 4px; }
 dialog .check input { width: auto; margin-right: 6px; }
 dialog small { color: var(--dim); }
 dialog div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+
+#count { display: inline-block; min-width: 20px; margin-left: 4px; padding: 0 6px; border-radius: 10px; font-size: 12px; color: #fff;
+  background: linear-gradient(120deg, var(--accent), var(--accent2)); }
+#count.pop { animation: pop .45s ease-out; }
+@keyframes pop { 40% { transform: scale(1.45); } }
+.card .queued { color: var(--accent); }
+.entry { display: flex; align-items: center; gap: 6px; }
+.entry .remove { color: var(--dim); }

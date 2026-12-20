@@ -29,6 +29,9 @@ class FakeSource:
     def with_tracks(self, candidate):
         return candidate
 
+    def search_videos(self, query, limit=8):
+        return getattr(self, "videos", [])[:limit]
+
     def download(self, track, folder, cancelled):
         if cancelled():
             raise InterruptedError("cancelled")

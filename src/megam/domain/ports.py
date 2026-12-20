@@ -18,6 +18,9 @@ class MetadataProvider(Protocol):
 class AudioSource(Protocol):
     def search_playlists(self, query: str, limit: int = 20) -> list[Candidate]: ...
     def with_tracks(self, candidate: Candidate) -> Candidate: ...
+    def search_videos(self, query: str, limit: int = 8) -> list[Candidate]:
+        """Single songs: each candidate has one track."""
+        ...
     def download(
         self, track: SourceTrack, folder: Path, cancelled: Callable[[], bool]
     ) -> Downloaded:

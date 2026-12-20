@@ -4,6 +4,8 @@ const api = () => window.pywebview.api;
 let history = [];      // screens to go back to; each one draws itself
 let working = false;
 let stoppable = false;  // the running task can be cancelled
+let latest = { items: [], copy: {} };  // the last status
+let queuedRefs = new Set();  // albums waiting or downloading, as "artist|title"
 let drawn = 0;          // which drawing of the screen this is
 let phoneSet = false;
 let selected = new Set();
@@ -33,7 +35,7 @@ const HINTS = {
   home: "Type a name and press Enter",
   artists: "Arrows to move  ·  Enter to open  ·  Esc to go back",
   albums: "Arrows to move  ·  Space to select  ·  Enter to download  ·  ⌘/Ctrl+Enter for all  ·  Esc to go back",
-  queue: "Esc to cancel or go back",
+  queue: "Arrows to move  ·  Enter to choose or retry  ·  Delete to remove  ·  Esc to go back",
   list: "Arrows to move  ·  Space to select  ·  Esc to go back",
 };
 
@@ -72,35 +74,58 @@ function bar(done, total) {
   $("progress").firstChild.style.width = total ? `${Math.round(100 * done / total)}%` : "";
 }
 
-async function busy(message, work, onTick, canStop = false) {
+// a lookup the screen waits for; downloads and copies to the phone do not use this
+async function busy(message, work, canStop = false) {
   working = true;
   stoppable = canStop;
   if (canStop) actions(button("Cancel", cancel));
-  document.body.classList.add("working");
   $("back").hidden = true;
-  $("go-library").disabled = $("go-settings").disabled = true;
+  $("go-library").disabled = $("go-downloads").disabled = $("go-settings").disabled = true;
   $("artist").disabled = true;
   say(message);
   bar(0, 0);
-  const tick = async () => {
-    const status = await api().status();
-    if (!working) return;
-    if (status.total) bar(status.done, status.total); else bar(0, 0);
-    if (onTick) onTick(status);
-    else if (status.text) say(status.total ? `${status.text}  (${status.done}/${status.total})` : status.text);
-  };
-  const timer = setInterval(tick, 400);
   try {
     return await work();
   } catch (error) {
     say("Something went wrong: " + error.message);
   } finally {
     working = stoppable = false;
-    clearInterval(timer);
     $("back").hidden = history.length < 2;
-    $("progress").hidden = true;
-    $("go-library").disabled = $("go-settings").disabled = false;
+    $("go-library").disabled = $("go-downloads").disabled = $("go-settings").disabled = false;
     $("artist").disabled = false;
+  }
+}
+
+const pendingItems = items => items.filter(i => ["waiting", "searching", "downloading"].includes(i.state));
+
+// one heartbeat keeps the header, the top bar and the downloads screen current
+async function heartbeat() {
+  const before = latest;
+  latest = await api().status();
+  const { items, copy } = latest;
+  const pending = pendingItems(items);
+  const choose = items.filter(i => i.state === "choose").length;
+  queuedRefs = new Set(pending.map(i => `${i.artist}|${i.title}`));
+  $("go-downloads").hidden = !items.length && !copy.running;
+  const left = pending.length + choose;
+  $("count").textContent = left || "\u2713";
+
+  if (working) latest.total ? bar(latest.done, latest.total) : bar(0, 0);
+  else if (copy.running) bar(copy.done, copy.total);
+  else if (pending.length) bar(items.length - left, items.length);
+  else $("progress").hidden = true;
+
+  if (working && latest.text) say(latest.total ? `${latest.text}  (${latest.done}/${latest.total})` : latest.text);
+  if (history.at(-1) === queue && JSON.stringify(before) !== JSON.stringify(latest)) showQueue();
+  if (before.copy.running && !copy.running && copy.result) {
+    say([`Copied ${copy.result.copied} songs to the phone.`, ...copy.result.failed.slice(0, 8)].join("\n"));
+  }
+  markQueued();
+}
+
+function markQueued() {
+  for (const node of document.querySelectorAll("[data-ref]")) {
+    node.querySelector(".queued").hidden = !queuedRefs.has(node.dataset.ref);
   }
 }
 
@@ -162,7 +187,9 @@ function albums(name, found) {
         image(a.cover, "art"),
         el("b", { textContent: a.title }),
         size,
-        a.have.length ? el("small", { className: "have", textContent: "✓ On your " + a.have.join(" and ") }) : null);
+        a.have.length ? el("small", { className: "have", textContent: "✓ On your " + a.have.join(" and ") }) : null,
+        el("small", { className: "queued", textContent: "↓ In the queue", hidden: true }));
+      node.dataset.ref = `${name}|${a.title}`;
       node.setAttribute("aria-pressed", "false");
       node.onclick = () => {
         if (working) return;
@@ -178,6 +205,7 @@ function albums(name, found) {
     if (eps.length) $("content").append(el("h3", { textContent: "EPs" }), el("div", { className: "grid" }, ...eps.map(card)));
     if (main.length && !missing.length) say("You have all the albums.");
     update();
+    markQueued();
     $("content").querySelector(".card").focus();
 
     (async () => {  // song counts arrive one by one
@@ -191,77 +219,124 @@ function albums(name, found) {
   };
 }
 
-const STATES = { waiting: "Waiting", searching: "Searching", downloading: "Downloading", done: "Done", choose: "Choose", failed: "Not downloaded" };
+const STATES = { waiting: "Waiting", searching: "Searching", downloading: "Downloading", done: "Done", partial: "Fix", choose: "Choose", failed: "Try again" };
 
-function drawQueue(items) {
-  $("content").replaceChildren(el("div", { className: "list" }, ...items.map((item, index) => {
+// adds to the queue and leaves you where you are
+async function download(indices, again) {
+  if (working) return;
+  const added = await api().download(indices, again);
+  focusable().filter(n => n.getAttribute("aria-pressed") === "true").forEach(n => n.click());
+  say(added ? `Added ${added} album${added > 1 ? "s" : ""} to Downloads. Keep browsing.` : "Already in the queue.");
+  $("go-downloads").hidden = false;
+  $("count").classList.remove("pop");
+  void $("count").offsetWidth;  // restart the animation
+  $("count").classList.add("pop");
+  await heartbeat();
+}
+
+function queue() {
+  $("heading").textContent = "Downloads";
+  $("hint").textContent = HINTS.queue;
+  showQueue();
+}
+
+function showQueue() {
+  const { items, copy } = latest;
+  const focused = document.activeElement?.closest?.("#content [data-id]")?.dataset.id;
+  const rows = items.map(item => {
     const share = item.total ? Math.round(100 * item.done / item.total) : 0;
-    const row = el("button", { className: "row", disabled: item.state !== "choose" || working },
+    const row = el("button", { className: "row" },
       image(item.cover, ""),
       el("span", { className: "what" },
         el("b", { textContent: item.title }),
-        el("small", { textContent: item.note }),
+        el("small", { textContent: [item.artist, item.note].filter(Boolean).join("  ·  ") }),
         item.state === "downloading" ? el("span", { className: "bar" }, el("i", { style: `width:${share}%` })) : null),
       el("span", { className: `badge ${item.state}`, textContent: item.state === "downloading" ? `${item.done}/${item.total}` : STATES[item.state] }));
-    row.onclick = () => choose(index, item.title);
-    return row;
-  })));
-}
+    row.dataset.id = item.id;
+    row.onclick = () => {
+      if (item.state === "choose") choose(item.id, item.title);
+      else if (item.state === "partial") fix(item.id, item.title);
+      else if (item.state === "failed") api().retry(item.id).then(heartbeat);
+    };
+    row.remove_ = () => api().remove(item.id).then(heartbeat);
+    return el("div", { className: "entry" }, row,
+      el("button", { className: "quiet remove", textContent: "✕", title: "Remove", tabIndex: -1, onclick: row.remove_ }));
+  });
+  $("content").replaceChildren(el("div", { className: "list" }, ...rows));
+  if (focused) $("content").querySelector(`[data-id="${focused}"]`)?.focus();
 
-async function download(indices, again) {
-  if (working) return;
-  screen(queue);
-  await busy("Starting...", () => api().download(indices, again), status => {
-    $("heading").textContent = "Downloading";
-    drawQueue(status.items);
-    say(status.total ? `Album ${status.done + 1} of ${status.total}` : "");
-  }, true);
-  screen(queue, { replace: true });
-}
-
-async function queue() {
-  $("heading").textContent = "Downloads";
-  $("hint").textContent = HINTS.queue;
-  const mine = drawn;
-  const { items } = await api().status();
-  const pairs = await api().queued();
-  if (working || drawn !== mine) return;  // a download is drawing this screen itself
-  drawQueue(items);
-  const choices = items.filter(i => i.state === "choose").length;
-  const failed = items.filter(i => i.state === "failed").length;
-  say([
-    `${items.filter(i => i.state === "done").length} of ${items.length} albums ready.`,
-    choices ? (choices > 1 ? `${choices} need your choice: open them below.` : "1 needs your choice: open it below.") : "",
-    failed ? `${failed} could not be downloaded.` : "",
+  const count = state => items.filter(i => i.state === state).length;
+  const left = pendingItems(items).length;
+  if (copy.running) say(`Copying to the phone: ${copy.text}` + (copy.total ? `  (${copy.done}/${copy.total})` : ""));
+  else if (!items.length) say("Nothing in the queue.");
+  else say([
+    left ? `${left} to go. You can keep searching.` : `${count("done")} of ${items.length} albums ready.`,
+    count("partial") ? `${count("partial")} with songs missing: open to fix.` : "",
+    count("choose") ? (count("choose") > 1 ? `${count("choose")} need your choice.` : "1 needs your choice.") : "",
   ].filter(Boolean).join(" "));
+
+  const ready = count("done") + count("partial") > 0;
   actions(
-    pairs.length ? button("Open folder", () => api().open_folder()) : null,
-    pairs.length && phoneSet ? button("Copy to phone", () => copyToPhone(pairs), true) : null);
-  ($("actions").querySelector(".primary") || $("content").querySelector(".row:not(:disabled)"))?.focus();
+    copy.running ? button("Stop copying", cancel) : null,
+    ready ? button("Clear finished", () => api().clear_finished().then(heartbeat)) : null,
+    ready ? button("Open folder", () => api().open_folder()) : null,
+    ready && phoneSet && !copy.running ? button("Copy to phone", async () => copyToPhone(await api().queued()), true) : null);
 }
 
-async function choose(index, title) {
-  const options = await busy("Loading...", () => api().options(index));
-  if (!options) return;
+async function choose(id, title) {
+  const options = await api().options(id);
   screen(() => {
     $("heading").textContent = title;
     $("hint").textContent = HINTS.list;
     say("Which of these is the album?");
     const list = el("div", { className: "list" }, ...options.map((o, n) =>
-      el("button", { className: "row", onclick: () => pick(index, n) },
+      el("button", { className: "row", onclick: async () => { await api().pick(id, n); await heartbeat(); back(); } },
         el("span", { className: "what" },
           el("b", { textContent: o.title }),
           el("small", { textContent: [o.channel, `${o.tracks} songs found`].filter(Boolean).join("  ·  ") })))));
     $("content").append(list);
-    list.firstChild.focus();
+    list.firstChild?.focus();
   });
 }
 
-async function pick(index, option) {
-  history.pop();  // back to the queue
-  redraw();
-  await busy("Downloading...", () => api().pick(index, option), status => drawQueue(status.items), true);
-  redraw();
+const length = seconds => seconds ? `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}` : "";
+
+function pickList(rows, onpick) {
+  const list = el("div", { className: "list" }, ...rows.map((row, n) =>
+    el("button", { className: "row", onclick: () => onpick(n) },
+      el("span", { className: "what" },
+        el("b", { textContent: row.text }),
+        el("small", { textContent: row.note })))));
+  $("content").append(list);
+  list.firstChild?.focus();
+}
+
+// the songs an album lacks, then the videos that might be one of them
+async function fix(id, album) {
+  const songs = await api().missing(id);
+  screen(() => {
+    $("heading").textContent = `Missing from ${album}`;
+    $("hint").textContent = "Arrows to move  ·  Enter to look for it  ·  Esc to go back";
+    say("Choose a song to see what YouTube has.");
+    pickList(songs.map(s => ({ text: `${s.number}. ${s.title}`, note: length(s.seconds) })), n => videos(id, songs[n]));
+  });
+}
+
+async function videos(id, song) {
+  if (working) return;
+  const found = await busy(`Looking for ${song.title}...`, () => api().videos(id, song.id));
+  if (!found) return;
+  screen(() => {
+    $("heading").textContent = song.title;
+    $("hint").textContent = "Enter to download it  ·  Esc to go back";
+    say(found.length ? `The song on the album lasts ${length(song.seconds) || "an unknown time"}.` : "Nothing found.");
+    pickList(found.map(v => ({ text: v.title, note: [v.channel, length(v.seconds)].filter(Boolean).join("  ·  ") })), async n => {
+      await api().pick_video(id, song.id, n);
+      history.splice(-2);  // back to the queue
+      await heartbeat();
+      redraw();
+    });
+  });
 }
 
 function cancel() {
@@ -284,12 +359,17 @@ function result(verb, r) {
 }
 
 async function copyToPhone(pairs) {
-  if (working) return;
+  if (working || !pairs.length) return;
   if (!phoneSet) return openSettings();
   const answer = await ask(`Copy ${pairs.length} album${pairs.length > 1 ? "s" : ""} to your phone`);
   if (!answer) return;
-  const done = await busy("Connecting to the phone...", () => api().to_phone(pairs, answer === "keep"), undefined, true);
-  if (done) { redraw(); result("Copied", done); }
+  try {
+    await api().to_phone(pairs, answer === "keep");
+  } catch (error) {
+    return say(error.message);
+  }
+  if (history.at(-1) !== queue) screen(queue);
+  await heartbeat();
 }
 
 // -- library --
@@ -339,7 +419,7 @@ async function library() {
   $("to-computer").onclick = async () => {
     $("more").open = false;
     if (!selected.size) return say("Select albums first (Space).");
-    const done = await busy("Copying to this computer...", () => api().to_computer(chosen()), undefined, true);
+    const done = await busy("Copying to this computer...", () => api().to_computer(chosen()), true);
     if (done) { redraw(); result("Copied", done); }
   };
 }
@@ -395,12 +475,13 @@ $("find").onsubmit = async event => {
 };
 $("home").onclick = () => { if (!working) screen(home, { reset: true }); };
 $("go-library").onclick = () => { if (!working) { history = [home]; screen(library); } };
+$("go-downloads").onclick = () => { if (!working && history.at(-1) !== queue) screen(queue); };
 $("go-settings").onclick = openSettings;
 $("back").onclick = back;
 
 // -- keyboard --
 
-const focusable = () => [...$("content").querySelectorAll("button:not(:disabled)")];
+const focusable = () => [...$("content").querySelectorAll("button:not(:disabled):not(.remove)")];
 
 function move(key) {
   const all = focusable();
@@ -439,6 +520,9 @@ document.addEventListener("keydown", event => {
   } else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
     event.preventDefault();
     $("actions").querySelector(".primary")?.click();
+  } else if ((event.key === "Delete" || event.key === "Backspace") && card?.remove_) {
+    event.preventDefault();
+    card.remove_();
   } else if (event.key === "Enter" && card?.open) {
     event.preventDefault();
     card.open();
@@ -458,4 +542,5 @@ document.addEventListener("keyup", event => {
 window.addEventListener("pywebviewready", async () => {
   screen(home, { reset: true });
   fill(await api().settings());
+  setInterval(heartbeat, 500);
 });

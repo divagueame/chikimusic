@@ -104,3 +104,24 @@ def test_quality_picks_the_format_and_never_resumes_the_other_one(tmp_path):
     assert seen[0]["format"].startswith("bestaudio[ext=m4a]")
     assert seen[1]["format"].startswith("worstaudio[ext=m4a]")
     assert seen[0]["paths"]["home"] != seen[1]["paths"]["home"]
+
+
+def test_videos_are_searched_one_song_each():
+    asked = []
+
+    class Ydl:
+        def __init__(self, options):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+        def extract_info(self, url, download):
+            asked.append(url)
+            return {"entries": [{"url": "u", "title": "T", "channel": "C", "duration": 3}]}
+
+    (found,) = YouTube(Ydl).search_videos("a song")
+    assert asked == ["ytsearch8:a song"] and found.tracks[0].duration == 3

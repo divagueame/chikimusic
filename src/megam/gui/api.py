@@ -6,6 +6,7 @@ import subprocess
 import sys
 import threading
 from dataclasses import dataclass, field, replace
+from itertools import count
 from functools import wraps
 from pathlib import Path
 
@@ -16,10 +17,12 @@ from megam.config import Config
 from megam.db.store import Store
 from megam.domain.match import match_key
 from megam.domain.models import Album
-from megam.usecases import get, library, phone, playlists, search
+from megam.usecases import get, library, phone, playlists, repair, search
 
-# a playlist is taken without asking only if it has every song and matches this well
+# A playlist is taken without asking if the songs it has match this well and it has
+# most of the album; the rest are then searched one by one.
 GOOD_ENOUGH = 0.85
+MOST = 0.7
 
 
 def open_in_file_manager(path: Path) -> None:
@@ -34,7 +37,7 @@ def _metadata(config: Config):
 
 
 def _task(method):
-    """One long task at a time: the page's calls arrive on separate threads."""
+    """One lookup at a time: the page's calls arrive on separate threads."""
 
     @wraps(method)
     def run(self, *args):
@@ -50,10 +53,18 @@ def _task(method):
     return run
 
 
+def _good(ranked, tracks) -> bool:
+    pairs = ranked.matching.pairs
+    if not pairs or len(pairs) < MOST * len(tracks):
+        return False
+    return sum(p.score for p in pairs) / len(pairs) >= GOOD_ENOUGH
+
+
 @dataclass
 class Item:
     """One album of the download queue."""
 
+    id: int
     album: Album
     again: bool  # asked for by name, so songs that are only on the phone come too
     state: str = "waiting"  # searching, downloading, done, choose, failed
@@ -63,9 +74,32 @@ class Item:
     saved: Album | None = None  # as recorded, once something was downloaded
     tracks: list = field(default_factory=list)
     options: list = field(default_factory=list)  # ranked playlists
+    chosen: object = None  # the playlist the user picked
+    missing: list = field(default_factory=list)  # tracks still to be had
+    videos: dict = field(default_factory=dict)  # per missing track, what was found
+    picked: list = field(default_factory=list)  # (track, video) the user chose
+    got: int = 0  # songs downloaded so far
+    cancel: threading.Event = field(default_factory=threading.Event)
+
+    @property
+    def pending(self) -> bool:
+        return self.state in ("waiting", "searching", "downloading")
+
+    def settle(self, owned: int = 0) -> None:
+        """What to say once there is nothing more to try."""
+        songs = f"{self.got} song{'' if self.got == 1 else 's'}"
+        if not self.missing:
+            self.state = "done"
+            self.note = songs if self.got else "you already had it"
+        else:
+            self.state = "partial" if self.got or owned else "failed"
+            names = ", ".join(t.title for t in self.missing)
+            self.note = f"{songs}. Missing: {names}"
 
     def shown(self) -> dict:
         return {
+            "id": self.id,
+            "artist": self.album.artist.name,
             "title": self.album.title,
             "cover": self.album.picture,
             "state": self.state,
@@ -93,6 +127,12 @@ class Api:
         self._metadata = None
         self._artists, self._albums = [], []  # the lists on screen
         self._queue: list[Item] = []
+        self._ids = count(1)
+        self._lock = threading.Lock()  # guards the queue
+        self._worker: threading.Thread | None = None
+        self._phone_busy = threading.Lock()
+        self._copier: threading.Thread | None = None
+        self._copy_status = {"running": False, "text": "", "done": 0, "total": 0, "result": None}
         self._status = {}
         self._report()
 
@@ -101,9 +141,12 @@ class Api:
 
     def status(self) -> dict:
         """Asked for again and again while something is going on."""
-        return self._status | {"items": [item.shown() for item in self._queue]}
+        with self._lock:
+            items = [item.shown() for item in self._queue]
+        return self._status | {"items": items, "copy": dict(self._copy_status)}
 
     def cancel(self) -> None:
+        """Stop the copy, or the lookup on screen; downloads are removed one by one."""
         self._cancel.set()
 
     # -- settings --
@@ -170,104 +213,221 @@ class Api:
         return search.album_size(self._metadata, self._albums[index])[0]
 
     # -- download --
+    # A thread of its own works through the queue, so searching never waits for it.
 
-    @_task
-    def download(self, indices: list[int], again: bool) -> None:
-        self._queue = [Item(self._albums[i], again) for i in indices]
-        for number, item in enumerate(self._queue):
-            if self._cancel.is_set():
-                break
-            self._report(item.album.title, number, len(self._queue))
+    def download(self, indices: list[int], again: bool) -> int:
+        """Add albums on screen to the queue. Returns how many were not already there."""
+        added = 0
+        with self._lock:
+            already = {i.album.ref or i.album.title for i in self._queue if i.pending}
+            for index in indices:
+                album = self._albums[index]
+                if (album.ref or album.title) not in already:
+                    self._queue.append(Item(next(self._ids), album, again))
+                    added += 1
+        self._start_worker()
+        return added
+
+    def _start_worker(self) -> None:
+        with self._lock:
+            if not self._worker:
+                self._worker = threading.Thread(target=self._work, daemon=True)
+                self._worker.start()
+
+    def _work(self) -> None:
+        while True:
+            with self._lock:
+                item = next((i for i in self._queue if i.state == "waiting"), None)
+                if not item:
+                    self._worker = None
+                    return
+                item.state, item.note = "searching", "finding the songs"
             self._fetch(item)
-        for item in self._queue:
-            if item.state == "waiting":
-                item.state, item.note = "failed", "cancelled"
-        self._report()
 
-    @_task
-    def options(self, index: int) -> list[dict]:
+    def _item(self, ident: int) -> Item | None:
+        return next((i for i in self._queue if i.id == ident), None)
+
+    def options(self, ident: int) -> list[dict]:
         """The playlists to choose from, for an album that could not be taken as it was."""
-        item = self._queue[index]
+        item = self._item(ident)
         return [
             {
                 "title": r.candidate.title,
                 "channel": r.candidate.channel,
                 "tracks": f"{len(r.matching.pairs)}/{len(item.tracks)}",
             }
-            for r in item.options
+            for r in (item.options if item else [])
         ]
 
-    @_task
-    def pick(self, index: int, option: int) -> None:
-        item = self._queue[index]
-        self._report(item.album.title, 0, 1)
-        self._fetch(item, item.options[option])
-        self._report()
+    def pick(self, ident: int, option: int) -> None:
+        with self._lock:
+            if item := self._item(ident):
+                item.chosen = item.options[option]
+                item.state, item.note = "waiting", ""
+        self._start_worker()
 
-    def _fetch(self, item: Item, chosen=None) -> None:
-        config = self._config
+    def retry(self, ident: int) -> None:
+        with self._lock:
+            item = self._item(ident)
+            if item and item.state == "failed":
+                item.state, item.note, item.chosen = "waiting", "", None
+                item.cancel.clear()
+        self._start_worker()
+
+    def remove(self, ident: int) -> None:
+        """Take an album off the queue, stopping it first if it is being downloaded."""
+        with self._lock:
+            if item := self._item(ident):
+                item.cancel.set()
+                self._queue.remove(item)
+
+    def clear_finished(self) -> None:
+        with self._lock:
+            self._queue = [i for i in self._queue if i.state != "done"]
+
+    def _fetch(self, item: Item) -> None:
         try:
-            if not chosen:
-                item.state, item.note = "searching", "finding the songs"
-                item.tracks = self._metadata.tracks(item.album)
-                if not item.tracks:
-                    raise RuntimeError("no track list found")
-                source = self._make_source(config)
-                item.options = playlists.rank_candidates(source, item.album, item.tracks)
-                if not item.options:
-                    raise RuntimeError("not found on YouTube")
-                best = item.options[0]
-                if best.matching.missing or best.score < GOOD_ENOUGH:
-                    item.state, item.note = "choose", "not sure which one: choose"
-                    return
-                chosen = best
-            item.state, item.note, item.done = "downloading", "starting", 0
-            with Store(config.db_path) as store:
-                album, tracks = get.save(store, item.album, item.tracks)
-                owned = get.owned_tracks(store, config.library_dir)
-                if item.again:
-                    owned = {f.track_id for f in store.files("mac")}
-                found = {(p.track.disc, p.track.number) for p in chosen.matching.pairs}
-                item.total = sum((t.disc, t.number) in found and t.id not in owned for t in tracks)
-                started = 0
-
-                def progress(message: str) -> None:
-                    nonlocal started
-                    item.done, item.note = started, message.split(" ", 2)[-1]
-                    started += 1
-
-                report = get.download_album(
-                    self._make_source(config),
-                    self._make_cover(config),
-                    store,
-                    config.library_dir,
-                    album,
-                    tracks,
-                    chosen.matching,
-                    progress=progress,
-                    cancelled=self._cancel.is_set,
-                    playlist_url=chosen.candidate.url,
-                    again=item.again,
-                )
-            item.saved = album
-            item.done = len(report.downloaded)
-            problems = len(report.missing) + len(report.failed)
-            item.state = "failed" if problems and not report.downloaded else "done"
-            if not report.downloaded and not problems:
-                item.note = "you already had it"
+            if item.picked:
+                self._fetch_picked(item)
             else:
-                count = len(report.downloaded)
-                item.note = f"{count} song{'' if count == 1 else 's'}"
-                if problems:
-                    item.note += f", {problems} could not be downloaded"
+                self._fetch_album(item)
         except InterruptedError:
             item.state, item.note = "failed", "cancelled"
         except Exception as error:  # one album must not stop the queue
             item.state, item.note = "failed", str(error)
 
+    def _fetch_album(self, item: Item) -> None:
+        config, chosen = self._config, item.chosen
+        if not chosen:
+            item.tracks = self._metadata.tracks(item.album)
+            if not item.tracks:
+                raise RuntimeError("no track list found")
+            source = self._make_source(config)
+            item.options = playlists.rank_candidates(source, item.album, item.tracks)
+            best = item.options[0] if item.options else None
+            if best and not _good(best, item.tracks):
+                item.state, item.note = "choose", "not sure which one: choose"
+                return
+            chosen = best  # None: no playlist at all, so song by song
+        if item.cancel.is_set():
+            return
+        item.state, item.note, item.done, item.got = "downloading", "starting", 0, 0
+        with Store(config.db_path) as store:
+            album, tracks = get.save(store, item.album, item.tracks)
+            owned = get.owned_tracks(store, config.library_dir)
+            if item.again:
+                owned = {f.track_id for f in store.files("mac")}
+            item.total = sum(t.id not in owned for t in tracks)
+            owned_here = len(tracks) - item.total
+            item.saved, item.missing = album, []
+            if chosen:
+                report = self._download_songs(
+                    item, store, tracks, chosen.matching, chosen.candidate.url
+                )
+                left = report.missing + [t for t, _ in report.failed]
+            else:
+                left = [t for t in tracks if t.id not in owned]
+            for track in left:  # what the playlist did not give
+                if item.cancel.is_set():
+                    raise InterruptedError("cancelled")
+                item.note = f"looking for {track.title}"
+                if not self._find_alone(item, store, tracks, track):
+                    item.missing.append(track)
+        item.settle(owned_here)
+
+    def _download_songs(self, item: Item, store, tracks, matching, url) -> get.Report:
+        before = item.got
+
+        def progress(message: str) -> None:
+            item.done, item.note = item.got, message.split(" ", 2)[-1]
+
+        def cancelled() -> bool:
+            return item.cancel.is_set()
+
+        report = get.download_album(
+            self._make_source(self._config),
+            self._make_cover(self._config),
+            store,
+            self._config.library_dir,
+            item.saved,
+            tracks,
+            matching,
+            progress=progress,
+            cancelled=cancelled,
+            playlist_url=url,
+            again=item.again,
+        )
+        item.got = before + len(report.downloaded)
+        item.done = item.got
+        return report
+
+    def _find_alone(self, item: Item, store, tracks, track) -> bool:
+        """Take the song from a video of its own, if one is clearly it."""
+        try:
+            found = repair.find_song(self._make_source(self._config), item.saved, track)
+        except Exception:  # the search failing leaves it for the user
+            return False
+        item.videos[track.id] = found
+        for video, score in [f for f in found if repair.is_sure(item.saved, track, *f)][:2]:
+            report = self._download_songs(
+                item, store, tracks, repair.one(track, video, score), video.url
+            )
+            if track.id in {t.id for t in report.downloaded}:
+                return True
+        return False
+
+    def _fetch_picked(self, item: Item) -> None:
+        item.state = "downloading"
+        with Store(self._config.db_path) as store:
+            tracks = store.tracks(item.saved.id)
+            while item.picked:
+                track, video = item.picked.pop(0)
+                report = self._download_songs(
+                    item, store, tracks, repair.one(track, video), video.url
+                )
+                if track.id in {t.id for t in report.downloaded}:
+                    item.missing = [t for t in item.missing if t.id != track.id]
+        item.settle(len(tracks) - len(item.missing) - item.got)
+
+    # -- songs a playlist did not give --
+
+    def missing(self, ident: int) -> list[dict]:
+        item = self._item(ident)
+        return [
+            {"id": t.id, "number": t.number, "title": t.title, "seconds": t.duration}
+            for t in (item.missing if item else [])
+        ]
+
+    def videos(self, ident: int, track_id: int) -> list[dict]:
+        """Videos to choose from for one missing song."""
+        item = self._item(ident)
+        track = next(t for t in item.missing if t.id == track_id)
+        if not item.videos.get(track_id):
+            source = self._make_source(self._config)
+            item.videos[track_id] = repair.find_song(source, item.saved, track)
+        return [
+            {"title": v.title, "channel": v.channel, "seconds": v.tracks[0].duration}
+            for v, _ in item.videos[track_id]
+        ]
+
+    def pick_video(self, ident: int, track_id: int, number: int) -> None:
+        with self._lock:
+            if not (item := self._item(ident)):
+                return
+            track = next(t for t in item.missing if t.id == track_id)
+            item.picked.append((track, item.videos[track_id][number][0]))
+            if item.state != "downloading":
+                item.state, item.note = "waiting", f"next: {track.title}"
+        self._start_worker()
+
     def queued(self) -> list[list[str]]:
-        """[artist, album] of what was just downloaded, for copying to the phone."""
-        return [[i.saved.artist.name, i.saved.title] for i in self._queue if i.saved]
+        """[artist, album] of what was downloaded, for copying to the phone."""
+        with self._lock:
+            return [
+                [i.saved.artist.name, i.saved.title]
+                for i in self._queue
+                if i.saved and i.state in ("done", "partial")
+            ]
 
     # -- library and phone --
 
@@ -289,44 +449,72 @@ class Api:
                 if self._cancel.is_set():
                     break
                 label = f"{artist} - {album}"
-                self._report(label)
-                report = one(
-                    store, device, artist, album,
-                    lambda done, total: self._report(label, done, total),
-                )
+
+                def progress(done, total, label=label):
+                    self._copy_status |= {"text": label, "done": done, "total": total}
+
+                progress(0, 0)
+                report = one(store, device, artist, album, progress)
                 copied += len(report.verified)
                 failed += [f"{name}: {reason}" for name, reason in report.kept]
-        self._report()
         return {"copied": copied, "failed": failed}
 
-    @_task
-    def to_phone(self, pairs: list, keep: bool) -> dict:
-        return self._copy(
-            pairs,
-            lambda store, device, artist, album, progress: phone.upload(
-                store, device, self._config.library_dir, artist, album,
-                apply=True, keep=keep, progress=progress,
-            ),
-        )
+    def _phone_task(self):
+        if not self._phone_busy.acquire(blocking=False):
+            raise RuntimeError("the phone is busy, wait for the current copy")
+        self._cancel.clear()
+
+    def to_phone(self, pairs: list, keep: bool) -> None:
+        """Starts the copy and returns; `status` tells how it goes."""
+        self._phone_task()
+        self._copy_status = {"running": True, "text": "Connecting to the phone...",
+                             "done": 0, "total": 0, "result": None}
+
+        def run():
+            try:
+                result = self._copy(
+                    pairs,
+                    lambda store, device, artist, album, progress: phone.upload(
+                        store, device, self._config.library_dir, artist, album,
+                        apply=True, keep=keep, progress=progress,
+                    ),
+                )
+            except Exception as error:
+                result = {"copied": 0, "failed": [str(error)]}
+            finally:
+                self._phone_busy.release()
+            self._copy_status = {"running": False, "text": "", "done": 0, "total": 0,
+                                 "result": result}
+
+        self._copier = threading.Thread(target=run, daemon=True)
+        self._copier.start()
 
     @_task
     def to_computer(self, pairs: list) -> dict:
-        return self._copy(
-            pairs,
-            lambda store, device, artist, album, progress: phone.download(
-                store, device, self._config.library_dir, artist, album, apply=True
-            ),
-        )
+        self._phone_task()
+        try:
+            return self._copy(
+                pairs,
+                lambda store, device, artist, album, progress: phone.download(
+                    store, device, self._config.library_dir, artist, album, apply=True
+                ),
+            )
+        finally:
+            self._phone_busy.release()
 
     @_task
     def sync(self) -> str:
-        self._report("Reading the phone...")
-        with Store(self._config.db_path) as store:
-            report = phone.refresh(
-                store,
-                self._make_device(self._config),
-                progress=lambda done, total: self._report("Reading the phone...", done, total),
-            )
+        self._phone_task()
+        try:
+            self._report("Reading the phone...")
+            with Store(self._config.db_path) as store:
+                report = phone.refresh(
+                    store,
+                    self._make_device(self._config),
+                    progress=lambda done, total: self._report("Reading the phone...", done, total),
+                )
+        finally:
+            self._phone_busy.release()
         self._report()
         return f"{report.added} new, {report.gone} gone, {report.unreadable} unreadable"
 

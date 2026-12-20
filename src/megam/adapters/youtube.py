@@ -49,6 +49,17 @@ class YouTube:
             if "list=RD" not in e["url"]  # endless auto-generated mixes
         ]
 
+    def search_videos(self, query: str, limit: int = 8) -> list[Candidate]:
+        return [
+            Candidate(
+                e["url"],
+                e["title"],
+                e.get("channel") or e.get("uploader") or "",
+                (SourceTrack(e["url"], e["title"], e.get("duration")),),
+            )
+            for e in self._entries(f"ytsearch{limit}:{query}")
+        ]
+
     def with_tracks(self, candidate: Candidate) -> Candidate:
         tracks = tuple(
             SourceTrack(e["url"], e["title"], e.get("duration"))

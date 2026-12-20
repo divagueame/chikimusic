@@ -1,3 +1,4 @@
+import threading
 from pathlib import Path
 
 import pytest
@@ -30,19 +31,29 @@ def make(tmp_path, make_audio, vlc=None, opened=None, tracks=("One",)):
     )
 
 
+def finish(api):
+    """Wait for the background threads."""
+    for thread in (api._worker, api._copier):
+        if thread:
+            thread.join(30)
+
+
 def test_search_download_open_and_copy(tmp_path, make_audio, vlc):
     opened = []
     api = make(tmp_path, make_audio, vlc, opened)
     assert api.artists("A")[0]["name"] == "A"
     assert api.albums(0)[0]["have"] == []
     assert api.album_size(0) == 1
-    api.download([0], False)
+    assert api.download([0], False) == 1
+    finish(api)
     (item,) = api.status()["items"]
     assert (item["state"], item["done"], item["total"]) == ("done", 1, 1)
     api.open_folder()
     assert [p.name for p in opened[0].iterdir()] == ["01 - One.m4a"]
     assert api.queued() == [["A", "B [Deluxe]"]]
-    assert api.to_phone(api.queued(), True) == {"copied": 1, "failed": []}
+    api.to_phone(api.queued(), True)
+    finish(api)
+    assert api.status()["copy"]["result"] == {"copied": 1, "failed": []}
     assert len(vlc.files) == 1 and list(opened[0].iterdir())
     assert api.library() == [{"artist": "A", "album": "B [Deluxe]", "computer": 1, "phone": 1}]
     assert api.albums(0)[0]["have"] == ["computer", "phone"]
@@ -53,15 +64,42 @@ def test_an_unsure_album_waits_for_a_choice(tmp_path, make_audio):
     api.artists("A")
     api.albums(0)
     api.download([0], False)
+    finish(api)
     assert api.status()["items"][0]["state"] == "choose"
     assert not list((tmp_path / "music").rglob("*.m4a"))
-    assert api.options(0)[0]["tracks"] == "1/2"
-    api.pick(0, 0)
+    ident = api.status()["items"][0]["id"]
+    assert api.options(ident)[0]["tracks"] == "1/2"
+    api.pick(ident, 0)
+    finish(api)
     item = api.status()["items"][0]
-    assert item["state"] == "done" and "1 could not" in item["note"]
+    assert item["state"] == "partial" and item["note"] == "1 song. Missing: Two"
 
 
-def test_only_one_task_at_a_time(tmp_path, make_audio):
+def test_searching_and_adding_do_not_wait_for_a_download(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    release, inside = threading.Event(), threading.Event()
+    source = api._make_source(None)
+    download = source.download
+
+    def slow(*args):
+        inside.set()
+        release.wait(30)
+        return download(*args)
+
+    source.download = slow
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    assert inside.wait(30)
+    assert api.artists("A") and api.albums(0)  # while it is still downloading
+    assert api.download([0], False) == 0  # already queued
+    api.remove(api.status()["items"][0]["id"])
+    release.set()
+    finish(api)
+    assert api.status()["items"] == []
+
+
+def test_only_one_lookup_at_a_time(tmp_path, make_audio):
     api = make(tmp_path, make_audio)
     api._busy.acquire()
     with pytest.raises(RuntimeError, match="wait"):
@@ -82,4 +120,54 @@ def test_settings_are_saved_beside_the_others(tmp_path, make_audio, monkeypatch)
 
 def test_the_page_is_self_contained():
     text = page()
-    assert "/*CSS*/" not in text and "//JS" not in text and "pywebviewready" in text
+    assert "/*CSS*/" not in text and "//JS" not in text and "<!--LOGO-->" not in text and "pywebviewready" in text
+
+
+def video(title, channel, seconds=1):
+    url = f"v:{title}:{channel}"
+    return Candidate(url, title, channel, (SourceTrack(url, title, seconds),))
+
+
+def fetch_two_songs(tmp_path, make_audio, videos):
+    api = make(tmp_path, make_audio, tracks=("One", "Two"))  # the playlist has only One
+    api._make_source(None).videos = videos
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    api.pick(api.status()["items"][0]["id"], 0)
+    finish(api)
+    return api, api.status()["items"][0]
+
+
+def test_a_song_the_playlist_lacks_is_found_on_its_own(tmp_path, make_audio):
+    _, item = fetch_two_songs(tmp_path, make_audio, [video("Two", "A - Topic")])
+    assert (item["state"], item["note"]) == ("done", "2 songs")
+    assert len(list((tmp_path / "music").rglob("*.m4a"))) == 2
+
+
+def test_an_unsure_video_is_left_for_the_user_to_pick(tmp_path, make_audio):
+    # no sign that it is this artist playing
+    api, item = fetch_two_songs(tmp_path, make_audio, [video("Two", "somebody abroad")])
+    assert item["state"] == "partial"
+    (song,) = api.missing(item["id"])
+    assert api.videos(item["id"], song["id"])[0]["channel"] == "somebody abroad"
+    api.pick_video(item["id"], song["id"], 0)
+    finish(api)
+    assert api.status()["items"][0]["state"] == "done"
+    assert sorted(p.name for p in (tmp_path / "music").rglob("*.m4a")) == ["01 - One.m4a", "02 - Two.m4a"]
+
+
+def test_a_playlist_with_most_of_the_album_is_taken_and_completed(tmp_path, make_audio):
+    api = make(tmp_path, make_audio, tracks=("One", "Two", "Three", "Four"))
+    source = api._make_source(None)
+    source.candidates = [
+        Candidate("p", "B", tracks=tuple(SourceTrack(t, t, 1) for t in ("One", "Two", "Three")))
+    ]
+    source.videos = [video("Four", "A")]
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    item = api.status()["items"][0]
+    assert (item["state"], item["note"]) == ("done", "4 songs")

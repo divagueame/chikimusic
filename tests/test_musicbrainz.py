@@ -1,4 +1,5 @@
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -86,6 +87,7 @@ def test_gives_up_with_a_clear_error():
         Server(*[BUSY] * 5).client().search_artists("x")
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="no shared lock on Windows")
 def test_two_processes_share_the_rate_limit(tmp_path):
     waits = []
 

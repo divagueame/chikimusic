@@ -72,7 +72,7 @@ def _reason(error) -> str:
 
 
 def _locked_version(project: Path) -> str:
-    found = re.search(r'name = "yt-dlp"\nversion = "([^"]+)"', (project / "uv.lock").read_text())
+    found = re.search(r'name = "yt-dlp"\nversion = "([^"]+)"', (project / "uv.lock").read_text(encoding="utf-8"))
     return found[1] if found else "?"
 
 

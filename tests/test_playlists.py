@@ -41,7 +41,7 @@ def test_an_unreadable_playlist_is_skipped():
 
 def test_recorded_search_needs_only_the_promising_playlists():
     """20 real results for an album; tracklist as MusicBrainz has it."""
-    recorded = json.loads((Path(__file__).parent / "fixtures/yt_playlists.json").read_text())
+    recorded = json.loads((Path(__file__).parent / "fixtures/yt_playlists.json").read_text(encoding="utf-8"))
     candidates = [
         Candidate(c["url"], c["title"], tracks=tuple(SourceTrack(*t) for t in c["tracks"]))
         for c in recorded

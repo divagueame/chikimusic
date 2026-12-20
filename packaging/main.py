@@ -75,7 +75,7 @@ def selftest() -> int:
 def main() -> int:
     testing = "--selftest" in sys.argv
     # a Windows app has no console at all: what it says goes to the log, tests too
-    if not testing or sys.stdout is None:
+    if not testing or sys.stdout is None or sys.platform == "win32":
         sys.stdout = sys.stderr = log_file().open("a", encoding="utf-8", buffering=1)
     if testing:
         return selftest()

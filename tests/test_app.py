@@ -9,6 +9,7 @@ import pytest
 from megam.gui import install
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the app bundle is a Mac thing")
 def test_the_app_bundle_starts_the_window_with_the_current_path(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", "/opt/x y/bin")
     app = install.install(tmp_path, icon=lambda target: target.write_bytes(b"icns"))

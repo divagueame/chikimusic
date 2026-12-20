@@ -16,7 +16,7 @@ ALBUMS = [Album(ARTIST, "4", 2011, mbid="r1"), Album(ARTIST, "Lemonade", 2016, m
 @pytest.fixture
 def run(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("MEGAM_CONFIG", str(tmp_path / "c.toml"))
-    (tmp_path / "c.toml").write_text(f'db_path = "{tmp_path}/m.db"\n')
+    (tmp_path / "c.toml").write_text(f'db_path = "{(tmp_path / "m.db").as_posix()}"\n')
 
     def run(metadata, *argv):
         monkeypatch.setattr(common, "make_metadata", lambda config, **_: metadata)

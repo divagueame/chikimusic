@@ -230,3 +230,10 @@ def test_the_closest_video_is_taken_without_asking(tmp_path, make_audio):
     )  # not the exact length
     _, item = fetch_two_songs(tmp_path, make_audio, [remastered])
     assert (item["state"], item["note"]) == ("done", "2 songs")
+
+
+def test_discover_opens_like_a_search(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    api._make_metadata = lambda c: FakeMetadata(albums=[ALBUM], popular=[ARTIST])
+    assert api.discover() == [{"name": "A", "note": "Popular now", "picture": ""}]
+    assert api.albums(0)[0]["title"] == ALBUM.title

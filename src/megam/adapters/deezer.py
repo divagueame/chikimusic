@@ -16,6 +16,15 @@ def _id(ref: str) -> str:
     return ref.removeprefix("dz:")
 
 
+def _artist(a: dict) -> Artist:
+    return Artist(
+        a["name"],
+        disambiguation=f"Deezer, {a.get('nb_fan', 0)} fans",
+        ref=f"dz:{a['id']}",
+        picture=a.get("picture_medium", ""),
+    )
+
+
 class DeezerCatalog:
     def __init__(self, fetch=http_json, sleep=time.sleep):
         self._fetch, self._sleep = fetch, sleep
@@ -43,16 +52,15 @@ class DeezerCatalog:
 
     def search_artists(self, query: str) -> list[Artist]:
         body = self._get(f"{API}search/artist?{urlencode({'q': query, 'limit': 10})}")
-        return [
-            Artist(
-                a["name"],
-                disambiguation=f"Deezer, {a.get('nb_fan', 0)} fans",
-                ref=f"dz:{a['id']}",
-                picture=a.get("picture_medium", ""),
-            )
-            for a in body.get("data", [])
-            if a.get("nb_album", 1)  # empty namesakes would only make a choice ambiguous
-        ]
+        # empty namesakes would only make a choice ambiguous
+        return [_artist(a) for a in body.get("data", []) if a.get("nb_album", 1)]
+
+    def related(self, artist: Artist) -> list[Artist]:
+        body = self._get(f"{API}artist/{_id(artist.ref)}/related?limit=20")
+        return [_artist(a) for a in body.get("data", [])]
+
+    def popular(self) -> list[Artist]:
+        return [_artist(a) for a in self._get(f"{API}chart/0/artists?limit=30").get("data", [])]
 
     def albums(self, artist: Artist) -> list[Album]:
         albums = [

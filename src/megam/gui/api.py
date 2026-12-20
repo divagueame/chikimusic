@@ -19,7 +19,7 @@ from megam.config import Config
 from megam.db.store import Store
 from megam.domain.match import match_key
 from megam.domain.models import Album, Artist, Track
-from megam.usecases import get, library, phone, playlists, repair, search
+from megam.usecases import discover, get, library, phone, playlists, repair, search
 
 def open_in_file_manager(path: Path) -> None:
     if sys.platform == "win32":
@@ -234,6 +234,17 @@ class Api:
         return [
             {"name": a.name, "note": a.disambiguation, "picture": a.picture} for a in self._artists
         ]
+
+    @_task
+    def discover(self) -> list[dict]:
+        """Artists to try; shown and opened like the results of a search."""
+        self._report("Finding artists you might like...")
+        self._metadata = self._make_metadata(self._config)
+        with Store(self._config.db_path) as store:
+            owned = {h.artist for h in library.holdings(store) if h.artist}
+        found = discover.suggest(self._metadata, sorted(owned - {"Various Artists"}))
+        self._artists = [artist for artist, _ in found]
+        return [{"name": a.name, "note": why, "picture": a.picture} for a, why in found]
 
     @_task
     def albums(self, index: int) -> list[dict]:

@@ -6,8 +6,15 @@ from megam.domain.models import Candidate, Downloaded, RemoteFile
 
 
 class FakeMetadata:
-    def __init__(self, artists=(), albums=(), tracks=()):
+    def __init__(self, artists=(), albums=(), tracks=(), related=None, popular=()):
         self._artists, self._albums, self._tracks = list(artists), list(albums), list(tracks)
+        self._related, self._popular = related or {}, list(popular)
+
+    def related(self, artist):
+        return self._related.get(artist.name, [])
+
+    def popular(self):
+        return self._popular
 
     def search_artists(self, query):
         return list(self._artists)

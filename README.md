@@ -56,7 +56,7 @@ uv run megam import ~/old/music         # preview; --apply copies, originals sta
 uv run megam scan
 uv run megam titles                     # preview removing "-1" from titles; --apply renames
 uv run megam suspects                   # albums holding the same songs: likely wrong downloads
-uv run megam gui                        # Mega Music, the window: search, download, library
+uv run megam gui                        # Mega Music, the window: search, download, discover, library
                                            # albums not finished when you close it resume next time
 uv run megam tui                        # Get (offers to copy to the phone), Library, Jobs; Escape cancels
 uv run megam status

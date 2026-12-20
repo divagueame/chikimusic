@@ -80,7 +80,7 @@ async function busy(message, work, canStop = false) {
   stoppable = canStop;
   if (canStop) actions(button("Cancel", cancel));
   $("back").hidden = true;
-  $("go-library").disabled = $("go-downloads").disabled = $("go-settings").disabled = true;
+  $("go-discover").disabled = $("go-library").disabled = $("go-downloads").disabled = $("go-settings").disabled = true;
   $("artist").disabled = true;
   say(message);
   bar(0, 0);
@@ -91,7 +91,7 @@ async function busy(message, work, canStop = false) {
   } finally {
     working = stoppable = false;
     $("back").hidden = history.length < 2;
-    $("go-library").disabled = $("go-downloads").disabled = $("go-settings").disabled = false;
+    $("go-discover").disabled = $("go-library").disabled = $("go-downloads").disabled = $("go-settings").disabled = false;
     $("artist").disabled = false;
   }
 }
@@ -139,20 +139,39 @@ function home() {
   $("artist").focus();
 }
 
-function artists(found) {
+const fans = note => note.replace(/^Deezer, /, "").replace(/\d+/, n => Number(n).toLocaleString());
+
+function artists(found, describe = fans) {
   return () => {
     $("heading").textContent = "Which one?";
     $("hint").textContent = HINTS.artists;
     if (!found.length) return say("No artist found. Check the spelling.");
-    const fans = note => note.replace(/^Deezer, /, "").replace(/\d+/, n => Number(n).toLocaleString());
     const grid = el("div", { className: "grid artists" }, ...found.map((artist, index) =>
       el("button", { className: "card", onclick: () => openArtist(index, artist.name) },
         image(artist.picture, "art"),
         el("b", { textContent: artist.name }),
-        el("small", { textContent: fans(artist.note) }))));
+        el("small", { textContent: describe(artist.note) }))));
     $("content").append(grid);
-    grid.firstChild.focus();
+    grid.firstChild?.focus();
   };
+}
+
+function discovered(found) {
+  const draw = artists(found, note => note);
+  return () => {
+    draw();
+    $("heading").textContent = "Discover";
+    if (!found.length) say("Nothing to suggest right now.");
+    actions(button("Show others", () => discover(true)));
+  };
+}
+
+async function discover(replace = false) {
+  if (working) return;
+  const found = await busy("Finding artists you might like...", () => api().discover());
+  if (!found) return;
+  if (!replace) history = [home];
+  screen(discovered(found), { replace });
 }
 
 async function openArtist(index, name) {
@@ -465,6 +484,7 @@ $("find").onsubmit = async event => {
   if (found) { history = [home]; screen(artists(found)); }
 };
 $("home").onclick = () => { if (!working) screen(home, { reset: true }); };
+$("go-discover").onclick = () => discover();
 $("go-library").onclick = () => { if (!working) { history = [home]; screen(library); } };
 $("go-downloads").onclick = () => { if (!working && history.at(-1) !== queue) screen(queue); };
 $("go-settings").onclick = openSettings;

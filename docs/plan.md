@@ -136,8 +136,8 @@ Without paid code signing both systems warn on first start.
 
 - Recommendations from Facebook: read a pasted list or the "Download your information"
   export and hand it to `get list`. No scraping or login.
-- Suggestions: recommend artists and albums from what you own and your download history.
-  Needs a source of "similar artists"; not chosen yet.
+- Suggestions: done, the window's Discover screen (Deezer's similar artists, seeded from
+  the library).
 
 ## Rules for parallel agents
 

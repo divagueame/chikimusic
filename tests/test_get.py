@@ -257,3 +257,19 @@ def test_folders_differing_only_in_case_or_accent_form_are_not_shared(tmp_path):
         store.add_file("mac", unicodedata.normalize("NFD", "a/CAFÉ/1.m4a"), track_id=old.id)
         album, (track,) = save(store, Album(Artist("A"), "Café"), [Track("y", 1)])
         assert _destination(store, tmp_path, album, track, "m4a", False).parent.name != "Café"
+
+
+def test_album_size_is_unknown_when_the_tracklist_cannot_be_read():
+    from megam.usecases.search import album_size
+
+    class Broken:
+        def tracks(self, album):
+            raise OSError("busy")
+
+    class Partial:
+        def tracks(self, album):
+            return [Track("a", 1, duration=60), Track("b", 2)]
+
+    album = Album(Artist("A"), "B")
+    assert album_size(Broken(), album) == (None, None)
+    assert album_size(Partial(), album) == (2, None)

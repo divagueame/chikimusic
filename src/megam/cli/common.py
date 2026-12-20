@@ -30,3 +30,10 @@ def make_device(config: Config):
 def artist_line(artist) -> str:
     note = f" ({artist.disambiguation})" if artist.disambiguation else ""
     return f"{artist.mbid or artist.ref}  {artist.name}{note}"
+
+
+def length_text(seconds: float | None) -> str:
+    if not seconds:
+        return ""
+    minutes, rest = divmod(round(seconds), 60)
+    return f"{minutes}:{rest:02}"

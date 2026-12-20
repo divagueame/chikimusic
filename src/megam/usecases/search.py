@@ -1,11 +1,14 @@
 """Find artists and albums, marking what is already owned."""
 
+import logging
 from dataclasses import dataclass
 
 from megam.db.store import Store
 from megam.domain.match import match_key
 from megam.domain.models import Album, Artist
 from megam.domain.ports import MetadataProvider
+
+log = logging.getLogger(__name__)
 
 
 class ArtistNotResolved(Exception):
@@ -45,3 +48,14 @@ def albums_with_ownership(
         sure, maybe = store.album_locations(album)
         result.append(OwnedAlbum(album, sorted(sure), sorted(maybe)))
     return result
+
+
+def album_size(metadata: MetadataProvider, album: Album) -> tuple[int | None, float | None]:
+    """(tracks, seconds) of the tracklist a download would use; None where unknown."""
+    try:
+        tracks = metadata.tracks(album)
+    except Exception as error:  # one album must not stop the list
+        log.debug("no tracklist for %s: %s", album.title, error)
+        return None, None
+    lengths = [t.duration for t in tracks]
+    return len(tracks) or None, sum(lengths) if lengths and all(lengths) else None

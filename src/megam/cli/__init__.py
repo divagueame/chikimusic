@@ -37,27 +37,33 @@ def _search_albums(config: Config, args) -> int:
     artist = search.resolve_artist(metadata, args.name, args.mbid)
     with Store(config.db_path) as store:
         albums = search.albums_with_ownership(metadata, store, artist)
-    if args.json:
-        rows = [
-            {
-                "mbid": a.album.mbid,
-                "ref": a.album.ref,
-                "title": a.album.title,
-                "year": a.album.year,
-                "type": a.album.type,
-                "owned": a.owned,
-                "maybe": a.maybe,
-            }
-            for a in albums
-        ]
-        print(json.dumps(rows, ensure_ascii=False))
-        return 0
-    for item in albums:
+    rows = []
+    for item in albums:  # printed one by one: each tracklist is its own request
         album = item.album
+        tracks, seconds = search.album_size(metadata, album)
+        if args.json:
+            rows.append(
+                {
+                    "mbid": album.mbid,
+                    "ref": album.ref,
+                    "title": album.title,
+                    "year": album.year,
+                    "type": album.type,
+                    "tracks": tracks,
+                    "seconds": seconds,
+                    "owned": item.owned,
+                    "maybe": item.maybe,
+                }
+            )
+            continue
         marks = item.owned + [f"{m}?" for m in item.maybe]
         kind = "" if album.type == "Album" else f" ({album.type.lower()})"
         owned = f"  [{', '.join(marks)}]" if marks else ""
-        print(f"{album.year or '    '}  {album.title}{kind}{owned}")
+        size = f"  {tracks} tracks" if tracks else "  ? tracks"
+        size += f", {common.length_text(seconds)}" if seconds else ""
+        print(f"{album.year or '    '}  {album.title}{kind}{size}{owned}", flush=True)
+    if args.json:
+        print(json.dumps(rows, ensure_ascii=False))
     return 0
 
 

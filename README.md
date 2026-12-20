@@ -74,6 +74,10 @@ uv run megam phone duplicates
 uv run pytest -q
 ```
 
+In the window: a song that turned out wrong can be swapped for another video (R in the
+song list, also reached from Library). Settings can copy each album to the phone as it
+finishes; leave that off until the old music is gone from the phone, or it gets doubles.
+
 Settings are read from `~/.config/megam/config.toml` (or the file named by
 `MEGAM_CONFIG`). Each can be overridden by an environment variable `MEGAM_<NAME>`:
 

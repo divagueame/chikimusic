@@ -204,11 +204,13 @@ function albums(name, found) {
     const main = found.map((a, i) => i).filter(i => found[i].type !== "EP");
     const missing = main.filter(i => !found[i].have.length);
     const mine = drawn;
+    const counts = [];  // songs per album, as they arrive
 
     const update = () => {
       const count = selected.size;
       const wanted = missing.filter(i => !listed.has(`${name}|${found[i].title}`));
-      actions(count
+      const asked = count ? [...selected] : wanted;
+      actions(estimate(asked.map(i => counts[i])), count
         ? button(`Download ${count} selected`, () => download([...selected], true), true)
         : wanted.length
           ? button(`Download all albums (${wanted.length})`, () => download(wanted, false), true)
@@ -252,6 +254,8 @@ function albums(name, found) {
         const node = $("content").querySelector(`[data-size="${i}"]`);
         if (drawn !== mine || !node) return;
         if (count) node.textContent = [found[i].year, `${count} songs`].filter(Boolean).join("  ·  ");
+        counts[i] = count;
+        if (i === found.length - 1 && !adding) update();  // once: it would steal the focus
       }
     })();
   };
@@ -328,6 +332,17 @@ function showQueue() {
     ready ? button("Clear finished", () => api().clear_finished().then(heartbeat)) : null,
     ready ? button("Open folder", () => api().open_folder()) : null,
     ready && phoneSet && !copy.running ? button("Copy to phone", async () => copyToPhone(await api().queued()), true) : null);
+}
+
+// measured: about 1.5 MB a song at small quality; 12 s with the pause before each one
+function estimate(counts) {
+  if (!counts.length || counts.some(c => !c)) return null;  // not all known yet
+  const songs = counts.reduce((a, b) => a + b, 0);
+  const minutes = Math.max(1, Math.round(songs * 12 / 60));
+  const time = minutes < 90 ? `${minutes} min` : `${Math.round(minutes / 60)} h`;
+  const mb = songs * ($("small").checked ? 1.5 : 4);
+  const size = mb < 1000 ? `${Math.round(mb)} MB` : `${(mb / 1000).toFixed(1)} GB`;
+  return el("small", { className: "estimate", textContent: `${songs} song${songs > 1 ? "s" : ""}  ·  about ${time}  ·  ${size}` });
 }
 
 const length = seconds => seconds ? `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}` : "";
@@ -535,6 +550,7 @@ function fill(s) {
   $("library-dir").value = s.library_dir;
   $("host").value = s.phone_host;
   $("small").checked = s.small;
+  $("auto-copy").checked = s.auto_copy;
   phoneSet = !!s.phone_host;
   if (!s.ffmpeg) say("ffmpeg is not installed, so downloads will fail.");
 }
@@ -548,7 +564,7 @@ async function openSettings() {
 
 $("settings").onclose = async () => {
   if ($("settings").returnValue !== "save") return;
-  const s = await busy("Saving...", () => api().save_settings($("library-dir").value, $("host").value, $("small").checked));
+  const s = await busy("Saving...", () => api().save_settings($("library-dir").value, $("host").value, $("small").checked, $("auto-copy").checked));
   if (s) { fill(s); say("Saved."); checkPhone(); }
 };
 

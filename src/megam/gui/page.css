@@ -106,3 +106,4 @@ dialog div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18p
 .entry > .row { min-width: 0; }
 #phone i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: currentColor; opacity: .35; }
 #phone.online i { background: #2ecc71; opacity: 1; }
+.estimate { color: var(--dim); align-self: center; }

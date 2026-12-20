@@ -249,15 +249,19 @@ class Api:
             "library_dir": str(self._config.library_dir),
             "phone_host": self._config.phone_host or "",
             "small": self._config.quality == "small",
+            "auto_copy": self._config.auto_copy == "yes",
             "ffmpeg": bool(shutil.which("ffmpeg")),
         }
 
     @_task
-    def save_settings(self, library_dir: str, phone_host: str, small: bool) -> dict:
+    def save_settings(
+        self, library_dir: str, phone_host: str, small: bool, auto_copy: bool = False
+    ) -> dict:
         values = {
             "library_dir": library_dir.strip(),
             "phone_host": phone_host.strip(),
             "quality": "small" if small else "best",
+            "auto_copy": "yes" if auto_copy else "",
         }
         settings.save(values)
         self._config = replace(
@@ -265,6 +269,7 @@ class Api:
             library_dir=Path(values["library_dir"] or self._config.library_dir).expanduser(),
             phone_host=values["phone_host"] or None,
             quality=values["quality"],
+            auto_copy=values["auto_copy"] or "no",
         )
         return self.settings()
 
@@ -357,10 +362,21 @@ class Api:
             worked.append(item)
             with self._lock:
                 self._save()
+            self._copy_when_done(item)
         with self._lock:  # those removed meanwhile are no news
             summary = _summary([i for i in self._queue if i in worked])
         if summary:
             self._notify(summary)
+
+    def _copy_when_done(self, item: Item) -> None:
+        """Downloads wait for it, so the phone gets one album at a time."""
+        config = self._config
+        if config.auto_copy != "yes" or not config.phone_host or not item.got or not item.saved:
+            return
+        if item.cancel.is_set() or not self._phone_busy.acquire(blocking=False):
+            return  # it stays on the computer, for the Library to copy later
+        self._cancel.clear()
+        self._upload([[item.saved.artist.name, item.saved.title]], keep=False)
 
     def _wait_out_the_block(self, item: Item) -> None:
         item.state, item.note = "waiting", ""
@@ -522,7 +538,7 @@ class Api:
     def _fetch_picked(self, item: Item) -> None:
         item.state, item.error = "downloading", ""
         item.total = item.got + len(item.picked)
-        kept = []  # wrong songs that could not be replaced
+        replaced, kept = [], []  # wrong songs: swapped, and those that could not be
         with Store(self._config.db_path) as store:
             tracks = store.tracks(item.saved.id)
             while item.picked:
@@ -535,9 +551,13 @@ class Api:
                 item.picked.pop(0)
                 if track.id in {t.id for t in report.downloaded}:
                     item.missing = [t for t in item.missing if t.id != track.id]
+                    if had:
+                        replaced.append(track.title)
                 elif had:
                     kept.append(track.title)
         item.settle()
+        if replaced and not item.missing:
+            item.note = f"Replaced {', '.join(replaced)}"
         if kept:
             item.state = "partial"
             item.note = f"Could not replace {', '.join(kept)}: {item.error}. The old file is kept."
@@ -690,27 +710,26 @@ class Api:
     def to_phone(self, pairs: list, keep: bool) -> None:
         """Starts the copy and returns; `status` tells how it goes."""
         self._phone_task()
+        self._copier = threading.Thread(target=self._upload, args=(pairs, keep), daemon=True)
+        self._copier.start()
+
+    def _upload(self, pairs: list, keep: bool) -> None:
+        """Call holding the phone; lets go of it when finished."""
         self._copy_status = {"running": True, "text": "Connecting to the phone...",
                              "done": 0, "total": 0, "result": None}
-
-        def run():
-            try:
-                result = self._copy(
-                    pairs,
-                    lambda store, device, artist, album, progress: phone.upload(
-                        store, device, self._config.library_dir, artist, album,
-                        apply=True, keep=keep, progress=progress,
-                    ),
-                )
-            except Exception as error:
-                result = {"copied": 0, "failed": [str(error)]}
-            finally:
-                self._phone_busy.release()
-            self._copy_status = {"running": False, "text": "", "done": 0, "total": 0,
-                                 "result": result}
-
-        self._copier = threading.Thread(target=run, daemon=True)
-        self._copier.start()
+        try:
+            result = self._copy(
+                pairs,
+                lambda store, device, artist, album, progress: phone.upload(
+                    store, device, self._config.library_dir, artist, album,
+                    apply=True, keep=keep, progress=progress,
+                ),
+            )
+        except Exception as error:
+            result = {"copied": 0, "failed": [str(error)]}
+        finally:
+            self._phone_busy.release()
+        self._copy_status = {"running": False, "text": "", "done": 0, "total": 0, "result": result}
 
     @_task
     def to_computer(self, pairs: list) -> dict:

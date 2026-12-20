@@ -21,6 +21,7 @@ class Config:
     phone_host: str | None = None
     contact: str | None = None  # sent to MusicBrainz, which asks for one
     quality: str = "best"  # of downloads: best or small
+    auto_copy: str = "no"  # yes: the window copies each album to the phone as it finishes
 
     def require(self, name: str) -> str:
         value = getattr(self, name)
@@ -56,6 +57,8 @@ def load(env: Mapping[str, str] = os.environ, must_exist: bool = True) -> Config
             values[name] = Path(values[name]).expanduser()
     if values.get("quality", "best") not in ("best", "small"):
         raise ConfigError("quality must be best or small")
+    if values.get("auto_copy", "no") not in ("yes", "no"):
+        raise ConfigError("auto_copy must be yes or no")
     return Config(**values)
 
 

@@ -1,5 +1,6 @@
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -361,6 +362,7 @@ def test_a_wrong_song_is_replaced_from_the_library(tmp_path, make_audio):
     finish(api)
     (new,) = (tmp_path / "music").rglob("*.m4a")
     assert new != old and api.status()["items"][0]["state"] == "done"
+    assert api.status()["items"][0]["note"] == "Replaced One"
     assert [s["state"] for s in api.songs(ident)] == ["have"]
 
 
@@ -375,3 +377,15 @@ def test_the_old_song_stays_if_the_new_one_fails(tmp_path, make_audio):
     finish(api)
     assert old.is_file()
     assert "old file is kept" in api.status()["items"][0]["note"]
+
+
+@pytest.mark.parametrize("setting, on_computer", [("no", 1), ("yes", 0)])
+def test_a_finished_album_goes_to_the_phone_only_if_asked(tmp_path, make_audio, vlc, setting, on_computer):
+    api = make(tmp_path, make_audio, vlc)
+    api._config = replace(api._config, auto_copy=setting)
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    assert len(vlc.files) == 1 - on_computer
+    assert len(list((tmp_path / "music").rglob("*.m4a"))) == on_computer

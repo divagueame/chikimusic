@@ -12,7 +12,7 @@ os.environ["PATH"] = f"{BUNDLE / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"
 
 from megam import config as settings  # noqa: E402
 from megam.gui.api import notify_desktop  # noqa: E402
-from megam.gui.app import create, run  # noqa: E402
+from megam.gui.app import create, quit_now, run  # noqa: E402
 
 
 def selftest() -> int:
@@ -56,7 +56,7 @@ def selftest() -> int:
         webview.start(look)
     assert seen, "the window stayed empty"
     print("window ok:", seen[0].replace("\n", " "))
-    return 0
+    quit_now()
 
 
 def main() -> int:

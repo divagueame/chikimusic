@@ -1,5 +1,6 @@
 """The window. All it does is show the page with the `Api` behind it."""
 
+import os
 import sys
 from pathlib import Path
 
@@ -60,6 +61,17 @@ def only_one(db_path: Path):
     return held
 
 
+def quit_now(code: int = 0) -> None:
+    """End the process once the window has closed.
+
+    A reply still on its way to the page waits for ever for a window that is gone, and Python
+    would wait for it: the app would linger unseen, holding the lock that says it is open.
+    Downloads and copies run in daemon threads, which stop at exit either way.
+    """
+    sys.stdout.flush()
+    os._exit(code)
+
+
 def run(config: Config) -> None:
     held = only_one(config.db_path)
     if not held:
@@ -69,9 +81,11 @@ def run(config: Config) -> None:
     api = Api(config)
     create(api).events.closed += api.stop
     if sys.platform != "darwin":  # elsewhere the packaged app carries its icon
-        return webview.start()
-    from Foundation import NSBundle
-    from PyObjCTools import AppHelper
+        webview.start()
+    else:
+        from Foundation import NSBundle
+        from PyObjCTools import AppHelper
 
-    NSBundle.mainBundle().infoDictionary()["CFBundleName"] = NAME
-    webview.start(lambda: AppHelper.callAfter(set_icon))
+        NSBundle.mainBundle().infoDictionary()["CFBundleName"] = NAME
+        webview.start(lambda: AppHelper.callAfter(set_icon))
+    quit_now()

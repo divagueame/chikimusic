@@ -1,3 +1,6 @@
+from unittest.mock import MagicMock
+from megam.gui import app
+from megam.config import Config
 import plistlib
 import sys
 
@@ -31,3 +34,14 @@ def test_only_one_window_at_a_time(tmp_path):
     assert first and only_one(tmp_path / "m.db") is None
     first.close()
     assert only_one(tmp_path / "m.db")
+
+
+def test_closing_the_window_ends_the_process(tmp_path, monkeypatch):
+    """A reply on its way to the closed window would otherwise keep it, and its lock, for ever."""
+    ended = []
+    monkeypatch.setattr(app, "create", lambda api: MagicMock())
+    monkeypatch.setattr(app.webview, "start", lambda *a: None)
+    monkeypatch.setattr(app.sys, "platform", "linux")
+    monkeypatch.setattr(app.os, "_exit", ended.append)
+    app.run(Config(tmp_path / "music", tmp_path / "m.db"))
+    assert ended == [0]

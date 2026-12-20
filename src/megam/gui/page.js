@@ -736,9 +736,16 @@ function fill(s) {
   $("language").replaceChildren(el("option", { value: "", textContent: t("Automatic") }),
     ...Object.entries(s.languages).map(([value, textContent]) => el("option", { value, textContent })));
   $("language").value = s.language;
+  $("theme").replaceChildren(...Object.entries(s.themes).map(([value, textContent]) => el("option", { value, textContent })));
+  $("theme").value = theme = s.theme;
+  paint(theme);
   translatePage();
   if (!s.ffmpeg) say(t("ffmpeg is not installed, so downloads will fail."));
 }
+
+let theme = "";  // the saved one: the dialog shows others while choosing
+const paint = name => { document.documentElement.dataset.theme = name; };
+$("theme").onchange = () => paint($("theme").value);
 
 async function openSettings() {
   if (working) return;
@@ -748,8 +755,8 @@ async function openSettings() {
 }
 
 $("settings").onclose = async () => {
-  if ($("settings").returnValue !== "save") return;
-  const s = await busy(t("Saving..."), () => api().save_settings($("library-dir").value, $("host").value, $("small").checked, $("auto-copy").checked, $("language").value));
+  if ($("settings").returnValue !== "save") return paint(theme);
+  const s = await busy(t("Saving..."), () => api().save_settings($("library-dir").value, $("host").value, $("small").checked, $("auto-copy").checked, $("language").value, $("theme").value));
   if (s) { fill(s); redraw(); say(t("Saved.")); checkPhone(); }
 };
 

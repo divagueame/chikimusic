@@ -74,6 +74,8 @@ uv run megam phone duplicates
 uv run pytest -q
 ```
 
+Settings also has five colour themes: Violet, Ocean, Forest, Sunset and Paper (always light).
+
 The window speaks English, Spanish, German, French, Italian and Ukrainian: the computer's language,
 or the one chosen in Settings. A new one is a file in `gui/texts/` and a line in `gui/i18n.py`.
 

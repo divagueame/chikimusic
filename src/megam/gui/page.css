@@ -9,6 +9,24 @@
   --accent2: #ec4899;
   --good: #22c55e;
 }
+/* the other themes; each follows the computer's light or dark, but Paper is always light */
+:root[data-theme=ocean] {
+  --bg: light-dark(#f3f8fb, #0e1821); --card: light-dark(#ffffff, #162531); --line: light-dark(#d9e7ef, #24394a);
+  --accent: #0b7fc0; --accent2: #0f9d94;
+}
+:root[data-theme=forest] {
+  --bg: light-dark(#f4f8f3, #111a14); --card: light-dark(#ffffff, #1a2620); --line: light-dark(#dde8da, #2b3d31);
+  --accent: #2f855a; --accent2: #6b8e23;
+}
+:root[data-theme=sunset] {
+  --bg: light-dark(#fdf6f1, #1d1512); --card: light-dark(#ffffff, #2a1f1b); --line: light-dark(#f0ded3, #42302a);
+  --accent: #d9622b; --accent2: #cf4668;
+}
+:root[data-theme=paper] {
+  color-scheme: light;
+  --bg: #f6f1e7; --card: #fffdf8; --line: #e4dbc8; --text: #2b2822; --dim: #736c5d;
+  --accent: #7a5c3e; --accent2: #a3704c;
+}
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body {
@@ -54,7 +72,7 @@ main { height: 100%; overflow: auto; padding: 18px 24px 24px; }
 .row.now { border-color: var(--accent); }
 .row.now b, .row.now .badge { color: var(--accent); }
 .art-box { flex: none; display: grid; place-items: center; border-radius: 8px; color: #fff; font-weight: 700; overflow: hidden;
-  background: linear-gradient(140deg, #8b5cf6, #ec4899); width: 52px; height: 52px; font-size: 20px; }
+  background: linear-gradient(140deg, var(--accent), var(--accent2)); width: 52px; height: 52px; font-size: 20px; }
 .art-box img { width: 100%; height: 100%; object-fit: cover; border-radius: 0; }
 #sheet-art .art-box { width: 112px; height: 112px; font-size: 40px; border-radius: 12px; }
 #now-art .art-box { width: 46px; height: 46px; }
@@ -81,7 +99,7 @@ h1 { flex: 1; margin: 0; font-size: 22px; }
 .card { position: relative; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 4px; padding: 12px; text-align: left; border-radius: 16px; transition: transform .12s, border-color .12s; }
 .card:hover, .card:focus-visible { transform: translateY(-2px); border-color: var(--accent); }
 .card .art { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; margin-bottom: 6px;
-  background: linear-gradient(140deg, #8b5cf655, #ec489955); }
+  background: linear-gradient(140deg, color-mix(in srgb, var(--accent) 33%, transparent), color-mix(in srgb, var(--accent2) 33%, transparent)); }
 .artists .art { border-radius: 50%; }
 .artists .card { text-align: center; }
 .card b { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }

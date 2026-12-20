@@ -23,6 +23,7 @@ class Config:
     quality: str = "best"  # of downloads: best or small
     auto_copy: str = "no"  # yes: the window copies each album to the phone as it finishes
     language: str = ""  # of the window: en, es, de, fr, it; empty follows the computer
+    theme: str = ""  # colours of the window: ocean, forest, sunset, paper; empty is violet
 
     def require(self, name: str) -> str:
         value = getattr(self, name)

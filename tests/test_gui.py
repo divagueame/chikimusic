@@ -115,6 +115,17 @@ def test_settings_are_saved_beside_the_others(tmp_path, make_audio, monkeypatch)
     assert saved.library_dir == Path.home() / 'My "music"'
 
 
+def test_the_theme_is_kept_and_an_unknown_one_ignored(tmp_path, make_audio, monkeypatch):
+    path = tmp_path / "c.toml"
+    monkeypatch.setenv("MEGAM_CONFIG", str(path))
+    api = make(tmp_path, make_audio)
+    assert api.save_settings("", "", False, False, "", "forest")["theme"] == "forest"
+    assert settings.load({"MEGAM_CONFIG": str(path)}).theme == "forest"
+    assert api.save_settings("", "", False, False, "", "neon")["theme"] == ""
+    for theme in gui_api.THEMES:
+        assert not theme or f"[data-theme={theme}]" in page()
+
+
 def test_the_page_is_self_contained():
     text = page()
     assert "/*CSS*/" not in text and "//JS" not in text and "<!--LOGO-->" not in text and "pywebviewready" in text

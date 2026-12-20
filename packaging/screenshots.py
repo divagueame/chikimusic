@@ -75,7 +75,7 @@ def script(language: str, scene: str) -> str:
                    "paused": False, "first": False, "last": False} if scene == "library" else None,
         "settings": {"library_dir": "", "phone_host": "my-iphone.local", "small": True, "auto_copy": False,
                      "ffmpeg": True, "language": language, "lang": language, "languages": LANGUAGES,
-                     "words": t.words},
+                     "words": t.words, "theme": "", "themes": {}},
         "albums": albums, "sizes": [a[5] for a in ALBUMS], "library": library,
         "artists": [{"name": "Radiohead", "note": "", "picture": albums[0]["cover"]}],
     }

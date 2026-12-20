@@ -175,5 +175,11 @@
  "{n} album is not on your phone yet": "Ще не на телефоні, альбомів: {n}",
  "Send to phone →": "Перенести на телефон →",
  "✓ Everything on this computer is on your phone too.": "✓ Усе з цього комп'ютера вже є й на телефоні.",
- "Set up your phone": "Налаштувати телефон"
+ "Set up your phone": "Налаштувати телефон",
+ "Theme": "Тема",
+ "Violet": "Фіолетова",
+ "Ocean": "Океан",
+ "Forest": "Ліс",
+ "Sunset": "Захід сонця",
+ "Paper": "Папір"
 }

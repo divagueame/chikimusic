@@ -30,6 +30,7 @@ from megam.usecases import discover, get, library, phone, playlists, repair, sea
 
 from .i18n import LANGUAGES, Translator
 
+THEMES = {"": "Violet", "ocean": "Ocean", "forest": "Forest", "sunset": "Sunset", "paper": "Paper"}
 PAUSE = 30 * 60  # seconds to leave YouTube alone once it refuses
 
 
@@ -277,6 +278,8 @@ class Api:
             "languages": LANGUAGES,
             "lang": self._t.language,
             "words": self._t.words,
+            "theme": self._config.theme,
+            "themes": {key: self._t(name) for key, name in THEMES.items()},
         }
 
     @_task
@@ -287,6 +290,7 @@ class Api:
         small: bool,
         auto_copy: bool = False,
         language: str = "",
+        theme: str = "",
     ) -> dict:
         values = {
             "library_dir": library_dir.strip(),
@@ -294,6 +298,7 @@ class Api:
             "quality": "small" if small else "best",
             "auto_copy": "yes" if auto_copy else "",
             "language": language if language in LANGUAGES else "",
+            "theme": theme if theme in THEMES else "",
         }
         settings.save(values)
         self._config = replace(
@@ -303,6 +308,7 @@ class Api:
             quality=values["quality"],
             auto_copy=values["auto_copy"] or "no",
             language=values["language"],
+            theme=values["theme"],
         )
         self._t = Translator(self._config.language)
         return self.settings()

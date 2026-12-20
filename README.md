@@ -90,6 +90,7 @@ contact = "you@example.com"   # sent to MusicBrainz
 2. `megam get list albums.txt --again --quality small > rebuild.log`. Run it again to
    continue; what is already on the Mac is skipped. Albums without an exact playlist are
    listed in the log: get those one at a time with `get album`.
+   Before the next step, `megam missing albums.txt` shows what is not downloaded yet.
 3. Delete the music in VLC on the phone (this cannot be undone), then `megam phone sync`.
 4. `megam phone upload --all --apply`, with VLC open. Each Mac file goes once its copy is
    verified. It takes hours for thousands of files; run it again to continue.

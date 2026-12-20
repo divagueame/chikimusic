@@ -287,6 +287,44 @@ def holdings(store: Store) -> list[Holding]:
     return sorted(found.values(), key=lambda h: (h.artist.casefold(), h.album.casefold()))
 
 
+def still_missing(
+    store: Store, entries: list[tuple[str, str]]
+) -> list[tuple[str, str, list[str] | None]]:
+    """What of an album list has no new copy yet: (artist, album, songs; None = not started).
+
+    A new copy is one we downloaded, on the Mac or already moved to the phone.
+    The files the phone had before do not count.
+    """
+    new = {f.track_id for f in store.files("mac")}
+    new |= {f.track_id for f in store.files("phone") if f.downloaded_at}
+    old = {f.track_id for f in store.files("phone") if not f.downloaded_at}
+    albums: dict[tuple[str, str], list[list[Track]]] = {}
+    for album in store.albums():
+        key = match_key(album.artist.name), match_key(album.title)
+        albums.setdefault(key, []).append(store.tracks(album.id))
+    result = []
+    for artist, title in entries:
+        found = albums.get((match_key(artist), match_key(title)), [])
+        # several records of one album: the one we downloaded into is the one to check
+        best = max(found, key=lambda tracks: sum(t.id in new for t in tracks), default=[])
+        if not any(t.id in new for t in best):
+            result.append((artist, title, None))
+        elif songs := [
+            # no length: no catalogue lists it, an old file's name made the entry
+            f"{t.number:02} {t.title}"
+            + (" [only an old phone file]" if t.duration is None and t.id in old else "")
+            for t in best
+            if t.id not in new
+        ]:
+            result.append((artist, title, songs))
+    return result
+
+
+def unnamed_on_phone(store: Store) -> int:
+    """Phone files that say no artist or album, so no album list can hold them."""
+    return sum(not f.track_id and not (f.artist and f.album) for f in store.files("phone"))
+
+
 def status(store: Store, artist: str | None = None) -> list[AlbumStatus]:
     files = store.files("mac") + store.files("phone")
     last_job = {j.album_id: j for j in store.jobs()}

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from megam.config import Config
 from megam.db.store import Store
-from megam.usecases import library
+from megam.usecases import batch, library
 
 from . import common
 
@@ -30,6 +30,10 @@ def add_commands(commands) -> None:
     titles = commands.add_parser("titles", help='remove the "-1" old phone files gave titles')
     titles.add_argument("--apply", action="store_true", help="rename; without it only preview")
     titles.set_defaults(run=_titles)
+
+    missing = commands.add_parser("missing", help="what of an album list is not downloaded yet")
+    missing.add_argument("file", type=Path, help="`Artist - Album` lines, as `phone export` writes")
+    missing.set_defaults(run=_missing)
 
     commands.add_parser("suspects", help="albums that hold the same songs").set_defaults(
         run=_suspects
@@ -98,6 +102,32 @@ def _suspects(config: Config, args) -> int:
     for artist, titles, songs in found:
         print(f"{artist}: {', '.join(titles)}  (the same {songs} songs)")
     print(f"{len(found)} groups to check")
+    return 0
+
+
+def _missing(config: Config, args) -> int:
+    try:
+        entries, unclear = batch.parse_album_list(args.file.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError) as error:
+        print(f"cannot read {args.file}: {error}")
+        return 1
+    with Store(config.db_path) as store:
+        found = library.still_missing(store, entries)
+        unnamed = library.unnamed_on_phone(store)
+    partial = [(artist, album, songs) for artist, album, songs in found if songs]
+    for artist, album, songs in found:
+        if songs is None:
+            print(f"not downloaded: {artist} - {album}")
+    for artist, album, songs in partial:
+        print(f"{artist} - {album}, missing {len(songs)}: {', '.join(songs)}")
+    for line in unclear:
+        print(f"unclear line: {line}")
+    print(
+        f"{len(entries) - len(found)} of {len(entries)} albums complete,"
+        f" {len(partial)} with songs missing, {len(found) - len(partial)} not downloaded"
+    )
+    if unnamed:
+        print(f"{unnamed} phone files have no artist or album, so the list cannot hold them")
     return 0
 
 

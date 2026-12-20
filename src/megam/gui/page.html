@@ -1,163 +1,76 @@
 <!doctype html>
+<html lang="en">
 <meta charset="utf-8">
-<title>megam</title>
-<style>
-  :root { color-scheme: light dark; }
-  body { font: 15px/1.4 system-ui, sans-serif; margin: 0 auto; max-width: 820px; padding: 16px; }
-  input[type=text] { font: inherit; padding: 6px 8px; flex: 1; }
-  button { font: inherit; padding: 6px 14px; }
-  form, .row { display: flex; gap: 8px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
-  ul { list-style: none; padding: 0; }
-  li button { width: 100%; text-align: left; margin: 2px 0; }
-  li small { opacity: .7; margin-left: 8px; }
-  #status { min-height: 1.4em; white-space: pre-line; }
-  details { margin-top: 24px; }
-</style>
+<meta name="referrer" content="no-referrer">
+<title>Mega Music</title>
+<style>/*CSS*/</style>
 
-<h1>megam</h1>
-<form id="find">
-  <input type="text" id="artist" placeholder="Artist name" autofocus>
-  <button>Search</button>
-</form>
-<div id="status" role="status"></div>
-<div class="row">
-  <button id="cancel" hidden>Cancel</button>
-  <button id="back" hidden>Back</button>
-  <button id="folder" hidden>Open folder</button>
-  <button id="phone" hidden>Copy to phone</button>
-  <label id="keepbox" hidden><input type="checkbox" id="keep" checked> keep the files on this computer too</label>
-</div>
-<h2 id="heading"></h2>
-<ul id="list"></ul>
+<header>
+  <button id="home" class="brand" title="Start">
+    <svg viewBox="0 0 32 32" aria-hidden="true">
+      <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#8b5cf6"/><stop offset="1" stop-color="#ec4899"/>
+      </linearGradient></defs>
+      <rect width="32" height="32" rx="9" fill="url(#g)"/>
+      <path d="M8 22V12l4 6 4-6v10M20 21.5a2.3 2.3 0 1 0 .1 0M22.3 21.5V10l3.2 2" fill="none"
+            stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <span>Mega Music</span>
+  </button>
+  <form id="find"><input id="artist" placeholder="Search an artist" autocomplete="off" spellcheck="false"></form>
+  <nav>
+    <button id="go-library" class="quiet">Library</button>
+    <button id="go-settings" class="quiet icon" title="Settings" aria-label="Settings">&#9881;</button>
+  </nav>
+</header>
 
-<details>
-  <summary>Settings</summary>
-  <form id="settings">
-    <label for="library">Music folder</label><input type="text" id="library">
-    <label for="host">Phone address (VLC, optional)</label><input type="text" id="host" placeholder="192.168.1.10">
-    <label><input type="checkbox" id="small"> smaller files</label>
-    <button>Save</button>
+<div id="progress" hidden><div></div></div>
+
+<main>
+  <div id="title-row">
+    <button id="back" class="quiet" hidden>&larr; Back</button>
+    <h1 id="heading"></h1>
+    <details id="more" hidden>
+      <summary title="More" aria-label="More">&#8943;</summary>
+      <div>
+        <button id="sync">Read the phone again</button>
+        <button id="to-computer">Copy selected to this computer</button>
+        <button id="duplicates">Show duplicates on the phone</button>
+        <button id="folder">Open the music folder</button>
+      </div>
+    </details>
+  </div>
+  <p id="status" role="status"></p>
+  <input id="filter" placeholder="Filter your library" autocomplete="off" hidden>
+  <div id="content"></div>
+</main>
+
+<footer>
+  <span id="hint"></span>
+  <div id="actions"></div>
+</footer>
+
+<dialog id="settings">
+  <form method="dialog">
+    <h2>Settings</h2>
+    <label>Music folder <input id="library-dir"></label>
+    <label>Phone address <input id="host" placeholder="192.168.1.10"></label>
+    <small>In VLC on the phone: Network, Sharing via WiFi. Leave empty if you copy files yourself.</small>
+    <label class="check"><input type="checkbox" id="small"> Smaller files (saves space)</label>
+    <div><button value="cancel">Cancel</button><button value="save" class="primary">Save</button></div>
   </form>
-</details>
+</dialog>
 
-<script>
-const $ = id => document.getElementById(id);
-const api = () => window.pywebview.api;
-let screens = [];  // earlier lists, for Back
-let seen = 0;
+<dialog id="ask">
+  <form method="dialog">
+    <h2 id="ask-title"></h2>
+    <p>Keep the files on this computer as well? If not, each one is removed only after it is checked on the phone.</p>
+    <div>
+      <button value="">Cancel</button>
+      <button value="remove">Copy, then remove</button>
+      <button value="keep" class="primary">Copy and keep</button>
+    </div>
+  </form>
+</dialog>
 
-function say(text) { $("status").textContent = text; }
-
-// names come from YouTube and the catalogues: only ever set as text, never as HTML
-function show(heading, rows, pick) {
-  $("heading").textContent = heading;
-  $("list").replaceChildren(...rows.map((row, index) => {
-    const button = document.createElement("button");
-    button.textContent = row.text;
-    const note = document.createElement("small");
-    note.textContent = row.note || "";
-    button.append(note);
-    button.onclick = () => pick(index);
-    const item = document.createElement("li");
-    item.append(button);
-    return item;
-  }));
-}
-
-function push(heading, rows, pick) {
-  screens.push([heading, rows, pick]);
-  show(heading, rows, pick);
-  $("back").hidden = screens.length < 2;
-}
-
-async function busy(message, work) {
-  const controls = () => document.querySelectorAll("button:not(#cancel), input");
-  controls().forEach(c => c.disabled = true);
-  $("cancel").hidden = false;
-  say(message);
-  const timer = setInterval(async () => {
-    const lines = await api().messages(seen);
-    if (lines.length) { seen += lines.length; say(lines.at(-1)); }
-  }, 500);
-  try {
-    await work();
-  } catch (error) {
-    say("Something went wrong: " + error.message);
-  } finally {
-    clearInterval(timer);
-    seen += (await api().messages(seen)).length;
-    $("cancel").hidden = true;
-    controls().forEach(c => c.disabled = false);
-  }
-}
-
-$("find").onsubmit = event => {
-  event.preventDefault();
-  const name = $("artist").value.trim();
-  if (!name) return;
-  busy("Searching...", async () => {
-    const artists = await api().artists(name);
-    screens = [];
-    ["folder", "phone", "keepbox"].forEach(id => $(id).hidden = true);
-    say(artists.length ? "" : "No artist found.");
-    push("Which artist?", artists.map(a => ({ text: a.name, note: a.note })), albums);
-  });
-};
-
-const albums = index => busy("Loading albums...", async () => {
-  const found = await api().albums(index);
-  say(found.length ? "" : "No albums found.");
-  push("Which album?", found.map(a => ({
-    text: `${a.year}  ${a.title}`,
-    note: [a.type, a.have && "you have it: " + a.have].filter(Boolean).join(" · "),
-  })), playlists);
-});
-
-const playlists = index => busy("Searching playlists...", async () => {
-  const found = await api().playlists(index);
-  say(found.length ? "The first one is usually right." : "No playlist found.");
-  push("Which playlist?", found.map(p => ({
-    text: p.title, note: `${p.tracks} songs · ${p.match} match · ${p.channel}`,
-  })), download);
-});
-
-const download = index => busy("Downloading...", async () => {
-  const r = await api().download(index);
-  const lines = [`Downloaded ${r.downloaded} songs` + (r.owned ? `, ${r.owned} you already had.` : ".")];
-  if (r.missing.length) lines.push("Not in the playlist: " + r.missing.join(", "));
-  lines.push(...r.failed.map(f => "Failed: " + f));
-  say(lines.join("\n"));
-  $("folder").hidden = false;
-  $("phone").hidden = $("keepbox").hidden = !r.phone;
-});
-
-$("back").onclick = () => {
-  screens.pop();
-  show(...screens.at(-1));
-  $("back").hidden = screens.length < 2;
-  say("");
-};
-$("cancel").onclick = () => { api().cancel(); say("Cancelling..."); };
-$("folder").onclick = () => api().open_folder();
-$("phone").onclick = () => busy("Copying to the phone...", async () => {
-  const r = await api().to_phone($("keep").checked);
-  say([`Copied ${r.copied} songs to the phone.`, ...r.failed].join("\n"));
-});
-
-function fill(s) {
-  $("library").value = s.library_dir;
-  $("host").value = s.phone_host;
-  $("small").checked = s.small;
-  if (!s.ffmpeg) say("ffmpeg is not installed, so downloads will fail.");
-}
-
-$("settings").onsubmit = event => {
-  event.preventDefault();
-  busy("Saving...", async () => {
-    fill(await api().save_settings($("library").value, $("host").value, $("small").checked));
-    say("Saved.");
-  });
-};
-
-window.addEventListener("pywebviewready", async () => fill(await api().settings()));
-</script>
+<script>//JS</script>

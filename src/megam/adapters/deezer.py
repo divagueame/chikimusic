@@ -48,6 +48,7 @@ class DeezerCatalog:
                 a["name"],
                 disambiguation=f"Deezer, {a.get('nb_fan', 0)} fans",
                 ref=f"dz:{a['id']}",
+                picture=a.get("picture_medium", ""),
             )
             for a in body.get("data", [])
             if a.get("nb_album", 1)  # empty namesakes would only make a choice ambiguous
@@ -61,6 +62,7 @@ class DeezerCatalog:
                 int(a["release_date"][:4]) if a.get("release_date") else None,
                 "EP" if a["record_type"] == "ep" else "Album",
                 ref=f"dz:{a['id']}",
+                picture=a.get("cover_medium", ""),
             )
             for a in self._list(f"artist/{_id(artist.ref)}/albums")
             if a.get("record_type") in ("album", "ep")

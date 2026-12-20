@@ -173,6 +173,7 @@ def upload(
     album: str | None = None,
     apply: bool = False,
     keep: bool = False,
+    progress: Callable[[int, int], None] = lambda done, total: None,
 ) -> CopyReport:
     """Copy tracks to the phone. A local file goes only once its copy has the exact size."""
     report = CopyReport()
@@ -213,7 +214,8 @@ def upload(
         return report
 
     before = set(paths)  # one listing less per file than asking again each time
-    for record, found, name, local, size in to_send:
+    for done, (record, found, name, local, size) in enumerate(to_send):
+        progress(done, len(to_send))
         try:
             device.upload(local, name)
             arrived = _arrival(device, name, before)

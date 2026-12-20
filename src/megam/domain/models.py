@@ -1,6 +1,6 @@
 """Plain values shared by all modules. Frozen contract: change through the lead."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
@@ -11,6 +11,7 @@ class Artist:
     id: int | None = None  # database id
     disambiguation: str = ""
     ref: str = ""  # id in a catalogue other than MusicBrainz; not stored
+    picture: str = field(default="", compare=False)  # web address; not stored
 
 
 @dataclass(frozen=True)
@@ -22,6 +23,7 @@ class Album:
     mbid: str | None = None  # MusicBrainz release-group id
     id: int | None = None
     ref: str = ""  # as Artist.ref
+    picture: str = field(default="", compare=False)  # its cover, as Artist.picture
 
 
 @dataclass(frozen=True)

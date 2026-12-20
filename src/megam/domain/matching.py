@@ -1,5 +1,6 @@
 """Pair an album's tracklist with a playlist. Unsure pairs are left unmatched."""
 
+import re
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 
@@ -10,6 +11,15 @@ _NOISE = set("official video audio hd hq lyrics lyric full remaster remastered".
 # a different recording, unless the track or album says so itself
 _VERSIONS = set("live remix instrumental karaoke cover acoustic demo".split())
 MAX_SECONDS_OFF = 30
+CLOSE = 0.8  # title and length near enough to take without asking
+# who else plays on it, or which pressing: catalogues and videos rarely say it alike
+_ASIDE = re.compile(
+    r"\s*[\(\[](feat|ft|featuring|with)\b[^\)\]]*[\)\]]"
+    r"|\s*[\(\[][^\)\]]*remaster[^\)\]]*[\)\]]"
+    r"|\s-\s(\d{4}\s)?remaster(ed)?(\s\d{4})?$"
+    r"|\s(feat|ft)\.\s.*$",
+    re.I,
+)
 
 
 @dataclass(frozen=True)
@@ -27,10 +37,11 @@ class Matching:
 
 
 def _score(track: Track, source: SourceTrack, artist: str, album: str) -> float:
-    wanted = match_key(track.title)
-    found = f" {match_key(source.title)} "
-    if set(found.split()) & _VERSIONS - set(f"{wanted} {match_key(album)}".split()):
+    said = set(match_key(source.title).split())  # versions are looked for in all of it
+    if said & _VERSIONS - set(f"{match_key(track.title)} {match_key(album)}".split()):
         return 0
+    wanted = match_key(_ASIDE.sub("", track.title) or track.title)
+    found = f" {match_key(_ASIDE.sub('', source.title) or source.title)} "
     bare = found.replace(f" {match_key(artist)} ", " ") if artist else found
     words = [w for w in bare.split() if w not in _NOISE or w in wanted.split()]
     cleaned = " ".join(words)

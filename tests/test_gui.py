@@ -60,22 +60,6 @@ def test_search_download_open_and_copy(tmp_path, make_audio, vlc):
     assert api.albums(0)[0]["have"] == ["computer", "phone"]
 
 
-def test_an_unsure_album_waits_for_a_choice(tmp_path, make_audio):
-    api = make(tmp_path, make_audio, tracks=("One", "Two"))  # the playlist has only One
-    api.artists("A")
-    api.albums(0)
-    api.download([0], False)
-    finish(api)
-    assert api.status()["items"][0]["state"] == "choose"
-    assert not list((tmp_path / "music").rglob("*.m4a"))
-    ident = api.status()["items"][0]["id"]
-    assert api.options(ident)[0]["tracks"] == "1/2"
-    api.pick(ident, 0)
-    finish(api)
-    item = api.status()["items"][0]
-    assert item["state"] == "partial" and item["note"] == "1 song. Missing: Two"
-
-
 def test_searching_and_adding_do_not_wait_for_a_download(tmp_path, make_audio):
     api = make(tmp_path, make_audio)
     release, inside = threading.Event(), threading.Event()
@@ -136,8 +120,6 @@ def fetch_two_songs(tmp_path, make_audio, videos):
     api.albums(0)
     api.download([0], False)
     finish(api)
-    api.pick(api.status()["items"][0]["id"], 0)
-    finish(api)
     return api, api.status()["items"][0]
 
 
@@ -149,7 +131,7 @@ def test_a_song_the_playlist_lacks_is_found_on_its_own(tmp_path, make_audio):
 
 def test_an_unsure_video_is_left_for_the_user_to_pick(tmp_path, make_audio):
     # no sign that it is this artist playing
-    api, item = fetch_two_songs(tmp_path, make_audio, [video("Two", "somebody abroad")])
+    api, item = fetch_two_songs(tmp_path, make_audio, [video("Two", "somebody abroad", 6)])  # 5 seconds off
     assert item["state"] == "partial"
     (song,) = api.missing(item["id"])
     assert api.videos(item["id"], song["id"])[0]["channel"] == "somebody abroad"
@@ -194,7 +176,7 @@ def test_an_unfinished_download_resumes_when_the_window_reopens(tmp_path, make_a
 
 
 def test_missing_songs_can_still_be_fixed_after_reopening(tmp_path, make_audio):
-    api, item = fetch_two_songs(tmp_path, make_audio, [video("Two", "somebody abroad")])
+    api, item = fetch_two_songs(tmp_path, make_audio, [video("Two", "somebody abroad", 6)])  # 5 seconds off
     again = reopen(api)
     assert again.status()["items"][0]["note"] == item["note"]
     (song,) = again.missing(item["id"])
@@ -242,14 +224,9 @@ def test_an_album_with_no_song_found_can_still_be_fixed_by_hand(tmp_path, make_a
     assert item["state"] == "partial" and len(api.missing(item["id"])) == 2
 
 
-def test_none_of_the_playlists_means_song_by_song(tmp_path, make_audio):
-    api = make(tmp_path, make_audio, tracks=("One", "Two"))  # the playlist has only One
-    api._make_source(None).videos = [video("One", "A - Topic")]
-    api.artists("A")
-    api.albums(0)
-    api.download([0], False)
-    finish(api)
-    api.pick(api.status()["items"][0]["id"], -1)
-    finish(api)
-    item = api.status()["items"][0]
-    assert (item["state"], item["note"]) == ("partial", "1 song. Missing: Two")
+def test_the_closest_video_is_taken_without_asking(tmp_path, make_audio):
+    remastered = Candidate(
+        "r", "A - Two (2011 Remaster)", "x", (SourceTrack("r", "A - Two (2011 Remaster)", 9),)
+    )  # not the exact length
+    _, item = fetch_two_songs(tmp_path, make_audio, [remastered])
+    assert (item["state"], item["note"]) == ("done", "2 songs")

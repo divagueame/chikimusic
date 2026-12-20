@@ -1,6 +1,7 @@
 from megam import cli
 from megam.cli import common
 from megam.db.store import Store
+from megam.domain.models import Candidate, SourceTrack
 from megam.usecases.batch import parse_album_list
 
 from tests.test_get import app, playlist  # noqa: F401  (fixture)
@@ -28,13 +29,24 @@ def test_list_downloads_only_exact_matches_and_skips_owned(app, tmp_path, monkey
     assert "already have" in capsys.readouterr().out
 
 
-def test_list_leaves_inexact_matches_to_you(app, tmp_path, monkeypatch, capsys):
+def test_list_names_the_songs_it_cannot_find(app, tmp_path, monkeypatch, capsys):
     listing = tmp_path / "list.txt"
     listing.write_text("AC/DC - Powerage\n")
     app.source.candidates = [playlist("half", "One")]
     monkeypatch.setattr(common, "make_source", lambda c: app.source)
     assert cli.main(["get", "list", str(listing)]) == 1
-    assert app.source.downloaded == [] and "choose" in capsys.readouterr().out
+    assert app.source.downloaded == ["One"]  # half the album is enough to trust it
+    assert "missing Two" in capsys.readouterr().out
+
+
+def test_list_finds_a_song_on_its_own(app, tmp_path, monkeypatch, capsys):
+    listing = tmp_path / "list.txt"
+    listing.write_text("AC/DC - Powerage\n")
+    app.source.candidates = [playlist("half", "One")]
+    app.source.videos = [Candidate("v", "AC/DC - Two", "x", (SourceTrack("v", "AC/DC - Two"),))]
+    monkeypatch.setattr(common, "make_source", lambda c: app.source)
+    assert cli.main(["get", "list", str(listing)]) == 0
+    assert app.source.downloaded == ["One", "AC/DC - Two"]
 
 
 def test_playlists_by_name(app, monkeypatch, capsys, tmp_path):

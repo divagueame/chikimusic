@@ -21,12 +21,6 @@ from megam.domain.match import match_key
 from megam.domain.models import Album, Artist, Track
 from megam.usecases import get, library, phone, playlists, repair, search
 
-# A playlist is taken without asking if the songs it has match this well and it has
-# most of the album; the rest are then searched one by one.
-GOOD_ENOUGH = 0.85
-MOST = 0.7
-
-
 def open_in_file_manager(path: Path) -> None:
     if sys.platform == "win32":
         os.startfile(path)
@@ -47,11 +41,9 @@ def _summary(items: list) -> str:
     """What the queue has to say once it stops."""
     ready = sum(i.state == "done" for i in items)
     fix = sum(i.state in ("partial", "failed") for i in items)
-    choose = sum(i.state == "choose" for i in items)
     parts = [
         f"{ready} album{'' if ready == 1 else 's'} ready" if ready else "",
         f"{fix} to fix" if fix else "",
-        f"{choose} waiting for your choice" if choose else "",
     ]
     return ", ".join(p for p in parts if p)
 
@@ -77,13 +69,6 @@ def _task(method):
     return run
 
 
-def _good(ranked, tracks) -> bool:
-    pairs = ranked.matching.pairs
-    if not pairs or len(pairs) < MOST * len(tracks):
-        return False
-    return sum(p.score for p in pairs) / len(pairs) >= GOOD_ENOUGH
-
-
 def _album(values: dict | None) -> Album | None:
     return Album(**values | {"artist": Artist(**values["artist"])}) if values else None
 
@@ -95,14 +80,12 @@ class Item:
     id: int
     album: Album
     again: bool  # asked for by name, so songs that are only on the phone come too
-    state: str = "waiting"  # searching, downloading, done, choose, failed
+    state: str = "waiting"  # searching, downloading, done, partial, failed
     note: str = ""
     done: int = 0
     total: int = 0
     saved: Album | None = None  # as recorded, once something was downloaded
     tracks: list = field(default_factory=list)
-    options: list = field(default_factory=list)  # ranked playlists
-    chosen: object = None  # the playlist the user picked; False: none, go song by song
     missing: list = field(default_factory=list)  # tracks still to be had
     videos: dict = field(default_factory=dict)  # per missing track, what was found
     picked: list = field(default_factory=list)  # (track, video) the user chose
@@ -131,9 +114,8 @@ class Item:
             "saved": asdict(self.saved) if self.saved else None,
             "missing": [asdict(t) for t in self.missing],
             "again": self.again,
-            # a choice is asked again: the playlists to choose from are not kept
-            "state": "waiting" if self.pending or self.state == "choose" else self.state,
-            "note": "" if self.pending or self.state == "choose" else self.note,
+            "state": "waiting" if self.pending else self.state,
+            "note": "" if self.pending else self.note,
         }
 
     def shown(self) -> dict:
@@ -321,30 +303,11 @@ class Api:
     def _item(self, ident: int) -> Item | None:
         return next((i for i in self._queue if i.id == ident), None)
 
-    def options(self, ident: int) -> list[dict]:
-        """The playlists to choose from, for an album that could not be taken as it was."""
-        item = self._item(ident)
-        return [
-            {
-                "title": r.candidate.title,
-                "channel": r.candidate.channel,
-                "tracks": f"{len(r.matching.pairs)}/{len(item.tracks)}",
-            }
-            for r in (item.options if item else [])
-        ]
-
-    def pick(self, ident: int, option: int) -> None:
-        with self._lock:
-            if item := self._item(ident):
-                item.chosen = item.options[option] if option >= 0 else False
-                item.state, item.note = "waiting", ""
-        self._start_worker()
-
     def retry(self, ident: int) -> None:
         with self._lock:
             item = self._item(ident)
             if item and item.state == "failed":
-                item.state, item.note, item.chosen = "waiting", "", None
+                item.state, item.note = "waiting", ""
                 item.cancel.clear()
                 self._save()
         self._start_worker()
@@ -373,20 +336,12 @@ class Api:
             item.state, item.note = "failed", str(error)
 
     def _fetch_album(self, item: Item) -> None:
-        config, chosen = self._config, item.chosen
-        if chosen is None:
-            item.tracks = self._metadata.tracks(item.album)
-            if not item.tracks:
-                raise RuntimeError("no track list found")
-            source = self._make_source(config)
-            ranked = playlists.rank_candidates(source, item.album, item.tracks)
-            item.options = [r for r in ranked if r.matching.pairs]
-            chosen = item.options[0] if item.options else None
-            if chosen and not _good(chosen, item.tracks):
-                if 2 * len(chosen.matching.pairs) >= len(item.tracks):
-                    item.state, item.note = "choose", "not sure which one: choose"
-                    return
-                chosen = None  # nothing resembles the album: song by song
+        config = self._config
+        item.tracks = self._metadata.tracks(item.album)
+        if not item.tracks:
+            raise RuntimeError("no track list found")
+        ranked = playlists.rank_candidates(self._make_source(config), item.album, item.tracks)
+        matching, url = playlists.usable(ranked, item.tracks)
         if item.cancel.is_set():
             return
         item.state, item.note, item.done, item.got = "downloading", "starting", 0, 0
@@ -397,13 +352,12 @@ class Api:
                 owned = {f.track_id for f in store.files("mac")}
             item.total = sum(t.id not in owned for t in tracks)
             item.saved, item.missing = album, []
-            if chosen:
-                report = self._download_songs(
-                    item, store, tracks, chosen.matching, chosen.candidate.url
-                )
-                left = report.missing + [t for t, _ in report.failed]
-            else:
-                left = [t for t in tracks if t.id not in owned]
+            if url:
+                self._download_songs(item, store, tracks, matching, url)
+            had = {f.track_id for f in store.files("mac")} if item.again else get.owned_tracks(
+                store, config.library_dir
+            )
+            left = [t for t in tracks if t.id not in had]
             for track in left:  # what the playlist did not give
                 if item.cancel.is_set():
                     raise InterruptedError("cancelled")
@@ -439,19 +393,15 @@ class Api:
         return report
 
     def _find_alone(self, item: Item, store, tracks, track) -> bool:
-        """Take the song from a video of its own, if one is clearly it."""
-        try:
-            found = repair.find_song(self._make_source(self._config), item.saved, track)
-        except Exception:  # the search failing leaves it for the user
-            return False
+        """Take the song from a video of its own, if one is close enough."""
+        found, got = repair.fetch_alone(
+            self._make_source(self._config),
+            item.saved,
+            track,
+            lambda matching, url: self._download_songs(item, store, tracks, matching, url),
+        )
         item.videos[track.id] = found
-        for video, score in [f for f in found if repair.is_sure(item.saved, track, *f)][:2]:
-            report = self._download_songs(
-                item, store, tracks, repair.one(track, video, score), video.url
-            )
-            if track.id in {t.id for t in report.downloaded}:
-                return True
-        return False
+        return got
 
     def _fetch_picked(self, item: Item) -> None:
         item.state = "downloading"

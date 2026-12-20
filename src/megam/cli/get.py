@@ -8,7 +8,7 @@ from megam.config import Config
 from megam.db.store import Store
 from megam.domain.match import match_key
 from megam.domain.models import Candidate
-from megam.usecases import batch, get, playlists, search
+from megam.usecases import batch, get, playlists, repair, search
 
 from . import common
 
@@ -155,7 +155,7 @@ def _print_report(report: get.Report, as_json: bool) -> None:
 
 
 def _get_list(config: Config, args) -> int:
-    """No questions asked, so only a playlist that matches exactly is downloaded."""
+    """No questions asked: each song is taken where it is found close enough."""
     try:
         entries, unclear = batch.parse_album_list(args.file.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError) as error:
@@ -200,19 +200,27 @@ def _get_list(config: Config, args) -> int:
                     print(f"already have: {label}")
                     continue
                 ranked = playlists.rank_candidates(source, album, saved)
-                if not ranked or not ranked[0].exact:
-                    problems.append(f"{label}: no exact playlist, choose with `get album`")
-                    continue
-                _say(f"{label}: using {ranked[0].candidate.title}")
-                report = get.download_album(
-                    source, cover, store, config.library_dir, album, saved,
-                    ranked[0].matching, progress=_say,
-                    playlist_url=ranked[0].candidate.url, again=args.again,
-                )
-                if report.complete:
-                    print(f"done: {label}")
+                matching, url = playlists.usable(ranked, saved)
+                if url:
+                    _say(f"{label}: using {ranked[0].candidate.title}")
+
+                def fetch(matching, url, album=album, saved=saved):
+                    return get.download_album(
+                        source, cover, store, config.library_dir, album, saved,
+                        matching, progress=_say, playlist_url=url, again=args.again,
+                    )
+
+                report = fetch(matching, url)
+                left = report.missing + [t for t, _ in report.failed]
+                lost = []
+                for track in left:  # what the playlist did not give
+                    _say(f"{label}: looking for {track.title}")
+                    if not repair.fetch_alone(source, album, track, fetch)[1]:
+                        lost.append(track.title)
+                if lost:
+                    problems.append(f"{label}: missing {', '.join(lost)}")
                 else:
-                    problems.append(f"{label}: {len(report.failed)} tracks failed")
+                    print(f"done: {label}")
             except search.ArtistNotResolved:
                 problems.append(f"{label}: no single artist of that name")
             except Exception as error:  # one album must not end an unattended run

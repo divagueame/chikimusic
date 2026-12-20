@@ -102,8 +102,8 @@ sharing (a second device adapter). Not planned until you ask for it.
 The database never drops a file record (removal only sets a date), so the history
 is already being kept.
 
-In the window, songs a playlist lacks are searched one by one and can be picked by hand
-(part of 9.2), for albums still in the queue. Unfinished ones survive a restart.
+Songs a playlist lacks are searched one by one (window and `get list`) and, in the window,
+can be picked by hand (part of 9.2), for albums still in the queue. Unfinished ones survive a restart.
 
 Until then, `get album … --url <another playlist>` already fills missing tracks,
 because owned ones are skipped. Also later: format conversion, GUI.

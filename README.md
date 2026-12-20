@@ -50,7 +50,7 @@ uv run megam search artist "radiohead"
 uv run megam search albums "Radiohead"   # tracks and length per album; one lookup each
 uv run megam get album "Radiohead" "In Rainbows"            # lists playlists, you choose
 uv run megam get album "Radiohead" "In Rainbows" --pick 1
-uv run megam get list albums.txt        # `Artist - Album` lines; exact matches only
+uv run megam get list albums.txt        # `Artist - Album` lines; each song taken where close enough
 uv run megam get playlist "some name"   # then --pick 1,3
 uv run megam import ~/old/music         # preview; --apply copies, originals stay
 uv run megam scan

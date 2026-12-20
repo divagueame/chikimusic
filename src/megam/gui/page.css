@@ -78,7 +78,7 @@ h3 { margin: 26px 0 10px; font-size: 13px; text-transform: uppercase; letter-spa
 .bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent2)); }
 .badge { font-size: 12px; color: var(--dim); white-space: nowrap; }
 .badge.done { color: var(--good); }
-.badge.failed, .badge.choose { color: var(--accent2); }
+.badge.failed { color: var(--accent2); }
 
 .welcome { text-align: center; margin-top: 16vh; color: var(--dim); }
 .welcome strong { display: block; color: var(--text); font-size: 26px; margin-bottom: 6px; }

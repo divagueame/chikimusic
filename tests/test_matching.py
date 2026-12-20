@@ -1,4 +1,6 @@
-from megam.domain.matching import match_tracks
+import pytest
+
+from megam.domain.matching import CLOSE, match_tracks
 from megam.domain.models import SourceTrack, Track
 
 EXPECTED = [Track("15 Step", 1, duration=238), Track("Nude", 2, duration=255)]
@@ -41,3 +43,12 @@ def test_short_title_prefers_the_exact_one():
         source(("Let Me Go", 100), ("Go", 101)),
     )
     assert matched(result) == {"Go": "Go", "Let Me Go": "Let Me Go"}
+
+
+@pytest.mark.parametrize(
+    ("wanted", "found"),
+    [("Song (feat. Someone)", "Song"), ("Song", "Song (ft. Someone)"), ("Song - 2011 Remaster", "Song")],
+)
+def test_asides_do_not_count(wanted, found):
+    matching = match_tracks([Track(wanted, 1, duration=100)], [SourceTrack("u", found, 101)])
+    assert matching.pairs and matching.pairs[0].score >= CLOSE

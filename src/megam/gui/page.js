@@ -35,7 +35,7 @@ const HINTS = {
   home: "Type a name and press Enter",
   artists: "Arrows to move  ·  Enter to open  ·  Esc to go back",
   albums: "Arrows to move  ·  Space to select  ·  Enter to download  ·  ⌘/Ctrl+Enter for all  ·  Esc to go back",
-  queue: "Arrows to move  ·  Enter to choose or retry  ·  Delete to remove  ·  Esc to go back",
+  queue: "Arrows to move  ·  Enter to fix or retry  ·  Delete to remove  ·  Esc to go back",
   list: "Arrows to move  ·  Space to select  ·  Esc to go back",
 };
 
@@ -104,10 +104,9 @@ async function heartbeat() {
   latest = await api().status();
   const { items, copy } = latest;
   const pending = pendingItems(items);
-  const choose = items.filter(i => i.state === "choose").length;
   queuedRefs = new Set(pending.map(i => `${i.artist}|${i.title}`));
   $("go-downloads").hidden = !items.length && !copy.running;
-  const left = pending.length + choose;
+  const left = pending.length;
   $("count").textContent = left || "\u2713";
 
   if (working) latest.total ? bar(latest.done, latest.total) : bar(0, 0);
@@ -219,7 +218,7 @@ function albums(name, found) {
   };
 }
 
-const STATES = { waiting: "Waiting", searching: "Searching", downloading: "Downloading", done: "Done", partial: "Fix", choose: "Choose", failed: "Try again" };
+const STATES = { waiting: "Waiting", searching: "Searching", downloading: "Downloading", done: "Done", partial: "Fix", failed: "Try again" };
 
 // adds to the queue and leaves you where you are
 async function download(indices, again) {
@@ -254,8 +253,7 @@ function showQueue() {
       el("span", { className: `badge ${item.state}`, textContent: item.state === "downloading" ? `${item.done}/${item.total}` : STATES[item.state] }));
     row.dataset.id = item.id;
     row.onclick = () => {
-      if (item.state === "choose") choose(item.id, item.title);
-      else if (item.state === "partial") fix(item.id, item.title);
+      if (item.state === "partial") fix(item.id, item.title);
       else if (item.state === "failed") api().retry(item.id).then(heartbeat);
     };
     row.remove_ = () => api().remove(item.id).then(heartbeat);
@@ -272,7 +270,6 @@ function showQueue() {
   else say([
     left ? `${left} to go. You can keep searching.` : `${count("done")} of ${items.length} albums ready.`,
     count("partial") ? `${count("partial")} with songs missing: open to fix.` : "",
-    count("choose") ? (count("choose") > 1 ? `${count("choose")} need your choice.` : "1 needs your choice.") : "",
   ].filter(Boolean).join(" "));
 
   const ready = count("done") + count("partial") > 0;
@@ -281,26 +278,6 @@ function showQueue() {
     ready ? button("Clear finished", () => api().clear_finished().then(heartbeat)) : null,
     ready ? button("Open folder", () => api().open_folder()) : null,
     ready && phoneSet && !copy.running ? button("Copy to phone", async () => copyToPhone(await api().queued()), true) : null);
-}
-
-async function choose(id, title) {
-  const options = await api().options(id);
-  screen(() => {
-    $("heading").textContent = title;
-    $("hint").textContent = HINTS.list;
-    say("Which of these is the album?");
-    const list = el("div", { className: "list" }, ...options.map((o, n) =>
-      el("button", { className: "row", onclick: async () => { await api().pick(id, n); await heartbeat(); back(); } },
-        el("span", { className: "what" },
-          el("b", { textContent: o.title }),
-          el("small", { textContent: [o.channel, `${o.tracks} songs found`].filter(Boolean).join("  ·  ") })))),
-      el("button", { className: "row", onclick: async () => { await api().pick(id, -1); await heartbeat(); back(); } },
-        el("span", { className: "what" },
-          el("b", { textContent: "None of these" }),
-          el("small", { textContent: "Find the songs one by one" }))));
-    $("content").append(list);
-    list.firstChild?.focus();
-  });
 }
 
 const length = seconds => seconds ? `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}` : "";

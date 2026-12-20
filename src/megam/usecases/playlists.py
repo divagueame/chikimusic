@@ -4,7 +4,7 @@ import logging
 from dataclasses import dataclass
 
 from megam.domain.match import match_key
-from megam.domain.matching import Matching, match_tracks
+from megam.domain.matching import CLOSE, Matching, match_tracks
 from megam.domain.models import Album, Candidate, Track
 from megam.domain.ports import AudioSource
 
@@ -49,3 +49,14 @@ def rank_candidates(
         except Exception as error:  # one broken playlist must not lose the others
             log.warning("skipped playlist %s: %s", found.url, error)
     return sorted(ranked, key=lambda r: -r.score)
+
+
+def usable(ranked: list[Ranked], tracks: list[Track]) -> tuple[Matching, str | None]:
+    """What to take from the best playlist, and its address; the rest go song by song.
+
+    Only close songs, and only if there are enough to show it is this album.
+    """
+    pairs = [p for p in ranked[0].matching.pairs if p.score >= CLOSE] if ranked else []
+    if not pairs or 2 * len(pairs) < len(tracks):
+        return Matching([], list(tracks), []), None
+    return Matching(pairs, [], []), ranked[0].candidate.url

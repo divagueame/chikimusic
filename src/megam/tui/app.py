@@ -22,6 +22,7 @@ from textual.widgets import (
 )
 from textual.worker import get_current_worker
 
+from megam.adapters.vlc import DeviceError
 from megam.cli import common
 from megam.config import Config
 from megam.db.store import Store
@@ -90,6 +91,7 @@ class MegamApp(App):
                     yield Checkbox("also what is on the phone", id="again")
                 yield DataTable(id="results", cursor_type="row")
             with TabPane("Library", id="library"):
+                yield Label("Albums still on the Mac come first. Highlight one, then Copy to phone.")
                 yield Input(placeholder="filter by artist or album", id="filter", compact=True)
                 with Horizontal(classes="row"):
                     yield Button("Copy to phone", id="upload", compact=True)
@@ -250,6 +252,7 @@ class MegamApp(App):
 
     def _download(self, album, tracks, ranked) -> None:
         quality = "small" if self.query_one("#small", Checkbox).value else "best"
+        keep = self.query_one("#keep", Checkbox).value
         config = replace(self._config, quality=quality)
         worker = get_current_worker()
         with Store(config.db_path) as store:
@@ -272,10 +275,13 @@ class MegamApp(App):
             self._tell(f"missing: {track.number:02} {track.title}")
         for track, error in report.failed:
             self._tell(f"failed: {track.number:02} {track.title}: {error}")
-        if report.downloaded:
-            self._tell("to put it on the phone: Library tab, choose the album, Copy to phone")
         if report.stand_in_cover:
             self._tell(f"cover: {report.stand_in_cover} (the album's own was not found)")
+        if report.downloaded and config.phone_host:  # the usual next step: offer it
+            try:
+                self._transfer("upload", album.artist.name, album.title, keep, apply=False)
+            except DeviceError as error:
+                self._tell(f"{error}. Copy it later from the Library tab")
 
     # -- library --
 
@@ -292,6 +298,7 @@ class MegamApp(App):
                 for h in library.holdings(store)
                 if wanted in f"{h.artist} {h.album}".casefold()
             ]
+        self._shown.sort(key=lambda h: not h.mac)  # those are waiting to be copied
         table.clear(columns=True)
         table.add_columns("Mac", "phone", "artist", "album")
         for h in self._shown:

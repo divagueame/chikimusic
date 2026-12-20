@@ -97,6 +97,7 @@ sharing (a second device adapter). Not planned until you ask for it.
 | [ ] | 9.5 | `history`: everything ever downloaded or seen on the phone, with dates | 5.3 | removed files still listed |
 | [ ] | 9.6 | Find and clean up duplicates on Mac and phone, also differently named ones | 7.3 | copies listed; removal confirmed |
 | [ ] | 9.7 | Shrink the phone library: re-download at `small`, album by album, then list the old files to delete | 9.2, 9.6 | new copy verified before the old one is listed |
+| [ ] | 9.8 | Find damaged files, mostly old `musik` ones: size too small for the length, audio that does not decode, no tags or cover. Reads files from the phone, so album by album | 9.1 | damaged files listed, each can be fetched again |
 
 The database never drops a file record (removal only sets a date), so the history
 is already being kept.

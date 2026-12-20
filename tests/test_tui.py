@@ -26,7 +26,11 @@ class Source(FakeSource):
 
 
 def app(tmp_path, make_audio, vlc=None, artists=(ARTIST,)):
-    config = Config(library_dir=tmp_path / "music", db_path=tmp_path / "m.db")
+    config = Config(
+        library_dir=tmp_path / "music",
+        db_path=tmp_path / "m.db",
+        phone_host=vlc.host if vlc else None,
+    )
     source = Source(make_audio("a.m4a"))
     return MegamApp(
         config,
@@ -155,5 +159,25 @@ def test_library_filter_and_a_row_that_cannot_be_copied(tmp_path, make_audio, vl
         application.query_one("#filter", Input).value = "songs"
         await pilot.pause()
         assert rows(application, "#holdings") == [["", "1", "Zed", "Songs"]]
+
+    drive(application, steps)
+
+
+def test_a_finished_download_offers_to_copy_it_to_the_phone(tmp_path, make_audio, vlc):
+    application = app(tmp_path, make_audio, vlc)
+
+    async def steps(pilot, settle):
+        application.query_one("#artist", Input).value = "A"
+        await pilot.click("#find")
+        await settle()
+        application.query_one("#results").focus()
+        for _ in ("album", "playlist"):
+            await pilot.press("enter")
+            await settle()
+        assert vlc.files == {}  # it asks first
+        await pilot.click("#yes")
+        await settle()
+        assert len(vlc.files) == 1
+        assert not list((tmp_path / "music").rglob("*.m4a"))  # verified, so removed
 
     drive(application, steps)

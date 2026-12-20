@@ -256,7 +256,8 @@ class Api:
             if not report.downloaded and not problems:
                 item.note = "you already had it"
             else:
-                item.note = f"{len(report.downloaded)} songs"
+                count = len(report.downloaded)
+                item.note = f"{count} song{'' if count == 1 else 's'}"
                 if problems:
                     item.note += f", {problems} could not be downloaded"
         except InterruptedError:

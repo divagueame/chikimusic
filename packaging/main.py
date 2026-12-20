@@ -17,6 +17,8 @@ from megam.gui.app import create, run  # noqa: E402
 
 def selftest() -> int:
     """Network and a hidden window: one short video is downloaded into a temporary folder."""
+    import faulthandler
+
     import webview
 
     from megam.adapters.deezer import DeezerCatalog
@@ -25,6 +27,9 @@ def selftest() -> int:
     from megam.domain.models import SourceTrack
     from megam.gui.api import Api
 
+    # a step that hangs must say where, not wait for ever
+    sys.stdout.reconfigure(line_buffering=True)
+    faulthandler.dump_traceback_later(180, exit=True)
     for tool in ("ffmpeg", "deno"):
         found = shutil.which(tool)
         assert found and Path(found).is_relative_to(BUNDLE), f"{tool}: {found}"

@@ -212,11 +212,13 @@ def upload(
     if not apply:
         return report
 
+    before = set(paths)  # one listing less per file than asking again each time
     for record, found, name, local, size in to_send:
-        before = {f.path for f in device.list_files()}
         try:
             device.upload(local, name)
             arrived = _arrival(device, name, before)
+            if arrived:
+                before.add(arrived.path)
             got = device.size(arrived) if arrived else None
         except Exception as error:
             report.kept.append((name, str(error)))

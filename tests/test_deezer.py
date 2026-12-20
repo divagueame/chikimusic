@@ -3,7 +3,7 @@ import pytest
 from megam.adapters.deezer import DeezerCatalog
 from megam.adapters.fallback import Fallback
 from megam.adapters.musicbrainz import MetadataError
-from megam.domain.models import Album, Artist, Track
+from megam.domain.models import Album, Artist, ArtistNotResolved, Track
 from megam.domain.ports import MetadataProvider
 from tests.fakes import FakeMetadata
 
@@ -104,8 +104,21 @@ def test_a_musicbrainz_record_is_looked_up_by_name():
 def test_two_artists_of_that_name_are_not_guessed():
     other = Artist("Radiohead", ref="dz:7")
     both = Fallback(Busy(), second(artists=(DZ_ARTIST, other)))
-    with pytest.raises(MetadataError, match="2 artists"):
+    with pytest.raises(ArtistNotResolved) as unclear:
         both.albums(MB_ARTIST)
+    assert unclear.value.candidates == [DZ_ARTIST, other]
+
+
+def test_the_album_tells_same_named_artists_apart():
+    other = Artist("Radiohead", ref="dz:7")
+
+    class TwoArtists(FakeMetadata):
+        def albums(self, artist):
+            title = "OK Computer" if artist == other else "Else"
+            return [Album(artist, title, ref=f"dz:{artist.ref}")]
+
+    both = Fallback(Busy(), TwoArtists((DZ_ARTIST, other), [], [Track("Airbag", 1)]))
+    assert both.tracks(Album(MB_ARTIST, "OK Computer", mbid="g-1"))
 
 
 def test_a_deezer_id_goes_straight_to_deezer():

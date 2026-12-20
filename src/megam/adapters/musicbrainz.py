@@ -1,6 +1,7 @@
 """MusicBrainz metadata, politely: one request a second, retries when it is busy."""
 
 import fcntl
+import hashlib
 import json
 import time
 import urllib.error
@@ -13,6 +14,7 @@ from megam.domain.models import Album, Artist, Track
 
 API = "https://musicbrainz.org/ws/2/"
 ATTEMPTS = 5
+KEEP_DAYS = 30  # then ask again: artists release new albums
 _LUCENE = str.maketrans({c: f"\\{c}" for c in '+-&|!(){}[]^"~*?:\\/'})
 
 
@@ -41,13 +43,14 @@ class MusicBrainz:
         clock=time.monotonic,
         throttle_file: Path | None = None,  # shared by every megam process
         attempts: int = ATTEMPTS,
+        cache_dir: Path | None = None,  # answers kept between runs
     ):
+        self._cache_dir = cache_dir
         self._attempts = attempts
         self._throttle_file = throttle_file
         self._headers = {"User-Agent": f"megam/0.1 ({contact})", "Accept": "application/json"}
         self._fetch, self._sleep, self._clock = fetch, sleep, clock
         self._last: float | None = None
-        # shortcut: answers live for one run only; persist them if repeat runs feel slow
         self._cache: dict[str, dict] = {}
 
     def _pause(self, last: float | None) -> None:
@@ -70,15 +73,38 @@ class MusicBrainz:
             shared.truncate()
             shared.write(str(self._clock()))
 
+    def _saved(self, url: str) -> Path | None:
+        if not self._cache_dir:
+            return None
+        return self._cache_dir / f"{hashlib.sha1(url.encode()).hexdigest()}.json"
+
+    def _recall(self, url: str) -> dict | None:
+        saved = self._saved(url)
+        try:
+            if saved and time.time() - saved.stat().st_mtime < KEEP_DAYS * 86400:
+                return json.loads(saved.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass  # missing or half written: ask again
+        return None
+
+    def _remember(self, url: str, body: dict) -> None:
+        self._cache[url] = body
+        if saved := self._saved(url):
+            saved.parent.mkdir(parents=True, exist_ok=True)
+            saved.write_text(json.dumps(body), encoding="utf-8")
+
     def _get(self, path: str, **params) -> dict:
         url = f"{API}{path}?{urlencode(params | {'fmt': 'json'})}"
         if url in self._cache:
             return self._cache[url]
+        if (kept := self._recall(url)) is not None:
+            self._cache[url] = kept
+            return kept
         for attempt in range(1, self._attempts + 1):
             self._wait_turn()
             status, body = self._fetch(url, self._headers)
             if status == 200 and "error" not in body:
-                self._cache[url] = body
+                self._remember(url, body)
                 return body
             if status not in (200, 429, 503):
                 raise MetadataError(f"MusicBrainz returned HTTP {status}")

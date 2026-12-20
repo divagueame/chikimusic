@@ -42,7 +42,7 @@ def app(tmp_path, monkeypatch, capsys, make_audio):
         f'db_path = "{tmp_path}/m.db"\nlibrary_dir = "{tmp_path}/music"\n'
     )
     monkeypatch.setenv("MEGAM_CONFIG", str(tmp_path / "c.toml"))
-    monkeypatch.setattr(common, "make_metadata", lambda c: FakeMetadata([ARTIST], [ALBUM], TRACKS))
+    monkeypatch.setattr(common, "make_metadata", lambda c, **_: FakeMetadata([ARTIST], [ALBUM], TRACKS))
     monkeypatch.setattr(common, "make_cover", lambda c: FakeCover(JPEG))
     template = make_audio("template.m4a")
 

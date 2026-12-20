@@ -49,3 +49,21 @@ def test_playlists_by_name(app, monkeypatch, capsys, tmp_path):
     assert len(app.source.downloaded) == 3
     with Store(tmp_path / "m.db") as store:
         assert {a.type for a in store.albums()} == {"Playlist"}
+
+
+def test_list_again_downloads_what_the_phone_has_once(app, tmp_path, monkeypatch, capsys):
+    listing = tmp_path / "list.txt"
+    listing.write_text("AC/DC - Powerage\n")
+    monkeypatch.setattr(common, "make_source", lambda c: app.source)
+    assert cli.main(["get", "list", str(listing)]) == 0
+    with Store(tmp_path / "m.db") as store:  # as if moved to the phone
+        for record in store.files("mac"):
+            store.add_file("phone", record.path, track_id=record.track_id, size=record.size)
+            (app.music / record.path).unlink()
+    assert cli.main(["get", "list", str(listing)]) == 0
+    assert len(app.source.downloaded) == 2
+
+    assert cli.main(["get", "list", str(listing), "--again"]) == 0
+    assert len(app.source.downloaded) == 4
+    assert cli.main(["get", "list", str(listing), "--again"]) == 0  # they are on the Mac now
+    assert len(app.source.downloaded) == 4

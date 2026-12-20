@@ -5,18 +5,10 @@ from dataclasses import dataclass
 
 from megam.db.store import Store
 from megam.domain.match import match_key
-from megam.domain.models import Album, Artist
+from megam.domain.models import Album, Artist, ArtistNotResolved
 from megam.domain.ports import MetadataProvider
 
 log = logging.getLogger(__name__)
-
-
-class ArtistNotResolved(Exception):
-    """No single obvious artist: the user has to choose from `candidates`."""
-
-    def __init__(self, name: str, candidates: list[Artist]):
-        super().__init__(name)
-        self.name, self.candidates = name, candidates
 
 
 @dataclass(frozen=True)

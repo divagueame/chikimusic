@@ -73,3 +73,11 @@ class Downloaded:
 class RemoteFile:
     name: str
     path: str  # the device's own identifier, used for every operation
+
+
+class ArtistNotResolved(Exception):
+    """No single obvious artist: the user has to choose from `candidates`."""
+
+    def __init__(self, name: str, candidates: list[Artist]):
+        super().__init__(name)
+        self.name, self.candidates = name, candidates

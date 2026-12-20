@@ -1,3 +1,4 @@
+from megam.db.store import Store
 from megam import cli
 from megam.adapters.tags import write_tags
 from megam.domain.models import Tags
@@ -28,3 +29,19 @@ def test_phone_commands(tmp_path, monkeypatch, capsys, vlc, make_audio):
     vlc.close()
     assert cli.main(["phone", "sync"]) == 1
     assert "WiFi sharing" in capsys.readouterr().err
+
+
+def test_upload_all_sends_every_album_on_the_mac(tmp_path, monkeypatch, make_audio, vlc):
+    from megam.usecases.library import scan
+
+    monkeypatch.setenv("MEGAM_DB_PATH", str(tmp_path / "m.db"))
+    monkeypatch.setenv("MEGAM_LIBRARY_DIR", str(tmp_path / "music"))
+    monkeypatch.setenv("MEGAM_PHONE_HOST", vlc.host)
+    for name in ("B", "C"):
+        write_tags(make_audio(f"music/A/{name}/01 - One.m4a"), Tags("A", name, "One", 1, 1))
+    with Store(tmp_path / "m.db") as store:
+        scan(store, tmp_path / "music")
+    assert cli.main(["phone", "upload"]) == 2
+    assert cli.main(["phone", "upload", "--all", "--apply"]) == 0
+    assert len(vlc.files) == 2
+    assert not list((tmp_path / "music").rglob("*.m4a"))

@@ -4,8 +4,6 @@ import json
 import sys
 from pathlib import Path
 
-from megam.adapters.musicbrainz import MetadataError
-from megam.adapters.youtube import SourceError
 from megam.config import Config
 from megam.db.store import Store
 from megam.domain.match import match_key
@@ -31,6 +29,7 @@ def add_commands(commands) -> None:
 
     listed = kinds.add_parser("list", help="download `Artist - Album` lines of a file")
     listed.add_argument("file", type=Path)
+    listed.add_argument("--again", action="store_true", help="also what is already on the phone")
     listed.set_defaults(run=_get_list)
 
     playlist = kinds.add_parser("playlist", help="search playlists by name and download them")
@@ -163,19 +162,31 @@ def _get_list(config: Config, args) -> int:
         _say(f"cannot read {args.file}: {error}")
         return 1
     problems = [f"{line}: unclear line" for line in unclear]
-    metadata = common.make_metadata(config)
     source = common.make_source(config)
     cover = common.make_cover(config)
     with Store(config.db_path) as store:
         for name, title in entries:
             label = f"{name} - {title}"
             try:
-                artist = search.resolve_artist(metadata, name)
-                found = [a for a in metadata.albums(artist) if match_key(a.title) == match_key(title)]
+                # nobody is waiting, so be patient; a fresh one each time, so that one
+                # busy spell does not send the rest of the list to the other catalogue
+                metadata = common.make_metadata(config, attempts=8)
+                try:
+                    artists = [search.resolve_artist(metadata, name)]
+                except search.ArtistNotResolved as error:  # the album may tell them apart
+                    artists = [a for a in error.candidates if match_key(a.name) == match_key(name)]
+                    if not artists:
+                        raise
+                found = [
+                    a
+                    for artist in artists
+                    for a in metadata.albums(artist)
+                    if match_key(a.title) == match_key(title)
+                ]
                 if len(found) != 1:
                     problems.append(f"{label}: {len(found)} albums with that title")
                     continue
-                if "phone" in set().union(*store.album_locations(found[0])):
+                if not args.again and "phone" in set().union(*store.album_locations(found[0])):
                     print(f"already have: {label} (on the phone)")
                     continue
                 if note := get.had_before(store, config.library_dir, found[0]):
@@ -183,6 +194,8 @@ def _get_list(config: Config, args) -> int:
                 tracks = metadata.tracks(found[0])
                 album, saved = get.save(store, found[0], tracks)
                 have = get.owned_tracks(store, config.library_dir)
+                if args.again:  # only the Mac counts; vanished files were just dropped
+                    have = {f.track_id for f in store.files("mac")}
                 if saved and all(t.id in have for t in saved):
                     print(f"already have: {label}")
                     continue
@@ -194,7 +207,7 @@ def _get_list(config: Config, args) -> int:
                 report = get.download_album(
                     source, cover, store, config.library_dir, album, saved,
                     ranked[0].matching, progress=_say,
-                    playlist_url=ranked[0].candidate.url,
+                    playlist_url=ranked[0].candidate.url, again=args.again,
                 )
                 if report.complete:
                     print(f"done: {label}")
@@ -202,7 +215,7 @@ def _get_list(config: Config, args) -> int:
                     problems.append(f"{label}: {len(report.failed)} tracks failed")
             except search.ArtistNotResolved:
                 problems.append(f"{label}: no single artist of that name")
-            except (MetadataError, SourceError) as error:
+            except Exception as error:  # one album must not end an unattended run
                 problems.append(f"{label}: {error}")
     for line in problems:
         print(f"not done: {line}")

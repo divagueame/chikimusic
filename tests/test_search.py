@@ -19,7 +19,7 @@ def run(tmp_path, monkeypatch, capsys):
     (tmp_path / "c.toml").write_text(f'db_path = "{tmp_path}/m.db"\n')
 
     def run(metadata, *argv):
-        monkeypatch.setattr(common, "make_metadata", lambda config: metadata)
+        monkeypatch.setattr(common, "make_metadata", lambda config, **_: metadata)
         code = cli.main(list(argv))
         return code, capsys.readouterr()
 

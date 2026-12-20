@@ -102,3 +102,15 @@ def test_two_processes_share_the_rate_limit(tmp_path):
     assert waits == []
     client().search_artists("b")
     assert waits == [pytest.approx(1.1)]
+
+
+def test_answers_are_kept_between_runs(tmp_path):
+    calls = []
+
+    def fetch(url, headers):
+        calls.append(url)
+        return 200, {"artists": [{"name": "A", "id": "1"}]}
+
+    for _ in range(2):
+        found = MusicBrainz("me", fetch, cache_dir=tmp_path / "catalogue").search_artists("a")
+    assert [a.name for a in found] == ["A"] and len(calls) == 1

@@ -5,7 +5,7 @@ from pathlib import Path
 
 from megam.config import Config
 from megam.db.store import Store
-from megam.usecases import phone
+from megam.usecases import library, phone
 
 from . import common
 
@@ -29,11 +29,12 @@ def add_commands(commands) -> None:
         ("download", _download, "copy from the phone to the Mac"),
     ):
         sub = command(name, run, help_)
-        sub.add_argument("artist")
+        sub.add_argument("artist", nargs=None if name == "download" else "?")
         sub.add_argument("album", nargs="?")
         sub.add_argument("--apply", action="store_true", help="do it; without it only preview")
         if name == "upload":
             sub.add_argument("--keep", action="store_true", help="keep the local files")
+            sub.add_argument("--all", action="store_true", help="every album on the Mac")
     command("duplicates", _duplicates, "list copies to delete by hand in VLC")
 
 
@@ -94,19 +95,31 @@ def _report(report: phone.CopyReport, apply: bool, verb: str) -> int:
 
 
 def _upload(config: Config, args) -> int:
+    if args.all == bool(args.artist):
+        print("megam: name an artist, or use --all", file=sys.stderr)
+        return 2
+    total = phone.CopyReport()
     with Store(config.db_path) as store:
-        report = phone.upload(
-            store,
-            common.make_device(config),
-            config.library_dir,
-            args.artist,
-            args.album,
-            args.apply,
-            args.keep,
-        )
-    if (report.planned or report.present) and not args.apply and not args.keep:
+        device = common.make_device(config)
+        names = [(args.artist, args.album)]
+        if args.all:
+            names = [
+                (h.artist, h.album)
+                for h in library.holdings(store)
+                if h.mac and h.artist and h.album
+            ]
+        for artist, album in names:
+            if args.all:
+                print(f"{artist} - {album}", file=sys.stderr, flush=True)
+            report = phone.upload(
+                store, device, config.library_dir, artist, album, args.apply, args.keep
+            )
+            total.matched += report.matched
+            for part in ("present", "planned", "verified", "kept"):
+                getattr(total, part).extend(getattr(report, part))
+    if (total.planned or total.present) and not args.apply and not args.keep:
         print("local copies are removed once verified on the phone (--keep to hold on to them)")
-    return _report(report, args.apply, "upload")
+    return _report(total, args.apply, "upload")
 
 
 def _download(config: Config, args) -> int:

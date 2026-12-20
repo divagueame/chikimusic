@@ -4,7 +4,7 @@ import logging
 from dataclasses import replace
 
 from megam.domain.match import match_key
-from megam.domain.models import Album, Artist, Track
+from megam.domain.models import Album, Artist, ArtistNotResolved, Track
 from megam.domain.ports import MetadataProvider
 
 from .musicbrainz import MetadataError
@@ -35,16 +35,26 @@ class Fallback:
             raise MetadataError(f"{self._failure}; and Deezer has {len(found)} {what}")
         return found[0]
 
-    def _same_artist(self, artist: Artist) -> Artist:
+    def _named(self, artist: Artist) -> list[Artist]:
+        """The second catalogue's artists of this name."""
         key = match_key(artist.name)
         found = [a for a in self._second.search_artists(artist.name) if match_key(a.name) == key]
-        return self._only(found, f"artists called {artist.name}")
+        if not found:
+            self._only(found, f"artists called {artist.name}")
+        return found
+
+    def _same_artist(self, artist: Artist) -> Artist:
+        found = self._named(artist)
+        if len(found) > 1:  # never guess: the user says which
+            raise ArtistNotResolved(artist.name, found)
+        return found[0]
 
     def _same_album(self, album: Album) -> Album:
         key = match_key(album.title)
-        found = [
+        found = [  # the album tells same-named artists apart
             a
-            for a in self._second.albums(self._same_artist(album.artist))
+            for artist in self._named(album.artist)
+            for a in self._second.albums(artist)
             if match_key(a.title) == key
         ]
         if len(found) > 1:

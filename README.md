@@ -61,6 +61,8 @@ uv run megam get album "Artist" "Title" --quality small   # or: quality = "small
 uv run megam phone sync                 # needs phone_host
 uv run megam phone export
 uv run megam phone upload "Artist" "Album"     # preview; --apply, --keep
+uv run megam phone upload --all --apply         # everything on the Mac
+uv run megam get list albums.txt --again        # also albums the phone already has
 uv run megam phone download "Artist" "Album"   # preview; --apply
 uv run megam phone duplicates
 uv run pytest -q
@@ -75,3 +77,13 @@ db_path = "~/.local/share/megam/megam.db"
 phone_host = "192.168.1.10"
 contact = "you@example.com"   # sent to MusicBrainz
 ```
+
+## Rebuilding the phone library
+
+1. `megam phone sync`, then `megam phone export albums.txt`.
+2. `megam get list albums.txt --again --quality small > rebuild.log`. Run it again to
+   continue; what is already on the Mac is skipped. Albums without an exact playlist are
+   listed in the log: get those one at a time with `get album`.
+3. Delete the music in VLC on the phone (this cannot be undone), then `megam phone sync`.
+4. `megam phone upload --all --apply`, with VLC open. Each Mac file goes once its copy is
+   verified. It takes hours for thousands of files; run it again to continue.

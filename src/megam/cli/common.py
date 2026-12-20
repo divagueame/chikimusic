@@ -9,9 +9,13 @@ from megam.adapters.youtube import YouTube
 from megam.config import Config
 
 
-def make_metadata(config: Config):
-    lock = config.db_path.with_name("musicbrainz.lock")
-    brainz = MusicBrainz(config.require("contact"), throttle_file=lock, attempts=3)
+def make_metadata(config: Config, attempts: int = 5):
+    brainz = MusicBrainz(
+        config.require("contact"),
+        throttle_file=config.db_path.with_name("musicbrainz.lock"),
+        attempts=attempts,
+        cache_dir=config.db_path.with_name("catalogue"),
+    )
     return Fallback(brainz, DeezerCatalog())
 
 

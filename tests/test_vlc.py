@@ -44,6 +44,15 @@ def test_unreachable():
         phone.list_files()
 
 
+def test_another_device_on_that_address_is_not_the_phone(vlc):
+    vlc.script = b"a router's admin page"
+    assert not Vlc(vlc.host).is_online()
+
+
+def test_a_mistyped_address_is_not_the_phone():
+    assert not Vlc("phone.local:eighty").is_online()
+
+
 def test_the_address_can_be_pasted_as_vlc_shows_it(vlc):
     assert Vlc(f"http://{vlc.host}/").is_online()
     assert Vlc(f" http://{vlc.host} ").list_files() == Vlc(vlc.host).list_files()

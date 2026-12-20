@@ -3,10 +3,10 @@
 import html
 import io
 import re
-import socket
 import unicodedata
 import urllib.request
 import uuid
+from http.client import HTTPException
 from pathlib import Path
 from urllib.parse import quote, unquote
 
@@ -39,12 +39,13 @@ class Vlc:
         return f"/download/{quote(file.path, safe='')}"
 
     def is_online(self) -> bool:
-        host, _, port = self._host.partition(":")
+        # any device can hold that address. main.js is VLC's upload script, and small:
+        # its home page and listing are megabytes, too heavy to ask for this often
         try:
-            socket.create_connection((host, int(port or 80)), timeout=2).close()
-        except OSError:
+            with self._request("/main.js", timeout=2) as response:
+                return b"upload.json" in response.read(BLOCK)
+        except (DeviceError, HTTPException, OSError):
             return False
-        return True
 
     def list_files(self) -> list[RemoteFile]:
         with self._request("/libMediaVLC.xml") as response:

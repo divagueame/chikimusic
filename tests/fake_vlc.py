@@ -18,6 +18,7 @@ class FakeVlc:
         self.truncate_uploads = False
         self.lose_uploads = False
         self.reads = 0  # downloads of file content
+        self.script = b"$.fileupload({url: 'upload.json'})"  # the page's main.js
         self.listing_lag = 0  # listings served before a new upload shows up
         self._late: list[list] = []
         phone = self
@@ -36,6 +37,8 @@ class FakeVlc:
                     self.wfile.write(body)
 
             def do_GET(self):
+                if self.path == "/main.js":
+                    return self._send(200, phone.script)
                 if self.path == "/libMediaVLC.xml":
                     body = phone.listing().encode()
                     phone.catch_up()

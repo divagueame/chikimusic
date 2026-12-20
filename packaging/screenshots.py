@@ -85,6 +85,7 @@ def script(language: str, scene: str) -> str:
                   "setTimeout(()=>document.activeElement.blur(),300)},300)",
         # headless never says what is on screen, so the covers are asked for by hand
         "library": "$('go-library').click();setTimeout(()=>document.querySelectorAll('#content .art-box').forEach(b=>b.show()),500)",
+        "phone": "$('phone').click();setTimeout(()=>document.querySelectorAll('#content .art-box').forEach(b=>b.show()),900)",
         "downloads": "$('go-downloads').click()",
     }[scene]
     return f"""<script>
@@ -106,12 +107,12 @@ def main(target: Path) -> None:
     target.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as work:
         for language in LANGUAGES:
-            for scene in ("albums", "library", "downloads"):
+            for scene in ("albums", "library", "phone", "downloads"):
                 html = Path(work) / f"{language}-{scene}.html"
                 html.write_text(page().replace("<style>", script(language, scene) + "<style>", 1))
                 subprocess.run(
                     [CHROME, "--headless=new", "--disable-gpu", f"--user-data-dir={work}/chrome",
-                     "--hide-scrollbars", f"--window-size=1000,{760 if scene == 'library' else 580}", "--force-device-scale-factor=1.6",
+                     "--hide-scrollbars", f"--window-size=1000,{760 if scene in ('library', 'phone') else 580}", "--force-device-scale-factor=1.6",
                      "--virtual-time-budget=4000", f"--screenshot={target / f'{language}-{scene}.png'}",
                      html.as_uri()],
                     check=True, capture_output=True, timeout=60,

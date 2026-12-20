@@ -79,7 +79,8 @@ const HINTS = {
   songs: "Arrows to move  ·  Enter to play or find  ·  P to pause  ·  R if it is the wrong song  ·  Esc to go back",
   playing: "Arrows to move  ·  Enter to play  ·  P to pause  ·  Esc to go back",
   video: "Enter to download it  ·  Esc to go back",
-  library: "Arrows to move  ·  Space to select  ·  Enter for the songs  ·  Esc to go back",
+  library: "Arrows to move  ·  Enter to play  ·  Esc to go back",
+  phone: "Arrows to move  ·  Space to select  ·  Enter for the songs  ·  Esc to go back",
   duplicates: "Delete the extra ones in VLC. Esc to go back",
   suspects: "Same songs under different names: download them again to check. Esc to go back",
 };
@@ -613,13 +614,49 @@ async function toComputer(pairs) {
 const onPhone = r => r.both >= r.computer ? t("\u2713 on phone too")
   : r.both ? t("{n} of {all} on phone", { n: r.both, all: r.computer }) : t("not on phone");
 
+// the Library is for playing what is on this computer
 async function library() {
   $("heading").textContent = t("Library");
   $("hint").textContent = t(HINTS.library);
   $("filter").hidden = false;
   $("more").hidden = false;
+  $("duplicates").hidden = true;
+  $("suspects").hidden = false;
+  const rows = (await api().library()).filter(r => r.computer);
+  if (!rows.length) return say(t("Nothing here yet. Search an artist to start."));
+  const row = r => {
+    const picture = art(r.artist, r.album);
+    seenCovers.observe(picture);
+    const node = el("button", { className: "row" }, picture,
+      el("span", { className: "what" },
+        el("b", { textContent: r.album }),
+        el("small", { textContent: `${r.artist}  ·  ${t(r.computer > 1 ? "{n} songs" : "{n} song", { n: r.computer })}` })));
+    node.open = node.onclick = () => playAlbum(r);
+    return el("div", { className: "entry" }, node,
+      el("button", { className: "quiet side", textContent: "\u25b6\ufe0e", title: t("Play"), tabIndex: -1, onclick: node.open }),
+      el("button", { className: "quiet side", textContent: t("Songs"), tabIndex: -1, onclick: () => openSongs(r) }));
+  };
+  const draw = () => {
+    const wanted = $("filter").value.trim().toLowerCase();
+    const shown = rows.filter(r => `${r.artist} ${r.album}`.toLowerCase().includes(wanted));
+    seenCovers.disconnect();
+    $("content").replaceChildren(shown.length ? el("div", { className: "list" }, ...shown.map(row))
+      : el("p", { className: "empty", textContent: t("Nothing matches.") }));
+  };
+  $("filter").oninput = draw;
+  draw();
+}
+
+// moving music to the iPhone, apart from playing it
+async function phoneScreen() {
+  $("heading").textContent = t("Phone");
+  $("hint").textContent = t(HINTS.phone);
+  $("filter").hidden = false;
+  $("more").hidden = false;
+  $("duplicates").hidden = false;
+  $("suspects").hidden = true;
+  const online = phoneSet && await checkPhone();
   const rows = await api().library();
-  if (!rows.length && !phoneSet) return say(t("Nothing here yet. Search an artist to start."));
   const pair = r => [r.artist, r.album];
   const chosen = side => [...selected].filter(k => k[0] === side).map(k => pair(rows[k.slice(1)]));
   const waiting = rows.filter(r => r.computer && r.both < r.computer);
@@ -649,6 +686,9 @@ async function library() {
         el("small", { textContent: bytes ? megabytes(bytes) : "" })),
       button(t("Send to phone \u2192"), () => copyToPhone(waiting.map(pair)), true));
   };
+  const intro = el("p", { className: "intro" },
+    t("Send albums to your iPhone through VLC, a free app. Keep VLC open on the phone while sending."),
+    phoneSet ? el("b", { className: online ? "ok" : "", textContent: t(online ? "Your phone is ready" : "Phone not reachable: open VLC and turn on WiFi Sharing") }) : null);
   const row = (side, index) => {
     const r = rows[index], key = side + index, mine = side === "c";
     const songs = mine ? r.computer : r.phone;
@@ -670,7 +710,6 @@ async function library() {
       update();
     };
     return el("div", { className: "entry" }, node,
-      mine ? el("button", { className: "quiet side", textContent: "\u25b6\ufe0e", title: t("Play"), tabIndex: -1, onclick: () => playAlbum(r) }) : null,
       el("button", { className: "quiet side", textContent: t("Songs"), tabIndex: -1, onclick: node.open }));
   };
   const column = (title, side, field, wanted, empty, extra) => {
@@ -685,7 +724,7 @@ async function library() {
   const draw = () => {
     const wanted = $("filter").value.trim().toLowerCase();
     seenCovers.disconnect();
-    $("content").replaceChildren(...[summary(), el("div", { className: "columns" },
+    $("content").replaceChildren(...[intro, summary(), el("div", { className: "columns" },
       column("\ud83d\udcbb " + t("On this computer"), "c", "computer", wanted, t("Nothing waiting here.")),
       column("\ud83d\udcf1 " + t("On your phone"), "p", "phone", wanted,
         phoneSet ? t("Press Refresh to read the phone.") : t("Set up your phone in \u2699 Settings."),
@@ -764,14 +803,11 @@ $("settings").onclose = async () => {
 
 async function checkPhone() {
   const online = await api().phone_online();
-  $("phone").hidden = online === null;
   $("phone").classList.toggle("online", !!online);
   $("phone").title = t(online ? "Your phone is ready" : "Phone not reachable: open VLC and turn on WiFi Sharing");
+  return !!online;
 }
-$("phone").onclick = async () => {
-  await checkPhone();
-  say($("phone").title);
-};
+$("phone").onclick = () => { if (!working) { history = [home]; screen(phoneScreen); } };
 
 // -- header --
 

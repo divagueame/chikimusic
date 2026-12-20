@@ -181,5 +181,7 @@
  "Ocean": "Океан",
  "Forest": "Ліс",
  "Sunset": "Захід сонця",
- "Paper": "Папір"
+ "Paper": "Папір",
+ "Arrows to move  ·  Enter to play  ·  Esc to go back": "Стрілки: рух  ·  Enter: слухати  ·  Esc: назад",
+ "Send albums to your iPhone through VLC, a free app. Keep VLC open on the phone while sending.": "Надсилай альбоми на iPhone через VLC, безкоштовний застосунок. Тримай VLC відкритим на телефоні під час надсилання."
 }

@@ -12,7 +12,7 @@ from megam.db.store import Store
 from megam.domain.filenames import mac_path, unique_name
 from megam.domain.match import match_key
 from megam.domain.matching import Matching
-from megam.domain.models import Album, SourceTrack, Tags, Track
+from megam.domain.models import Album, SourceBlocked, SourceTrack, Tags, Track
 from megam.domain.ports import AudioSource, CoverProvider
 
 from .jobs import job
@@ -218,7 +218,7 @@ def download_album(
                     downloaded_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 )
                 report.downloaded.append(track)
-            except InterruptedError:
+            except (InterruptedError, SourceBlocked):
                 raise
             except Exception as error:  # record it and carry on with the next track
                 report.failed.append((track, str(error)))

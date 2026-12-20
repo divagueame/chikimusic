@@ -1,6 +1,7 @@
 """Playlists and audio from YouTube through yt-dlp. Audio is kept as it comes."""
 
 import hashlib
+import re
 import shutil
 from collections.abc import Callable
 from pathlib import Path
@@ -8,10 +9,17 @@ from urllib.parse import quote_plus
 
 import yt_dlp
 
-from megam.domain.models import Candidate, Downloaded, SourceTrack
+from megam.domain.models import Candidate, Downloaded, SourceBlocked, SourceTrack
 
 PLAYLIST_SEARCH = "https://www.youtube.com/results?sp=EgIQAw%253D%253D&search_query="
-_QUIET = {"quiet": True, "no_warnings": True, "noprogress": True}
+# YouTube allows a guest about 300 songs an hour, so requests and downloads are spaced out
+_QUIET = {"quiet": True, "no_warnings": True, "noprogress": True, "sleep_interval_requests": 0.75}
+_SPACING = {"sleep_interval": 5, "max_sleep_interval": 10}  # seconds before each download
+_BLOCKED = re.compile(
+    r"HTTP Error 429|Too Many Requests|confirm you.{1,3}re not a bot|rate.?limit"
+    r"|content isn.{1,3}t available, try again later",
+    re.I,
+)
 _GONE = ("[Private video]", "[Deleted video]")
 ATTEMPTS = 3
 # as YouTube offers it, never re-encoded: about 128 kbps, or about 48 kbps at a third the size
@@ -25,6 +33,14 @@ class SourceError(Exception):
     pass
 
 
+class _Blocked(SourceError, SourceBlocked):
+    pass
+
+
+def _failure(error: Exception) -> SourceError:
+    return (_Blocked if _BLOCKED.search(str(error)) else SourceError)(str(error))
+
+
 class YouTube:
     def __init__(self, ydl=yt_dlp.YoutubeDL, quality: str = "best"):
         self._ydl, self._quality = ydl, quality
@@ -34,7 +50,7 @@ class YouTube:
             with self._ydl(_QUIET | {"extract_flat": True} | options) as ydl:
                 info = ydl.extract_info(url, download=False)
         except yt_dlp.utils.YoutubeDLError as error:
-            raise SourceError(str(error)) from error
+            raise _failure(error) from error
         return [
             e
             for e in (info or {}).get("entries", [])
@@ -79,7 +95,7 @@ class YouTube:
             if cancelled():
                 raise yt_dlp.utils.DownloadCancelled
 
-        options = _QUIET | {
+        options = _QUIET | _SPACING | {
             "format": FORMATS[self._quality],
             "paths": {"home": str(work)},
             "outtmpl": "%(id)s.%(ext)s",
@@ -96,8 +112,9 @@ class YouTube:
             except yt_dlp.utils.DownloadCancelled as error:
                 raise InterruptedError("cancelled") from error
             except yt_dlp.utils.YoutubeDLError as error:
-                if attempt == ATTEMPTS:
-                    raise SourceError(str(error)) from error
+                failure = _failure(error)
+                if attempt == ATTEMPTS or isinstance(failure, SourceBlocked):
+                    raise failure from error
         result = info["requested_downloads"][0]
         finished = Path(result["filepath"])
         target = folder / finished.name

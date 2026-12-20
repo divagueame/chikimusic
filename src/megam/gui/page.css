@@ -103,3 +103,5 @@ dialog div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18p
 .card .queued { color: var(--accent); }
 .entry { display: flex; align-items: center; gap: 6px; }
 .entry .remove { color: var(--dim); }
+#phone i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: currentColor; opacity: .35; }
+#phone.online i { background: #2ecc71; opacity: 1; }

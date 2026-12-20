@@ -4,7 +4,7 @@ import pytest
 import yt_dlp
 
 from megam.adapters.youtube import SourceError, YouTube
-from megam.domain.models import Candidate, SourceTrack
+from megam.domain.models import Candidate, SourceBlocked, SourceTrack
 from megam.domain.ports import AudioSource
 
 TRACK = SourceTrack("https://www.youtube.com/watch?v=abc", "t")
@@ -125,3 +125,28 @@ def test_videos_are_searched_one_song_each():
 
     (found,) = YouTube(Ydl).search_videos("a song")
     assert asked == ["ytsearch8:a song"] and found.tracks[0].duration == 3
+
+
+def test_a_block_is_not_hammered(tmp_path):
+    ydl, calls = fake(error=yt_dlp.utils.DownloadError("Sign in to confirm you’re not a bot"))
+    with pytest.raises(SourceBlocked):
+        YouTube(ydl).download(SourceTrack("u", "One"), tmp_path, lambda: False)
+    assert calls.count("u") == 1  # not tried three times
+
+
+def test_downloads_are_spaced_out(tmp_path):
+    seen = []
+
+    class Ydl:
+        def __init__(self, options):
+            seen.append(options)
+
+        def __enter__(self):
+            raise yt_dlp.utils.DownloadError("nope")
+
+        def __exit__(self, *_):
+            pass
+
+    with pytest.raises(SourceError):
+        YouTube(Ydl).download(SourceTrack("u", "One"), tmp_path, lambda: False)
+    assert seen[0]["sleep_interval"] >= 5 and seen[0]["sleep_interval_requests"] > 0

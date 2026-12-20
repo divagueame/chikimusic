@@ -83,3 +83,7 @@ class ArtistNotResolved(Exception):
     def __init__(self, name: str, candidates: list[Artist]):
         super().__init__(name)
         self.name, self.candidates = name, candidates
+
+
+class SourceBlocked(Exception):
+    """The source is refusing us for a while: asking again only makes it longer."""

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from megam.domain.match import match_key
 from megam.domain.matching import CLOSE, Matching, match_tracks
-from megam.domain.models import Album, Candidate, Track
+from megam.domain.models import Album, Candidate, SourceBlocked, Track
 from megam.domain.ports import AudioSource
 
 log = logging.getLogger(__name__)
@@ -46,6 +46,8 @@ def rank_candidates(
     for found in sorted(found_all, key=lambda c: -_promise(c, album))[:fetch]:
         try:
             ranked.append(rank(source.with_tracks(found), album, tracks))
+        except SourceBlocked:
+            raise
         except Exception as error:  # one broken playlist must not lose the others
             log.warning("skipped playlist %s: %s", found.url, error)
     return sorted(ranked, key=lambda r: -r.score)

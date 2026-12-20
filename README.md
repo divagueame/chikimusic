@@ -59,6 +59,7 @@ uv run megam titles                     # preview removing "-1" from titles; --a
 uv run megam suspects                   # albums holding the same songs: likely wrong downloads
 uv run megam gui                        # Mega Music, the window: search, download, discover, library
                                            # albums not finished when you close it resume next time
+                                           # pauses for 30 min by itself if YouTube refuses
 uv run megam tui                        # Get (offers to copy to the phone), Library, Jobs; Escape cancels
 uv run megam status
 uv run megam get album "Artist" "Title" --again   # also tracks already on the phone

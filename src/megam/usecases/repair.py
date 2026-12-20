@@ -2,7 +2,7 @@
 
 from megam.domain.match import match_key
 from megam.domain.matching import CLOSE, Matching, Pair, match_tracks
-from megam.domain.models import Album, Candidate, Track
+from megam.domain.models import Album, Candidate, SourceBlocked, Track
 from megam.domain.ports import AudioSource
 
 SURE = 0.95  # so close that it need not say who is playing
@@ -37,6 +37,8 @@ def fetch_alone(source: AudioSource, album: Album, track: Track, fetch) -> tuple
     """
     try:
         found = find_song(source, album, track)
+    except SourceBlocked:
+        raise
     except Exception:  # the search failing leaves it for the user
         return [], False
     for video, score in closest(album, track, found)[:3]:

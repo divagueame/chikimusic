@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 from contextlib import suppress
 from dataclasses import asdict, dataclass, field, replace
 from itertools import count
@@ -19,8 +20,11 @@ from megam.cli import common
 from megam.config import Config
 from megam.db.store import Store
 from megam.domain.match import match_key
-from megam.domain.models import Album, Artist, Track
+from megam.domain.models import Album, Artist, SourceBlocked, Track
 from megam.usecases import discover, get, library, phone, playlists, repair, search
+
+PAUSE = 30 * 60  # seconds to leave YouTube alone once it refuses
+
 
 def open_in_file_manager(path: Path) -> None:
     if sys.platform == "win32":
@@ -184,6 +188,7 @@ class Api:
         self._status = {}
         self._report()
         self._project, self._run = Path(__file__).resolve().parents[3], subprocess.run
+        self._pause, self._blocked, self._resume = PAUSE, "", threading.Event()
         self._queue_file = config.db_path.with_suffix(".queue.json")
         self._load()
 
@@ -217,11 +222,21 @@ class Api:
         with self._lock:
             items = [item.shown() for item in self._queue]
         copy = dict(self._copy_status)
-        return self._status | {"items": items, "copy": copy, "playing": self._playing()}
+        return self._status | {"items": items, "copy": copy, "playing": self._playing(),
+                                "blocked": self._blocked}
 
     def cancel(self) -> None:
         """Stop the copy, or the lookup on screen; downloads are removed one by one."""
         self._cancel.set()
+
+    def phone_online(self) -> bool | None:
+        """None: no phone set up. Else whether VLC's WiFi sharing answers."""
+        if not self._config.phone_host:
+            return None
+        try:
+            return self._make_device(self._config).is_online()
+        except (OSError, ValueError):  # a mistyped address is not reachable either
+            return False
 
     # -- settings --
 
@@ -304,10 +319,13 @@ class Api:
         """Add albums on screen to the queue. Returns how many were not already there."""
         added = 0
         with self._lock:
-            already = {i.album.ref or i.album.title for i in self._queue if i.pending}
             for index in indices:
                 album = self._albums[index]
-                if (album.ref or album.title) not in already:
+                key = album.ref or album.title
+                listed = [i for i in self._queue if (i.album.ref or i.album.title) == key]
+                if not any(i.pending for i in listed):
+                    for item in listed:  # one row per album: asking again replaces it
+                        self._queue.remove(item)
                     self._queue.append(Item(next(self._ids), album, again))
                     added += 1
             self._save()
@@ -329,7 +347,9 @@ class Api:
                     self._worker = None
                     break
                 item.state, item.note = "searching", "finding the songs"
-            self._fetch(item)
+            if not self._fetch(item):
+                self._wait_out_the_block(item)
+                continue
             worked.append(item)
             with self._lock:
                 self._save()
@@ -337,6 +357,19 @@ class Api:
             summary = _summary([i for i in self._queue if i in worked])
         if summary:
             self._notify(summary)
+
+    def _wait_out_the_block(self, item: Item) -> None:
+        item.state, item.note = "waiting", ""
+        until = time.strftime("%H:%M", time.localtime(time.time() + self._pause))
+        self._blocked = f"YouTube is refusing for now. Trying again at {until}."
+        self._resume.clear()
+        self._notify(self._blocked)
+        self._resume.wait(self._pause)
+        self._blocked = ""
+
+    def resume(self) -> None:
+        """Try now instead of waiting."""
+        self._resume.set()
 
     def _item(self, ident: int) -> Item | None:
         return next((i for i in self._queue if i.id == ident), None)
@@ -394,16 +427,20 @@ class Api:
         with self._lock:
             self._queue = [i for i in self._queue if i.state != "done"]
 
-    def _fetch(self, item: Item) -> None:
+    def _fetch(self, item: Item) -> bool:
+        """False: blocked, so the album still has to be done."""
         try:
             if item.picked:
                 self._fetch_picked(item)
             else:
                 self._fetch_album(item)
+        except SourceBlocked:
+            return False
         except InterruptedError:
             item.state, item.note = "failed", "cancelled"
         except Exception as error:  # one album must not stop the queue
             item.state, item.note = "failed", _reason(error)
+        return True
 
     def _fetch_album(self, item: Item) -> None:
         config = self._config

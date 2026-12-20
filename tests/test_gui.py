@@ -1,4 +1,5 @@
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -6,7 +7,7 @@ import pytest
 from megam import config as settings
 from megam.adapters.vlc import Vlc
 from megam.config import Config
-from megam.domain.models import Candidate, SourceTrack
+from megam.domain.models import Candidate, SourceBlocked, SourceTrack
 from megam.gui.api import Api
 from megam.gui.app import page
 from tests.fakes import FakeCover, FakeMetadata
@@ -294,3 +295,45 @@ def test_updating_the_downloader_reports_the_versions(tmp_path, make_audio):
     api._project, api._run = tmp_path, run
     assert "1.0 to 2.0" in api.update_downloader()
     assert ran == [["lock", "--upgrade-package", "yt-dlp"], ["sync"]]
+
+
+def test_asking_again_never_lists_an_album_twice(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    api.download([0], True)
+    finish(api)
+    assert len(api.status()["items"]) == 1
+
+
+def test_the_queue_waits_when_youtube_blocks_and_carries_on(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    source = api._make_source(None)
+    good, calls = source.download, []
+
+    def blocked_once(track, folder, cancelled):
+        calls.append(1)
+        if len(calls) == 1:
+            raise SourceBlocked("HTTP Error 429")
+        return good(track, folder, cancelled)
+
+    source.download = blocked_once
+    api._pause = 30  # not waited for: "resume" cuts it short
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    for _ in range(500):
+        if api.status()["blocked"]:
+            break
+        time.sleep(0.01)
+    assert api.status()["blocked"] and api.status()["items"][0]["state"] == "waiting"
+    api.resume()
+    finish(api)
+    assert api.status()["items"][0]["state"] == "done" and not api.status()["blocked"]
+
+
+def test_the_header_says_whether_the_phone_is_there(tmp_path, make_audio, vlc):
+    assert make(tmp_path, make_audio).phone_online() is None  # no phone set up
+    assert make(tmp_path, make_audio, vlc).phone_online() is True

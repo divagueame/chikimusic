@@ -7,7 +7,7 @@ from pathlib import Path
 from megam.config import Config
 from megam.db.store import Store
 from megam.domain.match import match_key
-from megam.domain.models import Candidate
+from megam.domain.models import Candidate, SourceBlocked
 from megam.usecases import batch, get, playlists, repair, search
 
 from . import common
@@ -221,6 +221,9 @@ def _get_list(config: Config, args) -> int:
                     problems.append(f"{label}: missing {', '.join(lost)}")
                 else:
                     print(f"done: {label}")
+            except SourceBlocked:
+                problems.append(f"{label}: YouTube is refusing for now; stopped. Run this again later")
+                break
             except search.ArtistNotResolved:
                 problems.append(f"{label}: no single artist of that name")
             except Exception as error:  # one album must not end an unattended run

@@ -111,7 +111,7 @@ def main(target: Path) -> None:
                 html.write_text(page().replace("<style>", script(language, scene) + "<style>", 1))
                 subprocess.run(
                     [CHROME, "--headless=new", "--disable-gpu", f"--user-data-dir={work}/chrome",
-                     "--hide-scrollbars", "--window-size=1000,580", "--force-device-scale-factor=1.6",
+                     "--hide-scrollbars", f"--window-size=1000,{760 if scene == 'library' else 580}", "--force-device-scale-factor=1.6",
                      "--virtual-time-budget=4000", f"--screenshot={target / f'{language}-{scene}.png'}",
                      html.as_uri()],
                     check=True, capture_output=True, timeout=60,

@@ -85,6 +85,7 @@ main { height: 100%; overflow: auto; padding: 18px 24px 24px; }
 .row.waiting .other { color: var(--accent); font-weight: 600; }
 #title-row { display: flex; align-items: center; gap: 10px; }
 h1 { flex: 1; margin: 0; font-size: 22px; }
+#similar { color: var(--accent); font-weight: 600; white-space: nowrap; }
 #status { color: var(--dim); margin: 6px 0 14px; white-space: pre-line; min-height: 1.45em; }
 #filter { max-width: 420px; margin-bottom: 14px; }
 

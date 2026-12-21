@@ -82,6 +82,7 @@ const HINTS = {
   library: "Arrows to move  ·  Enter to play  ·  Esc to go back",
   phone: "Arrows to move  ·  Space to select  ·  Enter for the songs  ·  Esc to go back",
   duplicates: "Delete the extra ones in VLC. Esc to go back",
+  similar: "Pick one to see their albums. Esc to go back",
   suspects: "Same songs under different names: download them again to check. Esc to go back",
 };
 
@@ -101,6 +102,7 @@ function redraw() {
   $("filter").hidden = true;
   $("more").hidden = true;
   $("more").open = false;
+  $("similar").hidden = true;
   say("");
   actions();
   $("back").hidden = history.length < 2;
@@ -292,7 +294,7 @@ function artists(found, describe = fans) {
     $("hint").textContent = t(HINTS.artists);
     if (!found.length) return say(t("No artist found. Check the spelling."));
     const grid = el("div", { className: "grid artists" }, ...found.map((artist, index) =>
-      el("button", { className: "card", onclick: () => openArtist(index, artist.name) },
+      el("button", { className: "card", onclick: () => openArtist(artist.index ?? index, artist.name) },
         image(artist.picture, "art"),
         el("b", { textContent: artist.name }),
         el("small", { textContent: describe(artist.note) }))));
@@ -322,12 +324,29 @@ async function discover(replace = false) {
 async function openArtist(index, name) {
   if (working) return;
   const found = await busy(t("Loading the albums of {name}...", { name }), () => api().albums(index));
-  if (found) screen(albums(name, found));
+  if (found) screen(albums(name, found, index));
 }
 
-function albums(name, found) {
+// from an artist to others like them, and on from there
+async function similar(index, name) {
+  if (working) return;
+  const found = await busy(t("Finding artists like {name}...", { name }), () => api().similar(index));
+  if (!found) return;
+  const draw = artists(found);
+  screen(() => {
+    draw();
+    $("heading").textContent = t("Like {name}", { name });
+    $("hint").textContent = t(HINTS.similar);
+    if (!found.length) say(t("No similar artists found."));
+  });
+}
+
+function albums(name, found, index) {
   const draw = () => {
     $("heading").textContent = name;
+    $("similar").hidden = false;
+    $("similar").textContent = t("✦ More like {name}", { name });
+    $("similar").onclick = () => similar(index, name);
     $("hint").textContent = t(HINTS.albums);
     if (!found.length) return say(t("No albums found."));
     const main = found.map((a, i) => i).filter(i => found[i].type !== "EP");

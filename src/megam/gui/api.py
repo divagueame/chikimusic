@@ -338,6 +338,24 @@ class Api:
         return [{"name": a.name, "note": why, "picture": a.picture} for a, why in found]
 
     @_task
+    def similar(self, index: int) -> list[dict]:
+        """Artists like one on screen, those you have last. Added to the list, so the
+        screens behind keep their numbers."""
+        artist = self._artists[index]
+        self._report(self._t("Finding artists like {name}...", name=artist.name))
+        found = self._metadata.related(artist) if hasattr(self._metadata, "related") else []
+        with Store(self._config.db_path) as store:
+            owned = {match_key(h.artist) for h in library.holdings(store) if h.artist}
+        found = sorted(found, key=lambda a: match_key(a.name) in owned)
+        start = len(self._artists)
+        self._artists += found
+        return [
+            {"name": a.name, "picture": a.picture, "index": start + n,
+             "note": self._t("✓ In your library") if match_key(a.name) in owned else a.disambiguation}
+            for n, a in enumerate(found)
+        ]
+
+    @_task
     def albums(self, index: int) -> list[dict]:
         artist = self._artists[index]
         self._report(self._t("Loading the albums of {name}...", name=artist.name))

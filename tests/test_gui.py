@@ -9,7 +9,7 @@ import pytest
 from megam import config as settings
 from megam.adapters.vlc import Vlc
 from megam.config import Config
-from megam.domain.models import Candidate, SourceBlocked, SourceTrack
+from megam.domain.models import Artist, Candidate, SourceBlocked, SourceTrack
 from megam.gui import api as gui_api
 from megam.gui.api import Api
 from megam.gui.app import page
@@ -260,6 +260,23 @@ def test_discover_opens_like_a_search(tmp_path, make_audio):
     api._make_metadata = lambda c: FakeMetadata(albums=[ALBUM], popular=[ARTIST])
     assert api.discover() == [{"name": "A", "note": "Popular now", "picture": ""}]
     assert api.albums(0)[0]["title"] == ALBUM.title
+
+
+
+def test_more_like_an_artist_keeps_the_search_behind_it_working(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    like = [Artist("C", disambiguation="Deezer, 9 fans"), Artist("A", mbid="a")]
+    api._make_metadata = lambda c: FakeMetadata([ARTIST], [ALBUM], [Track("One", 1, duration=1)], related={"A": like})
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)  # now A is in the library
+    assert api.similar(0) == [
+        {"name": "C", "note": "Deezer, 9 fans", "picture": "", "index": 1},
+        {"name": "A", "note": "✓ In your library", "picture": "", "index": 2},
+    ]
+    assert api.albums(0)[0]["title"] == ALBUM.title  # back on the search, A is still A
+    assert api._artists[1].name == "C"
 
 
 class Process:

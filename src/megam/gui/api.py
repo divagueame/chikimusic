@@ -541,10 +541,12 @@ class Api:
     def _download_songs(
         self, item: Item, store, tracks, matching, url, replace=frozenset()
     ) -> get.Report:
-        before = item.got
+        before, started = item.got, []
 
         def progress(message: str) -> None:
-            item.done, item.note = item.got, message.split(" ", 2)[-1]
+            # each song starting means the one before is over; failures are taken off at the end
+            item.done, item.note = before + len(started), message.split(" ", 2)[-1]
+            started.append(message)
 
         def cancelled() -> bool:
             return item.cancel.is_set()

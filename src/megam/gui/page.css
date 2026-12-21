@@ -122,6 +122,9 @@ h3 { margin: 26px 0 10px; font-size: 13px; text-transform: uppercase; letter-spa
 .row[aria-pressed=true] { border-color: var(--accent); }
 .bar { height: 5px; border-radius: 3px; background: var(--line); margin-top: 6px; overflow: hidden; }
 .bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent2)); }
+.bar.busy i { width: 30%; animation: busy 1.2s ease-in-out infinite alternate; }  /* still finding the songs */
+@keyframes busy { to { margin-left: 70%; } }
+@media (prefers-reduced-motion: reduce) { .bar.busy i { animation: none; width: 100%; opacity: .4; } }
 .badge { font-size: 12px; color: var(--dim); white-space: nowrap; }
 .badge.done { color: var(--good); }
 .badge.failed { color: var(--accent2); }

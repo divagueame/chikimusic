@@ -458,3 +458,19 @@ def test_a_finished_album_goes_to_the_phone_only_if_asked(tmp_path, make_audio, 
     finish(api)
     assert len(vlc.files) == 1 - on_computer
     assert len(list((tmp_path / "music").rglob("*.m4a"))) == on_computer
+
+
+def test_the_count_moves_song_by_song(tmp_path, make_audio):
+    api = make(tmp_path, make_audio, tracks=("One", "Two", "Three"))
+    source = api._make_source(None)
+    source.candidates = [
+        Candidate("p", "B [full]", tracks=tuple(SourceTrack(f"u{n}", t, 1) for n, t in enumerate(("One", "Two", "Three"))))
+    ]
+    seen, download = [], source.download
+    source.download = lambda *a: seen.append(api.status()["items"][0]["done"]) or download(*a)
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    assert seen == [0, 1, 2]
+    assert api.status()["items"][0]["done"] == 3

@@ -435,7 +435,8 @@ function showQueue() {
       el("span", { className: "what" },
         el("b", { textContent: item.title }),
         el("small", { textContent: [item.artist, item.note].filter(Boolean).join("  ·  ") }),
-        item.state === "downloading" ? el("span", { className: "bar" }, el("i", { style: `width:${share}%` })) : null),
+        item.state === "downloading" ? el("span", { className: "bar" }, el("i", { style: `width:${share}%` }))
+          : item.state === "searching" ? el("span", { className: "bar busy" }, el("i")) : null),
       el("span", { className: `badge ${item.state}`, textContent: item.state === "downloading" ? `${item.done}/${item.total}` : t(STATES[item.state]) }));
     row.dataset.id = item.id;
     row.onclick = () => songs(item.id, item.title);

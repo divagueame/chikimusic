@@ -474,3 +474,16 @@ def test_the_count_moves_song_by_song(tmp_path, make_audio):
     finish(api)
     assert seen == [0, 1, 2]
     assert api.status()["items"][0]["done"] == 3
+
+
+def test_the_count_includes_the_songs_already_had(tmp_path, make_audio):
+    api, item = fetch_two_songs(tmp_path, make_audio, [])  # One is had, Two is not found
+    source = api._make_source(None)
+    source.candidates = [Candidate("p", "B [full]", tracks=(SourceTrack("u1", "One", 1), SourceTrack("u2", "Two", 1)))]
+    seen, download = [], source.download
+    source.download = lambda *a: seen.append(api.status()["items"][0]["done"]) or download(*a)
+    api.retry(item["id"])
+    finish(api)
+    assert seen == [1]
+    shown = api.status()["items"][0]
+    assert (shown["done"], shown["total"], shown["state"]) == (2, 2, "done")

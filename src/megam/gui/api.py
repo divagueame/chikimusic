@@ -522,7 +522,8 @@ class Api:
             owned = get.owned_tracks(store, config.library_dir)
             if item.again:
                 owned = {f.track_id for f in store.files("mac")}
-            item.total = sum(t.id not in owned for t in tracks)
+            # the whole album, so what was had before (say, before a restart) shows as done
+            item.total, item.done = len(tracks), sum(t.id in owned for t in tracks)
             item.saved, item.missing = album, []
             if url:
                 self._download_songs(item, store, tracks, matching, url)
@@ -541,7 +542,7 @@ class Api:
     def _download_songs(
         self, item: Item, store, tracks, matching, url, replace=frozenset()
     ) -> get.Report:
-        before, started = item.got, []
+        before, started = item.done, []
 
         def progress(message: str) -> None:
             # each song starting means the one before is over; failures are taken off at the end
@@ -567,8 +568,8 @@ class Api:
         )
         if report.failed:
             item.error = _reason(report.failed[-1][1])
-        item.got = before + len(report.downloaded)
-        item.done = item.got
+        item.got += len(report.downloaded)
+        item.done = before + len(report.downloaded)
         return report
 
     def _find_alone(self, item: Item, store, tracks, track) -> bool:
@@ -584,7 +585,7 @@ class Api:
 
     def _fetch_picked(self, item: Item) -> None:
         item.state, item.error = "downloading", ""
-        item.total = item.got + len(item.picked)
+        item.done, item.total = item.got, item.got + len(item.picked)
         replaced, kept = [], []  # wrong songs: swapped, and those that could not be
         with Store(self._config.db_path) as store:
             tracks = store.tracks(item.saved.id)

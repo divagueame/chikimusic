@@ -24,6 +24,7 @@ class Album:
     id: int | None = None
     ref: str = ""  # as Artist.ref
     picture: str = field(default="", compare=False)  # its cover, as Artist.picture
+    fans: int = field(default=0, compare=False)  # Deezer's count, to tell the best known; not stored
 
 
 @dataclass(frozen=True)

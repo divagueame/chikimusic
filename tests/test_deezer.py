@@ -29,7 +29,7 @@ def test_artists_albums_and_tracks():
         },
         {
             "data": [
-                {"id": 2, "title": "Later", "release_date": "2011-02-18", "record_type": "album"},
+                {"id": 2, "title": "Later", "release_date": "2011-02-18", "record_type": "album", "fans": 7},
                 {"id": 3, "title": "A single", "release_date": "2008-01-01", "record_type": "single"},
             ],
             "next": "https://api.deezer.com/artist/399/albums?index=2",
@@ -41,9 +41,9 @@ def test_artists_albums_and_tracks():
     (artist,) = deezer.search_artists("Radiohead")
     assert (artist.ref, artist.mbid, artist.disambiguation) == ("dz:399", None, "Deezer, 5 fans")
     albums = deezer.albums(artist)
-    assert [(a.title, a.year, a.type, a.ref) for a in albums] == [
-        ("Short", 1992, "EP", "dz:1"),
-        ("Later", 2011, "Album", "dz:2"),
+    assert [(a.title, a.year, a.type, a.ref, a.fans) for a in albums] == [
+        ("Short", 1992, "EP", "dz:1", 0),
+        ("Later", 2011, "Album", "dz:2", 7),
     ]
     assert deezer.tracks(albums[0]) == [Track("Airbag", 1, 1, 287)]
     assert "/album/1/tracks" in urls[-1]

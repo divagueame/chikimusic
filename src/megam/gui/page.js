@@ -331,6 +331,8 @@ function albums(name, found) {
     $("hint").textContent = t(HINTS.albums);
     if (!found.length) return say(t("No albums found."));
     const main = found.map((a, i) => i).filter(i => found[i].type !== "EP");
+    const best = main.reduce((top, i) => found[i].fans > (found[top]?.fans || 0) ? i : top, undefined);
+    if (best !== undefined) main.unshift(...main.splice(main.indexOf(best), 1));  // the best known first
     const missing = main.filter(i => !found[i].have.length);
     const mine = drawn;
     const counts = [];  // songs per album, as they arrive
@@ -356,6 +358,7 @@ function albums(name, found) {
         image(a.cover, "art"),
         el("b", { textContent: a.title }),
         size,
+        index === best ? el("small", { className: "best", textContent: t("★ Most popular") }) : null,
         a.have.length ? el("small", { className: "have", textContent: a.have.length > 1 ? t("✓ On your computer and phone")
           : a.have[0] === "phone" ? t("✓ On your phone") : t("✓ On your computer") }) : null,
         el("small", { className: "queued", textContent: "", hidden: true }));

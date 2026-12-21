@@ -350,6 +350,7 @@ class Api:
                 "year": a.album.year or "",
                 "type": a.album.type,
                 "cover": a.album.picture,
+                "fans": a.album.fans,
                 "have": sorted({"computer" if p == "mac" else p for p in a.owned + a.maybe}),
             }
             for a in found

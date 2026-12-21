@@ -51,7 +51,7 @@ def test_search_download_open_and_copy(tmp_path, make_audio, vlc):
     opened = []
     api = make(tmp_path, make_audio, vlc, opened)
     assert api.artists("A")[0]["name"] == "A"
-    assert api.albums(0)[0]["have"] == []
+    assert {k: api.albums(0)[0][k] for k in ("have", "fans")} == {"have": [], "fans": 0}
     assert api.album_size(0) == 1
     assert api.download([0], False) == 1
     finish(api)

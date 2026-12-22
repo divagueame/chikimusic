@@ -13,6 +13,7 @@ from megam.domain.models import Artist, Candidate, SourceBlocked, SourceTrack
 from megam.gui import api as gui_api
 from megam.gui.api import Api
 from megam.gui.app import page
+from megam.usecases import phone
 from tests.fakes import FakeCover, FakeMetadata
 from tests.test_tui import ALBUM, ARTIST, Source, Track
 
@@ -59,10 +60,9 @@ def test_search_download_open_and_copy(tmp_path, make_audio, vlc):
     assert (item["state"], item["done"], item["total"]) == ("done", 1, 1)
     api.open_folder()
     assert [p.name for p in opened[0].iterdir()] == ["01 - One.m4a"]
-    assert api.queued() == [["A", "B [Deluxe]"]]
     row = api.library()[0]  # what a copy would take, before making it
     assert row["computer_size"] > 0 and row["phone_size"] == 0
-    api.to_phone(api.queued(), True)
+    api.to_phone([["A", "B [Deluxe]"]], True)
     finish(api)
     assert api.status()["copy"]["result"] == {"copied": 1, "failed": []}
     assert len(vlc.files) == 1 and list(opened[0].iterdir())
@@ -463,6 +463,21 @@ def test_the_old_song_stays_if_the_new_one_fails(tmp_path, make_audio):
     finish(api)
     assert old.is_file()
     assert "old file is kept" in api.status()["items"][0]["note"]
+
+
+def test_a_copy_tells_which_album_of_how_many_it_is_on(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    seen = []
+
+    def one(store, device, artist, album, progress):
+        progress(1, 3)
+        seen.append(dict(api._copy_status))
+        return phone.CopyReport()
+
+    api._make_device = lambda config: None
+    api._copy([["A", "B"], ["A", "C"]], one)
+    assert [(s["text"], s["album"], s["albums"], s["done"], s["total"]) for s in seen] == [
+        ("A - B", 1, 2, 1, 3), ("A - C", 2, 2, 1, 3)]
 
 
 @pytest.mark.parametrize("setting, on_computer", [("no", 1), ("yes", 0)])

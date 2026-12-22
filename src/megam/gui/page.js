@@ -161,12 +161,12 @@ async function heartbeat() {
   const { items, copy } = latest;
   const pending = pendingItems(items);
   listed = new Map(items.map(i => [`${i.artist}|${i.title}`, i.state]));
-  $("go-downloads").hidden = !items.length && !copy.running;
+  $("go-downloads").hidden = !items.length;
+  $("phone").classList.toggle("copying", !!copy.running);
   const left = pending.length;
   $("count").textContent = left || "\u2713";
 
   if (working) latest.total ? bar(latest.done, latest.total) : bar(0, 0);
-  else if (copy.running) bar(copy.done, copy.total);
   else if (pending.length) bar(items.length - left, items.length);
   else $("progress").hidden = true;
 
@@ -177,9 +177,8 @@ async function heartbeat() {
     history.at(-1).live?.();
     if (sheetOpen()) showSheet();
   }
-  if (before.copy.running && !copy.running && copy.result) {
-    say([t("Copied {n} songs to the phone.", { n: copy.result.copied }), ...copy.result.failed.slice(0, 8)].join("\n"));
-  }
+  // the phone screen says how it went, and shows what is there now
+  if (before.copy.running && !copy.running && !working && history.at(-1) === phoneScreen) redraw();
   markQueued();
 }
 
@@ -445,7 +444,7 @@ function queue() {
 }
 
 function showQueue() {
-  const { items, copy } = latest;
+  const { items } = latest;
   const focused = document.activeElement?.closest?.("#content [data-id]")?.dataset.id;
   const rows = items.map(item => {
     const share = item.total ? Math.round(100 * item.done / item.total) : 0;
@@ -468,8 +467,7 @@ function showQueue() {
 
   const count = state => items.filter(i => i.state === state).length;
   const left = pendingItems(items).length;
-  if (copy.running) say(t("Copying to the phone: {what}", { what: copy.text }) + (copy.total ? `  (${copy.done}/${copy.total})` : ""));
-  else if (!items.length) say(t("Nothing in the queue."));
+  if (!items.length) say(t("Nothing in the queue."));
   else if (latest.blocked) say(latest.blocked);
   else say([
     left ? t("{n} to go. You can keep searching.", { n: left }) : t("{done} of {all} albums ready.", { done: count("done"), all: items.length }),
@@ -482,10 +480,8 @@ function showQueue() {
     latest.blocked ? button(t("Try now"), () => api().resume().then(heartbeat)) : null,
     stuck ? button(t("Update downloader"), updateDownloader) : null,
     stuck ? button(t("Try all again"), () => api().retry_all().then(heartbeat)) : null,
-    copy.running ? button(t("Stop copying"), cancel) : null,
     ready ? button(t("Clear finished"), () => api().clear_finished().then(heartbeat)) : null,
-    ready ? button(t("Open folder"), () => api().open_folder()) : null,
-    ready && phoneSet && !copy.running ? button(t("Copy to phone"), async () => copyToPhone(await api().queued()), true) : null);
+    ready ? button(t("Open folder"), () => api().open_folder()) : null);
 }
 
 const megabytes = bytes => bytes < 1e9 ? `${Math.max(1, Math.round(bytes / 1e6))} MB` : `${(bytes / 1e9).toFixed(1)} GB`;
@@ -607,8 +603,8 @@ async function copyToPhone(pairs) {
   } catch (error) {
     return say(error.message);
   }
-  if (history.at(-1) !== queue) screen(queue);
   await heartbeat();
+  screen(phoneScreen, { replace: history.at(-1) === phoneScreen });
 }
 
 // -- library --
@@ -678,6 +674,8 @@ async function phoneScreen() {
   $("more").hidden = false;
   $("duplicates").hidden = false;
   $("suspects").hidden = true;
+  const done = latest.copy.result;  // of the last copy
+  if (done && !latest.copy.running) result("Copied {n} songs to the phone.", done);
   const online = phoneSet && await checkPhone();
   const rows = await api().library();
   const pair = r => [r.artist, r.album];
@@ -691,6 +689,7 @@ async function phoneScreen() {
   const picked = side => [...selected].filter(k => k[0] === side).map(k => rows[k.slice(1)]);
   const update = () => {
     const up = chosen("c"), down = chosen("p");
+    if (latest.copy.running) return actions(button(t("Stop copying"), cancel));
     actions(
       down.length ? button(weigh(t("\u2190 Copy {n} to computer", { n: down.length }), picked("p"), "phone_size"), () => toComputer(down), !up.length) : null,
       up.length ? button(weigh(t("Copy {n} to phone \u2192", { n: up.length }), picked("c"), "computer_size"), () => copyToPhone(up), true) : null);
@@ -701,6 +700,7 @@ async function phoneScreen() {
       el("span", { textContent: t("Set up your phone in \u2699 Settings.") }),
       button(t("Set up your phone"), openSettings, true));
     if (!rows.some(r => r.computer)) return null;
+    if (latest.copy.running) return null;
     if (!waiting.length) return el("div", { className: "summary" },
       el("span", { textContent: t("\u2713 Everything on this computer is on your phone too.") }));
     const bytes = waiting.reduce((sum, r) => sum + r.computer_size, 0);
@@ -708,6 +708,29 @@ async function phoneScreen() {
       el("span", {}, t(waiting.length > 1 ? "{n} albums are not on your phone yet" : "{n} album is not on your phone yet", { n: waiting.length }),
         el("small", { textContent: bytes ? megabytes(bytes) : "" })),
       button(t("Send to phone \u2192"), () => copyToPhone(waiting.map(pair)), true));
+  };
+  // built once and only updated, so the spinner keeps turning
+  const albumsDone = el("b"), current = el("small"), fill = el("i");
+  const transfer = el("div", { className: "summary transfer", role: "status" },
+    el("span", { className: "spinner" }),
+    el("span", {}, albumsDone, current, el("span", { className: "bar live" }, fill)));
+  let copying = latest.copy.running;
+  const showCopy = () => {
+    const { running, text, album = 1, albums, done, total } = latest.copy;
+    transfer.hidden = !running;
+    if (running) {
+      albumsDone.textContent = albums ? t("{done} of {all} albums copied", { done: album - 1, all: albums }) : "";
+      current.textContent = total ? `${text}  \u00b7  ${t("Song {n} of {all}", { n: done + 1, all: total })}` : text;
+      fill.style.width = `${albums ? 100 * (album - 1 + (total ? done / total : 0)) / albums : 0}%`;
+    }
+  };
+  phoneScreen.live = () => {
+    showCopy();
+    if (copying === latest.copy.running) return;
+    copying = latest.copy.running;
+    if (copying) say("");
+    draw();
+    update();
   };
   const intro = el("p", { className: "intro" },
     t("Send albums to your iPhone through VLC, a free app. Keep VLC open on the phone while sending."),
@@ -747,7 +770,8 @@ async function phoneScreen() {
   const draw = () => {
     const wanted = $("filter").value.trim().toLowerCase();
     seenCovers.disconnect();
-    $("content").replaceChildren(...[intro, summary(), el("div", { className: "columns" },
+    showCopy();
+    $("content").replaceChildren(...[intro, transfer, summary(), el("div", { className: "columns" },
       column("\ud83d\udcbb " + t("On this computer"), "c", "computer", wanted, t("Nothing waiting here.")),
       column("\ud83d\udcf1 " + t("On your phone"), "p", "phone", wanted,
         phoneSet ? t("Press Refresh to read the phone.") : t("Set up your phone in \u2699 Settings."),

@@ -820,17 +820,6 @@ class Api:
                 item.state, item.note = "waiting", self._t("next: {title}", title=track.title)
         self._start_worker()
 
-    def queued(self) -> list[list[str]]:
-        """[artist, album] of what was downloaded, for copying to the phone."""
-        with self._lock:
-            return [
-                [i.saved.artist.name, i.saved.title]
-                for i in self._queue
-                if i.saved and i.state in ("done", "partial")
-            ]
-
-    # -- library and phone --
-
     def library(self) -> list[dict]:
         with Store(self._config.db_path) as store:
             found = library.holdings(store)
@@ -870,10 +859,11 @@ class Api:
         device = self._make_device(self._config)
         copied, failed = 0, []
         with Store(self._config.db_path) as store:
-            for artist, album in pairs:
+            for number, (artist, album) in enumerate(pairs, 1):
                 if self._cancel.is_set():
                     break
                 label = f"{artist} - {album}"
+                self._copy_status |= {"album": number, "albums": len(pairs)}
 
                 def progress(done, total, label=label):
                     self._copy_status |= {"text": label, "done": done, "total": total}

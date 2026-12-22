@@ -21,7 +21,7 @@ function translatePage() {
     node.innerHTML = t(node.english);  // our own texts only
   }
   for (const name of ["title", "placeholder", "aria-label"]) {
-    for (const node of document.querySelectorAll(`[${name}]`)) {
+    for (const node of document.querySelectorAll(`[${name}]:not([data-live])`)) {
       node.english ??= {};
       node.english[name] ??= node.getAttribute(name);
       node.setAttribute(name, t(node.english[name]));
@@ -70,6 +70,25 @@ function actions(...buttons) {
 function button(label, onclick, primary) {
   return el("button", { textContent: label, onclick, className: primary ? "primary" : "" });
 }
+
+// small words for an icon: its label, shown on hover and on focus, and read aloud
+const mark = (symbol, tip) => el("span", { className: "tip", role: "img", textContent: symbol, ariaLabel: tip });
+const iconButton = (symbol, tip, onclick, className = "side") =>
+  el("button", { className: `quiet tip ${className}`, textContent: symbol, ariaLabel: tip, tabIndex: -1, onclick });
+const tip = document.body.appendChild(el("div", { id: "tip", role: "tooltip", hidden: true }));
+function showTip({ target }) {
+  const on = target.closest?.(".tip");
+  tip.hidden = !on;
+  if (!on) return;
+  (on.closest("dialog") ?? document.body).append(tip);  // a dialog covers all that is outside it
+  tip.textContent = on.ariaLabel.replaceAll("  \u00b7  ", "\n");
+  const { left, width, top, bottom } = on.getBoundingClientRect();
+  tip.style.left = `${Math.max(8, Math.min(left + width / 2 - tip.offsetWidth / 2, innerWidth - tip.offsetWidth - 8))}px`;
+  tip.style.top = `${bottom + 6 + tip.offsetHeight > innerHeight ? top - tip.offsetHeight - 6 : bottom + 6}px`;
+}
+document.addEventListener("pointerover", showTip);
+document.addEventListener("focusin", showTip);
+document.documentElement.addEventListener("pointerleave", () => { tip.hidden = true; });
 
 const HINTS = {
   home: "Type a name and press Enter",
@@ -135,6 +154,7 @@ function redraw() {
   selected = new Set();
   $("content").replaceChildren();
   $("content").className = "";
+  $("info").hidden = tip.hidden = true;
   $("filter").hidden = true;
   $("filter").oninput = null;  // the last screen's, until this one has its rows
   $("more").hidden = true;
@@ -223,6 +243,11 @@ async function heartbeat() {
   }
   // the phone screen says how it went, and shows what is there now
   if (before.copy.running && !copy.running && !working && history.at(-1) === phoneScreen) redraw();
+  if (pendingItems(before.items).length && !pending.length && phoneSet && !$("auto-copy").checked
+      && items.some(i => ["done", "partial"].includes(i.state))) {
+    if (history.at(-1) !== phoneScreen) toast(t("Downloads ready. Send them to your phone?"));
+    else if (!selected.size && !working) redraw();
+  }
   markQueued();
 }
 
@@ -310,8 +335,8 @@ async function showSheet(first = false) {
 let underHint = "";
 function openSheet() {
   if (working || sheetOpen()) return;
-  underHint = $("hint").textContent;
-  $("hint").textContent = t(HINTS.playing);
+  underHint = $("hint").ariaLabel;
+  $("hint").ariaLabel = t(HINTS.playing);
   $("sheet").classList.add("open");
   document.querySelector("main").inert = true;
   $("actions").hidden = true;
@@ -323,7 +348,7 @@ function closeSheet() {
   $("sheet").classList.remove("open");
   document.querySelector("main").inert = false;
   $("actions").hidden = false;
-  $("hint").textContent = underHint;
+  $("hint").ariaLabel = underHint;
 }
 
 $("player").onclick = event => {
@@ -337,7 +362,7 @@ document.querySelector("header").addEventListener("click", closeSheet);
 
 function home() {
   $("heading").textContent = "";
-  $("hint").textContent = t(HINTS.home);
+  $("hint").ariaLabel = t(HINTS.home);
   if (!ffmpeg) say(t("ffmpeg is not installed, so downloads will fail."));
   $("content").append(el("div", { className: "welcome" },
     el("strong", { textContent: t("What do you want to listen to?") }),
@@ -350,7 +375,7 @@ const fans = note => note.replace(/^Deezer, /, "").replace(/\d+/, n => Number(n)
 function artists(found, describe = fans) {
   return () => {
     $("heading").textContent = t("Which one?");
-    $("hint").textContent = t(HINTS.artists);
+    $("hint").ariaLabel = t(HINTS.artists);
     if (!found.length) return say(t("No artist found. Check the spelling."));
     const grid = el("div", { className: "grid artists" }, ...found.map((artist, index) =>
       el("button", { className: "card", onclick: () => openArtist(artist.index ?? index, artist.name) },
@@ -398,7 +423,7 @@ async function similar(index, name) {
   screen(() => {
     draw();
     $("heading").textContent = t("Like {name}", { name });
-    $("hint").textContent = t(HINTS.similar);
+    $("hint").ariaLabel = t(HINTS.similar);
     if (!found.length) say(t("No similar artists found."));
   });
 }
@@ -409,7 +434,7 @@ function albums(name, found, index) {
     $("similar").hidden = false;
     $("similar").textContent = t("✦ More like {name}", { name });
     $("similar").onclick = () => similar(index, name);
-    $("hint").textContent = t(HINTS.albums);
+    $("hint").ariaLabel = t(HINTS.albums);
     if (!found.length) return say(t("No albums found."));
     const main = found.map((a, i) => i).filter(i => found[i].type !== "EP");
     const best = main.reduce((top, i) => found[i].fans > (found[top]?.fans || 0) ? i : top, undefined);
@@ -441,8 +466,9 @@ function albums(name, found, index) {
         el("b", { textContent: a.title }),
         size,
         index === best ? el("small", { className: "best", textContent: t("★ Most popular") }) : null,
-        a.have.length ? el("small", { className: "have", textContent: a.have.length > 1 ? t("✓ On your computer and phone")
-          : a.have[0] === "phone" ? t("✓ On your phone") : t("✓ On your computer") }) : null,
+        a.have.length ? el("small", { className: "have" }, "\u2713 ",
+          a.have.includes("computer") ? mark("\ud83d\udcbb", t("On this computer")) : null,
+          a.have.includes("phone") ? mark("\ud83d\udcf1", t("On your phone")) : null) : null,
         el("small", { className: "queued", textContent: "", hidden: true }));
       node.dataset.ref = `${name}|${a.title}`;
       node.setAttribute("aria-pressed", "false");
@@ -477,7 +503,7 @@ function albums(name, found, index) {
   return draw;
 }
 
-const STATES = { waiting: "Waiting", searching: "Searching", downloading: "Downloading", done: "Done", partial: "Fix", failed: "Try again" };
+const STATES = { waiting: "Waiting", searching: "Searching", downloading: "Downloading", done: "\u2713", partial: "Fix", failed: "Try again" };
 
 // adds to the queue and leaves you where you are
 async function download(numbers, again) {
@@ -506,7 +532,7 @@ async function download(numbers, again) {
 
 function queue() {
   $("heading").textContent = t("Downloads");
-  $("hint").textContent = t(HINTS.queue);
+  $("hint").ariaLabel = t(HINTS.queue);
   showQueue();
 }
 
@@ -527,7 +553,7 @@ function showQueue() {
     row.onclick = () => songs(item.id, item.title);
     row.remove_ = () => api().remove(item.id).then(heartbeat);
     return el("div", { className: "entry" }, row,
-      el("button", { className: "quiet remove", textContent: "✕", title: t("Remove"), tabIndex: -1, onclick: row.remove_ }));
+      iconButton("✕", t("Remove"), row.remove_, "remove"));
   });
   $("content").replaceChildren(el("div", { className: "list" }, ...rows));
   if (focused) $("content").querySelector(`[data-id="${focused}"]`)?.focus();
@@ -548,7 +574,7 @@ function showQueue() {
     stuck ? button(t("Update downloader"), updateDownloader) : null,
     stuck ? button(t("Try all again"), () => api().retry_all().then(heartbeat)) : null,
     ready ? button(t("Clear finished"), () => api().clear_finished().then(heartbeat)) : null,
-    ready ? button(t("Open folder"), () => api().open_folder()) : null);
+    ready ? iconButton("\ud83d\udcc2", t("Open folder"), () => api().open_folder(), "") : null);
 }
 
 const megabytes = bytes => bytes < 1e9 ? `${Math.max(1, Math.round(bytes / 1e6))} MB` : `${(bytes / 1e9).toFixed(1)} GB`;
@@ -576,7 +602,8 @@ function pickList(rows, onpick) {
   list.firstChild?.focus();
 }
 
-const SONG = { have: "Play", phone: "On your phone", missing: "Missing: find it", waiting: "Waiting" };
+const ICONS = { have: ["\u25b6\ufe0e", "Play"], phone: ["\ud83d\udcf1", "On your phone"] };
+const SONG = { missing: "Missing: find it", waiting: "Waiting" };
 
 async function play(id) {
   try {
@@ -599,13 +626,14 @@ function songs(id, album) {
         el("span", { className: "what" },
           el("b", { textContent: `${s.number}. ${s.title}` }),
           el("small", { textContent: length(s.seconds) })),
-        el("span", { className: `badge ${s.state === "missing" ? "failed" : ""}`, textContent: s.id === latest.playing ? t(latest.player?.paused ? "Paused" : "Playing") : t(SONG[s.state]) }));
+        s.id !== latest.playing && ICONS[s.state] ? mark(ICONS[s.state][0], t(ICONS[s.state][1]))
+          : el("span", { className: `badge ${s.state === "missing" ? "failed" : ""}`, textContent: s.id === latest.playing ? t(latest.player?.paused ? "Paused" : "Playing") : t(SONG[s.state]) }));
       row.dataset.song = n;
       row.onclick = () => s.state === "have" ? play(s.id) : s.state === "missing" ? videos(id, s) : null;
       if (s.state !== "have") return row;
       row.other_ = () => videos(id, s, true);
       return el("div", { className: "entry" }, row,
-        el("button", { className: "quiet side", textContent: t("Wrong song?"), tabIndex: -1, onclick: row.other_ }));
+        iconButton("\u21c4", t("Wrong song?"), row.other_));
     });
     $("content").replaceChildren(el("div", { className: "list" }, ...rows));
     say(item?.note || (rows.length ? "" : t("Still looking for the songs.")));
@@ -617,7 +645,7 @@ function songs(id, album) {
   };
   const draw = () => {
     $("heading").textContent = album;
-    $("hint").textContent = t(HINTS.songs);
+    $("hint").ariaLabel = t(HINTS.songs);
     show(true);
   };
   draw.live = show;
@@ -630,7 +658,7 @@ async function videos(id, song, replacing) {
   if (!found) return;
   screen(() => {
     $("heading").textContent = song.title;
-    $("hint").textContent = t(HINTS.video);
+    $("hint").ariaLabel = t(HINTS.video);
     say(!found.length ? t("Nothing found.") : [
       song.seconds ? t("The song on the album lasts {time}.", { time: length(song.seconds) }) : "",
       replacing ? t("The file you have is deleted once the new one has downloaded.") : ""].join(" "));
@@ -651,24 +679,12 @@ function cancel() {
 
 // -- copying --
 
-function ask(title, incomplete) {
-  const dialog = $("ask");
-  $("ask-missing").textContent = incomplete
-    ? t("Albums with songs missing: {n}. They go as they are; songs found later can follow.", { n: incomplete }) : "";
-  $("ask-title").textContent = title;
-  dialog.returnValue = "";
-  dialog.showModal();
-  return new Promise(resolve => dialog.addEventListener("close", () => resolve(dialog.returnValue), { once: true }));
-}
-
 const copied = ({ to, result }) => t(to === "phone" ? "Copied {n} songs to the phone." : "Copied {n} songs to this computer.", { n: result.copied });
 
-async function copyToPhone(pairs, incomplete = 0) {
+async function copyToPhone(pairs) {
   if (working || !pairs.length) return;
   if (!phoneSet) return openSettings();
-  const answer = await ask(t(pairs.length > 1 ? "Copy {n} albums to your phone" : "Copy {n} album to your phone", { n: pairs.length }), incomplete);
-  if (!answer) return;
-  await startCopy(() => api().to_phone(pairs, answer === "keep"));
+  await startCopy(() => api().to_phone(pairs));
 }
 
 // either way; the Phone screen shows how it goes
@@ -707,8 +723,7 @@ async function toComputer(pairs) {
 }
 
 // what each side says about the other
-const onPhone = r => r.both >= r.computer ? t("\u2713 on phone too")
-  : r.both ? t("{n} of {all} on phone", { n: r.both, all: r.computer }) : t("not on phone");
+const onPhone = r => r.both < r.computer ? t("{n} of {all} on phone", { n: r.both, all: r.computer }) : t("On your phone");
 
 const about = (r, songs) => [r.artist, t(songs > 1 ? "{n} songs" : "{n} song", { n: songs }),
   r.missing ? t("{n} missing", { n: r.missing }) : ""].filter(Boolean).join("  ·  ");
@@ -716,7 +731,7 @@ const about = (r, songs) => [r.artist, t(songs > 1 ? "{n} songs" : "{n} song", {
 // the Library is for playing what is on this computer
 async function library() {
   $("heading").textContent = t("Library");
-  $("hint").textContent = t(HINTS.library);
+  $("hint").ariaLabel = t(HINTS.library);
   $("filter").hidden = false;
   $("more").hidden = false;
   $("duplicates").hidden = true;
@@ -734,7 +749,7 @@ async function library() {
         el("small", { textContent: about(r, r.computer) })));
     node.open = node.onclick = () => openSongs(r);
     return el("div", { className: "entry" }, node,
-      el("button", { className: "quiet side", textContent: "\u25b6\ufe0e", title: t("Play"), tabIndex: -1, onclick: () => playAlbum(r) }));
+      iconButton("\u25b6\ufe0e", t("Play"), () => playAlbum(r)));
   };
   const draw = () => {
     const wanted = $("filter").value.trim().toLowerCase();
@@ -751,7 +766,9 @@ async function library() {
 async function phoneScreen() {
   $("heading").textContent = t("Phone");
   $("toast").hidden = true;  // this screen says it all
-  $("hint").textContent = t(HINTS.phone);
+  $("info").hidden = false;
+  $("info").ariaLabel = t("Send albums to your iPhone through VLC, a free app. Keep VLC open on the phone while sending.");
+  $("hint").ariaLabel = t(HINTS.phone);
   $("filter").hidden = false;
   $("more").hidden = false;
   $("duplicates").hidden = false;
@@ -764,7 +781,7 @@ async function phoneScreen() {
   const pair = r => [r.artist, r.album];
   const chosen = side => [...selected].filter(k => k[0] === side).map(k => pair(rows[k.slice(1)]));
   const waiting = rows.filter(r => r.computer && r.both < r.computer);
-  const lacking = list => list.filter(r => r.missing).length;
+  const after = () => $("remove-sent").checked ? t("then removed from this computer") : "";
   // a button's text with how much it would move
   const weigh = (text, list, field) => {
     const bytes = list.reduce((sum, r) => sum + (r[field] || 0), 0);
@@ -775,8 +792,9 @@ async function phoneScreen() {
     const up = chosen("c"), down = chosen("p");
     if (latest.copy.running) return actions(button(t("Stop copying"), cancel));
     actions(
+      up.length ? el("small", { className: "estimate", textContent: after() }) : null,
       down.length ? button(weigh(t("\u2190 Copy {n} to computer", { n: down.length }), picked("p"), "phone_size"), () => toComputer(down), !up.length) : null,
-      up.length ? button(weigh(t("Copy {n} to phone \u2192", { n: up.length }), picked("c"), "computer_size"), () => copyToPhone(up, lacking(picked("c"))), true) : null);
+      up.length ? button(weigh(t("Copy {n} to phone \u2192", { n: up.length }), picked("c"), "computer_size"), () => copyToPhone(up), true) : null);
   };
   // the question this screen answers first: what has not reached the phone yet?
   const summary = () => {
@@ -784,14 +802,14 @@ async function phoneScreen() {
       el("span", { textContent: t("Set up your phone in \u2699 Settings.") }),
       button(t("Set up your phone"), openSettings, true));
     if (!rows.some(r => r.computer)) return null;
-    if (latest.copy.running) return null;
+    if (latest.copy.running || (latest.copy.left && latest.copy.to === "phone")) return null;
     if (!waiting.length) return el("div", { className: "summary" },
       el("span", { textContent: t("\u2713 Everything on this computer is on your phone too.") }));
-    const bytes = waiting.reduce((sum, r) => sum + r.computer_size, 0);
+    const bytes = waiting.reduce((sum, r) => sum + r.computer_size, 0), lacking = waiting.filter(r => r.missing).length;
     return el("div", { className: "summary todo" },
       el("span", {}, t(waiting.length > 1 ? "{n} albums are not on your phone yet" : "{n} album is not on your phone yet", { n: waiting.length }),
-        el("small", { textContent: bytes ? megabytes(bytes) : "" })),
-      button(t("Send to phone \u2192"), () => copyToPhone(waiting.map(pair), lacking(waiting)), true));
+        el("small", { textContent: [bytes ? megabytes(bytes) : "", lacking ? t("{n} with songs missing", { n: lacking }) : "", after()].filter(Boolean).join("  \u00b7  ") })),
+      button(t("Send to phone \u2192"), () => copyToPhone(waiting.map(pair)), true));
   };
   const cutShort = () => !latest.copy.left || latest.copy.running ? null : el("div", { className: "summary todo unfinished" },
     el("span", { textContent: unfinished(latest.copy) }),
@@ -820,9 +838,7 @@ async function phoneScreen() {
     draw();
     update();
   };
-  const intro = el("p", { className: "intro" },
-    t("Send albums to your iPhone through VLC, a free app. Keep VLC open on the phone while sending."),
-    phoneSet ? el("b", { id: "ready" }) : null);
+  const intro = phoneSet ? el("p", { id: "ready", hidden: true }) : null;
   const row = (side, index) => {
     const r = rows[index], key = side + index, mine = side === "c";
     const songs = mine ? r.computer : r.phone;
@@ -833,8 +849,9 @@ async function phoneScreen() {
       picture,
       el("span", { className: "what" },
         el("b", { textContent: r.album }),
-        el("small", { textContent: about(r, songs) }),
-        el("small", { className: "other", textContent: mine ? onPhone(r) : r.computer ? t("\u2713 on computer too") : "" })));
+        el("small", { textContent: about(r, songs) })),
+      mine ? r.both ? mark(r.both < r.computer ? `${r.both}/${r.computer} \ud83d\udcf1` : "\ud83d\udcf1", onPhone(r)) : null
+        : r.computer ? mark("\ud83d\udcbb", t("On this computer")) : null);
     node.setAttribute("aria-pressed", selected.has(key));
     node.open = () => openSongs(r);
     node.onclick = () => {
@@ -844,7 +861,7 @@ async function phoneScreen() {
       update();
     };
     return el("div", { className: "entry" }, node,
-      el("button", { className: "quiet side", textContent: t("Songs"), tabIndex: -1, onclick: node.open }));
+      iconButton("\u266b", t("Songs"), node.open));
   };
   const column = (title, side, field, wanted, empty, extra) => {
     const late = i => side === "c" && rows[i].both < rows[i].computer ? 0 : 1;  // the waiting ones first
@@ -862,8 +879,8 @@ async function phoneScreen() {
     $("content").replaceChildren(...[intro, transfer, cutShort(), summary(), el("div", { className: "columns" },
       column("\ud83d\udcbb " + t("On this computer"), "c", "computer", wanted, t("Nothing waiting here.")),
       column("\ud83d\udcf1 " + t("On your phone"), "p", "phone", wanted,
-        phoneSet ? t("Press Refresh to read the phone.") : t("Set up your phone in \u2699 Settings."),
-        phoneSet ? el("button", { className: "quiet", textContent: t("Refresh"), title: t("Read the phone again"), onclick: syncPhone }) : null))].filter(Boolean));
+        phoneSet ? t("Press \u21bb to read the phone.") : t("Set up your phone in \u2699 Settings."),
+        phoneSet ? el("button", { className: "quiet icon tip", textContent: "\u21bb", ariaLabel: t("Read the phone again"), onclick: syncPhone }) : null))].filter(Boolean));
   };
   $("filter").oninput = draw;
   draw();
@@ -882,7 +899,7 @@ $("duplicates").onclick = async () => {
   if (!lines) return;
   screen(() => {
     $("heading").textContent = t("Duplicates on the phone");
-    $("hint").textContent = t(HINTS.duplicates);
+    $("hint").ariaLabel = t(HINTS.duplicates);
     say(lines.length ? lines.join("\n") : t("None found."));
   });
 };
@@ -892,7 +909,7 @@ $("suspects").onclick = async () => {
   if (!lines) return;
   screen(() => {
     $("heading").textContent = t("Suspect albums");
-    $("hint").textContent = t(HINTS.suspects);
+    $("hint").ariaLabel = t(HINTS.suspects);
     say(lines.length ? lines.join("\n") : t("None found."));
   });
 };
@@ -906,6 +923,7 @@ function fill(s) {
   $("host").value = s.phone_host;
   $("small").checked = s.small;
   $("auto-copy").checked = s.auto_copy;
+  $("remove-sent").checked = s.remove_sent;
   phoneSet = !!s.phone_host;
   words = s.words;
   document.documentElement.lang = s.lang;
@@ -931,8 +949,11 @@ async function openSettings() {
 }
 
 $("settings").onclose = async () => {
-  if ($("settings").returnValue !== "save") return paint(theme);
-  const s = await busy(t("Saving..."), () => api().save_settings($("library-dir").value, $("host").value, $("small").checked, $("auto-copy").checked, $("language").value, $("theme").value));
+  if ($("settings").returnValue !== "save") {
+    paint(theme);
+    return fill(await api().settings());  // other parts read the boxes
+  }
+  const s = await busy(t("Saving..."), () => api().save_settings($("library-dir").value, $("host").value, $("small").checked, $("auto-copy").checked, $("language").value, $("theme").value, $("remove-sent").checked));
   if (s) { fill(s); redraw(); say(t("Saved.")); checkPhone(); }
 };
 
@@ -947,7 +968,7 @@ async function checkPhone() {
 const readiness = () => t($("phone").classList.contains("online") ? "Your phone is ready" : "Phone not reachable: open VLC and turn on WiFi Sharing");
 function showReady() {
   if (!$("ready")) return;
-  $("ready").className = $("phone").classList.contains("online") ? "ok" : "";
+  $("ready").hidden = $("phone").classList.contains("online");  // then its dot is enough
   $("ready").textContent = readiness();
 }
 $("phone").onclick = () => openTab("phone");

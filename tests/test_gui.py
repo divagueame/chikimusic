@@ -722,3 +722,30 @@ def test_removing_an_album_while_its_songs_are_looked_for_keeps_them_missing(tmp
     api.find_missing(ident)
     finish(api)
     assert len(missing_of(api, ident)) == 3
+
+
+def test_sent_music_leaves_the_computer_unless_the_setting_says_no(tmp_path, make_audio, monkeypatch):
+    path = tmp_path / "c.toml"
+    monkeypatch.setenv("MEGAM_CONFIG", str(path))
+    api = make(tmp_path, make_audio)
+    done, upload = copies(api)
+    monkeypatch.setattr(phone, "upload", upload)
+    assert api.settings()["remove_sent"]
+    api.to_phone([["A", "One"]])
+    finish(api)
+    assert not api.save_settings("", "", False, False, "", "", False)["remove_sent"]
+    assert settings.load({"MEGAM_CONFIG": str(path)}).remove_sent == "no"
+    api.to_phone([["A", "Two"]])
+    finish(api)
+    assert done == [("One", False), ("Two", True)]
+    assert api.save_settings("", "", False, False, "", "", True)["remove_sent"]
+
+
+def test_automatic_copies_follow_the_same_setting(tmp_path, make_audio, vlc):
+    api = make(tmp_path, make_audio, vlc)
+    api._config = replace(api._config, auto_copy="yes", remove_sent="no")
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    assert len(vlc.files) == 1 and api.library()[0]["computer"] == 1

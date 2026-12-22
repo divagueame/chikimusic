@@ -30,7 +30,7 @@ let opened = 0;
 const album = (artist, title, computer, phone) => ({ artist, album: title, computer, phone, both: Math.min(computer, phone), computer_size: 1e6, phone_size: 1e6, missing: 0 });
 const fake = {
   status: async () => structuredClone(state),
-  settings: async () => ({ library_dir: "", phone_host: "p.local", small: true, auto_copy: false, ffmpeg: true,
+  settings: async () => ({ library_dir: "", phone_host: "p.local", small: true, auto_copy: false, remove_sent: true, ffmpeg: true,
     language: "en", lang: "en", languages: { en: "English" }, words: {}, theme: "", themes: {} }),
   phone_online: async () => true,
   library: async () => [album("Ana", "Uno", 2, 0), album("Bob", "Dos", 0, 3)],
@@ -63,12 +63,14 @@ def drive(tmp_path):
         script = FAKE.replace("/*BEFORE*/", before).replace("/*STEPS*/", steps)
         file = tmp_path / "page.html"
         file.write_text(page().replace("<style>", script + "<style>", 1), encoding="utf-8")
-        shown = subprocess.run(
-            [CHROME, "--headless=new", "--disable-gpu", f"--user-data-dir={tmp_path / 'chrome'}",
-             "--virtual-time-budget=30000", "--dump-dom", file.as_uri()],
-            capture_output=True, text=True, timeout=90,
-        ).stdout
-        found = re.search(r"<title>RESULT(.*?)END</title>", shown, re.S)
+        for _ in range(2):  # now and then Chrome starts and says nothing at all
+            shown = subprocess.run(
+                [CHROME, "--headless=new", "--disable-gpu", f"--user-data-dir={tmp_path / 'chrome'}",
+                 "--virtual-time-budget=30000", "--dump-dom", file.as_uri()],
+                capture_output=True, text=True, timeout=30,
+            ).stdout
+            if found := re.search(r"<title>RESULT(.*?)END</title>", shown, re.S):
+                break
         assert found, "the steps did not finish"
         return json.loads(html.unescape(found[1]))
 
@@ -104,9 +106,9 @@ def test_a_phone_slow_to_answer_neither_blocks_nor_draws_over_another_tab(drive)
 
 def test_the_phone_screen_notices_the_phone_coming_and_going(drive):
     assert drive("""
-        at("phone").click(); await wait(); note(one(".intro b").textContent);
-        fake.phone_online = async () => false; await wait(11000); note(one(".intro b").textContent);
-    """) == ["Your phone is ready", "Phone not reachable: open VLC and turn on WiFi Sharing"]
+        at("phone").click(); await wait(); note(at("ready").hidden);
+        fake.phone_online = async () => false; await wait(11000); note(at("ready").hidden, at("ready").textContent);
+    """) == ["true", "false Phone not reachable: open VLC and turn on WiFi Sharing"]
 
 
 def test_progress_does_not_take_the_keyboard_from_the_search_box(drive):
@@ -157,11 +159,41 @@ def test_missing_songs_are_shown_warned_about_and_found_together(drive):
         at("go-library").click(); await wait(); note(one("#content .row small").textContent);
         one("#content .row").click(); await wait(); note(one("#actions button").textContent);
         one("#actions button").click(); await wait(); note(calls.findLast(c => c.startsWith("find_missing")));
-        at("phone").click(); await wait(); one(".summary .primary").click(); await wait();
-        note(at("ask-missing").textContent);
+        at("phone").click(); await wait(); note(one(".summary.todo small").textContent);
     """, """
         const all = fake.library, songs = fake.songs;
         fake.library = async () => (await all()).map(a => ({ ...a, missing: 1 }));
         fake.songs = async () => [...await songs(), { id: 3, number: 3, title: "Lost", seconds: 1, state: "missing" }];
     """) == ["Ana  ·  2 songs  ·  1 missing", "Find the missing songs", "find_missing [1]",
-             "Albums with songs missing: 1. They go as they are; songs found later can follow."]
+             "1 MB  ·  1 with songs missing  ·  then removed from this computer"]
+
+
+def test_sending_takes_one_click_and_follows_the_setting(drive):
+    steps = """
+        at("phone").click(); await wait(); note(one(".summary.todo small").textContent);
+        one(".summary.todo .primary").click(); await wait(); note(calls.find(c => c.startsWith("to_phone")));
+    """
+    assert drive(steps) == ["1 MB  ·  then removed from this computer", 'to_phone [[["Ana","Uno"]]]']
+    keeping = "const all = fake.settings; fake.settings = async () => ({ ...await all(), remove_sent: false });"
+    assert drive(steps, keeping)[0] == "1 MB"
+
+
+def test_finished_downloads_lead_to_the_phone(drive):
+    item = '{ id: 1, artist: "Ana", title: "Uno", cover: "", note: "", done: 1, total: 2, local: false, state: "%s" }'
+    assert drive(f"""
+        state.items = [{item % "downloading"}]; await wait(); note(at("toast").hidden);
+        state.items = [{item % "done"}]; await wait(); note(at("toast-text").textContent);
+        at("toast").click(); await wait(); note(at("heading").textContent);
+    """) == ["true", "Downloads ready. Send them to your phone?", "Phone"]
+
+
+def test_icons_explain_themselves_to_the_mouse_and_the_keyboard(drive):
+    assert drive("""
+        at("go-library").click(); await wait(); note(at("tip").hidden);
+        one("#content .side").dispatchEvent(new PointerEvent("pointerover", { bubbles: true })); note(at("tip").textContent);
+        one("h1").dispatchEvent(new PointerEvent("pointerover", { bubbles: true })); note(at("tip").hidden);
+        at("hint").focus(); note(at("tip").textContent.replaceAll("\\n", " / "));
+        at("go-settings").click(); await wait(); one("#settings .tip").focus(); note(!!at("tip").closest("dialog"));
+        at("settings").close(); await wait(); at("phone").click(); await wait(); document.activeElement.blur(); at("hint").focus(); note(at("tip").textContent.includes("select"));
+        note([...document.querySelectorAll(".tip")].every(n => n.getAttribute("aria-label")));
+    """) == ["true", "Play", "true", "Arrows to move / Enter for the songs / Esc to go back", "true", "true", "true"]

@@ -22,6 +22,7 @@ class Config:
     contact: str | None = None  # sent to MusicBrainz, which asks for one
     quality: str = "best"  # of downloads: best or small
     auto_copy: str = "no"  # yes: the window copies each album to the phone as it finishes
+    remove_sent: str = "yes"  # no: the window keeps the files it has copied to the phone
     language: str = ""  # of the window: en, es, de, fr, it; empty follows the computer
     theme: str = ""  # colours of the window: ocean, forest, sunset, paper; empty is violet
 
@@ -59,8 +60,9 @@ def load(env: Mapping[str, str] = os.environ, must_exist: bool = True) -> Config
             values[name] = Path(values[name]).expanduser()
     if values.get("quality", "best") not in ("best", "small"):
         raise ConfigError("quality must be best or small")
-    if values.get("auto_copy", "no") not in ("yes", "no"):
-        raise ConfigError("auto_copy must be yes or no")
+    for name in ("auto_copy", "remove_sent"):
+        if values.get(name, "no") not in ("yes", "no"):
+            raise ConfigError(f"{name} must be yes or no")
     return Config(**values)
 
 

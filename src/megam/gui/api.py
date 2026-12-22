@@ -291,6 +291,7 @@ class Api:
             "phone_host": self._config.phone_host or "",
             "small": self._config.quality == "small",
             "auto_copy": self._config.auto_copy == "yes",
+            "remove_sent": self._config.remove_sent == "yes",
             "ffmpeg": bool(shutil.which("ffmpeg")),
             "language": self._config.language,
             "languages": LANGUAGES,
@@ -309,12 +310,14 @@ class Api:
         auto_copy: bool = False,
         language: str = "",
         theme: str = "",
+        remove_sent: bool = True,
     ) -> dict:
         values = {
             "library_dir": library_dir.strip(),
             "phone_host": phone_host.strip(),
             "quality": "small" if small else "best",
             "auto_copy": "yes" if auto_copy else "",
+            "remove_sent": "yes" if remove_sent else "no",
             "language": language if language in LANGUAGES else "",
             "theme": theme if theme in THEMES else "",
         }
@@ -325,6 +328,7 @@ class Api:
             phone_host=values["phone_host"] or None,
             quality=values["quality"],
             auto_copy=values["auto_copy"] or "no",
+            remove_sent=values["remove_sent"],
             language=values["language"],
             theme=values["theme"],
         )
@@ -457,7 +461,7 @@ class Api:
         if item.cancel.is_set() or not self._phone_busy.acquire(blocking=False):
             return  # it stays on the computer, for the Library to copy later
         self._cancel.clear()
-        self._upload([[item.saved.artist.name, item.saved.title]], keep=False)
+        self._upload([[item.saved.artist.name, item.saved.title]], keep=config.remove_sent != "yes")
 
     def _wait_out_the_block(self, item: Item) -> None:
         item.state, item.note = "waiting", ""
@@ -962,8 +966,11 @@ class Api:
             raise RuntimeError(self._t("the phone is busy, wait for the current copy"))
         self._cancel.clear()
 
-    def to_phone(self, pairs: list, keep: bool) -> None:
-        """Starts the copy and returns; `status` tells how it goes."""
+    def to_phone(self, pairs: list, keep: bool | None = None) -> None:
+        """Starts the copy and returns; `status` tells how it goes. Unless told, the setting
+        says whether the files stay."""
+        if keep is None:
+            keep = self._config.remove_sent != "yes"
         self._start_copy(self._upload, pairs, keep)
 
     def to_computer(self, pairs: list) -> None:

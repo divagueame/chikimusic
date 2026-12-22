@@ -190,5 +190,8 @@
  "Paper": "Papier",
  "Arrows to move  ·  Enter to play  ·  Esc to go back": "Flèches pour se déplacer  ·  Entrée pour écouter  ·  Échap pour revenir",
  "Send albums to your iPhone through VLC, a free app. Keep VLC open on the phone while sending.": "Envoyez des albums sur votre iPhone avec VLC, une application gratuite. Gardez VLC ouvert sur le téléphone pendant l’envoi.",
- "Stopping after this album...": "Arrêt après cet album..."
+ "Stopping after this album...": "Arrêt après cet album...",
+ "Some albums need fixing": "Certains albums sont à corriger",
+ "Failed: {n}.": "Échecs : {n}.",
+ "View": "Voir"
 }

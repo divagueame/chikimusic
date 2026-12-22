@@ -164,7 +164,9 @@ async function heartbeat() {
   $("go-downloads").hidden = !items.length;
   $("phone").classList.toggle("copying", !!copy.running);
   const left = pending.length;
-  $("count").textContent = left || "\u2713";
+  const broken = items.some(i => ["partial", "failed"].includes(i.state));
+  $("count").textContent = left || (broken ? "!" : "\u2713");
+  $("go-downloads").title = broken ? t("Some albums need fixing") : "";
 
   if (working) latest.total ? bar(latest.done, latest.total) : bar(0, 0);
   else if (pending.length) bar(items.length - left, items.length);
@@ -177,10 +179,22 @@ async function heartbeat() {
     history.at(-1).live?.();
     if (sheetOpen()) showSheet();
   }
+  // said wherever the user is, unless the Phone screen is in sight
+  if (before.copy.running && !copy.running && copy.result && history.at(-1) !== phoneScreen) toast(copy.result);
   // the phone screen says how it went, and shows what is there now
   if (before.copy.running && !copy.running && !working && history.at(-1) === phoneScreen) redraw();
   markQueued();
 }
+
+let toastTimer;
+function toast({ copied, failed }) {
+  $("toast-text").textContent = [t("Copied {n} songs to the phone.", { n: copied }),
+    failed.length ? t("Failed: {n}.", { n: failed.length }) : ""].filter(Boolean).join(" ");
+  $("toast").hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $("toast").hidden = true; }, 10000);
+}
+$("toast").onclick = () => { $("toast").hidden = true; $("phone").click(); };
 
 const MARKS = { waiting: "↓ In the queue", searching: "↓ In the queue", downloading: "↓ Downloading",
   done: "✓ Downloaded", partial: "Some songs missing", failed: "Download failed" };

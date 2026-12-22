@@ -82,6 +82,9 @@ def closest(album: Album, track: Track, found: list) -> list[tuple[Candidate, fl
     for video, score in found:
         named = _named(album, video)
         timed = track.duration and video.tracks[0].duration
+        aside = set().union(*_asides(video.title)) - set(match_key(track.title).split())
+        if aside & {"part", "parte", "version"} and not aside & {"album", "original"}:
+            continue  # part 2, or in English: as long as the song, and not it
         # of a live song, a video that does not say so may be the studio one: only the length tells
         if "live" in versions(f"{track.title} {album.title}") - versions(video.title) and not (
             timed and abs(track.duration - timed) <= SAME_LENGTH
@@ -99,11 +102,15 @@ def _surely(album: Album, track: Track, video: Candidate) -> bool:
     off = abs(track.duration - video.tracks[0].duration)
     if own(album, video) and off <= MAX_SECONDS_OFF and _score(album, replace(track, duration=None), video) >= EXACT:
         return True
+    plain = replace(video, tracks=(replace(video.tracks[0], title=without_brackets(video.title)),))
+    if own(album, video) and off <= SAME_LENGTH and _score(album, track, plain) >= SURE:
+        # their own cover of somebody is the song; their remix or live version is not
+        said = set().union(*_asides(video.title))
+        return not said & _TELLING - {"cover"} and not other_versions(album, track, video) - {"cover"}
     # the album says "(live)" or "(demo)" and the video does not; never the other way round
     bare = without_brackets(track.title)
     if off > SAME_LENGTH or bare == track.title or not _same_asides(track.title, video.title):
         return False
-    plain = replace(video, tracks=(replace(video.tracks[0], title=without_brackets(video.title)),))
     trusted = _named(album, video) or match_key(video.channel).endswith(" topic")
     return trusted and _score(album, replace(track, title=bare), plain) >= SURE  # the very title
 

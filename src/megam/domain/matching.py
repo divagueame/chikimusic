@@ -8,7 +8,8 @@ from .match import match_key, same_alphabet
 from .models import SourceTrack, Track
 
 NOISE = set(
-    "official video audio hd hq lyrics lyric full remaster remastered офіційне офіційний відео аудіо кліп"
+    "official video audio hd hq lyrics lyric full remaster remastered"
+    " oficial officiel ufficiale offizielles videoclip clip visualizer офіційне офіційний відео аудіо кліп"
     " официальный официальное видео аудио клип".split()
 )
 NOISE |= set(same_alphabet(" ".join(NOISE))[0].split())  # as compared with other alphabets

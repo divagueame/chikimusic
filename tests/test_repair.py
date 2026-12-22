@@ -37,7 +37,6 @@ def test_songs_that_are_surely_right_are_taken(artist, title, seconds, video_):
 
 @pytest.mark.parametrize("artist, title, seconds, video_", [
     ("La Rue Kétanou", "Papa ours", 164, video("Papa ours (Live 2021)", "La Rue Ketanou", 165)),
-    ("Milky Chance", "Save Your Tears", 183, video("Milky Chance - Save Your Tears [Cover]", "Milky Chance Official", 184)),
     ("Jovanotti", "La mia moto", 225, video("La Mia Moto", "Jovanotti", 259)),
     ("Michael Franti", "Soulshine (radio edit)", 193, video("Baby Let Your Soulshine by Michael Franti", "Fancy", 195)),
     *[("Shakira", f"Hips{ours}", 200, video(f"Shakira - Hips{theirs}", "fan", 201)) for ours, theirs in (
@@ -117,3 +116,21 @@ def test_an_artist_spelled_in_another_alphabet_is_the_same():
     assert repair.likely(album, track, [other, live]) == [live]
     assert repair.closest(album, track, [(live, 0.0)]) == []
     assert taken("DakhaBrakha", "Єлена", 184, video("Yelena", "ДахаБраха", 190))
+
+
+@pytest.mark.parametrize("title, channel, seconds, sure", [
+    ("Ana - Luna (Video Oficial)", "Ana", 211, True),
+    ("Ana - Luna [Videoclip Oficial]", "Ana", 211, True),
+    ("Luna (In the Hands of Bob) (Cover Audio)", "Ana", 202, True),  # the same length on their own channel
+    ("Luna [The Weeknd Cover]", "Ana", 201, True),
+    ("Luna [The Weeknd Cover]", "Ana", 211, False),
+    ("Luna [The Weeknd Cover]", "fan", 201, False),
+    ("Luna (Live 2021)", "Ana", 201, False),
+    ("Luna (Remix)", "Ana", 201, False),
+    ("Luna (Instrumental)", "Ana", 200, False),
+    ("Luna (Part 2)", "Ana", 200, False),
+    ("Luna (English Version)", "Ana", 200, False),
+    ("Luna (Album Version)", "Ana", 200, True),
+    ("Ana - Luna (Video Oficial)", "Ana", 250, False)])
+def test_the_artists_own_video_is_taken_when_it_fits(title, channel, seconds, sure):
+    assert bool(taken("Ana", "Luna", 200, video(title, channel, seconds))) is sure

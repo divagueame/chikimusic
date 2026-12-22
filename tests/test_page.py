@@ -1,0 +1,143 @@
+"""The page itself, in a headless Chrome, with a stand-in for the Python side."""
+
+import html
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from megam.gui.app import page
+
+CHROME = next(
+    filter(None, [
+        *(p for p in ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"] if Path(p).is_file()),
+        *map(shutil.which, ("google-chrome", "chromium", "chrome")),
+    ]),
+    None,
+)
+pytestmark = pytest.mark.skipif(not CHROME, reason="needs Chrome")
+
+FAKE = """<script>
+const calls = [], out = [], note = (...what) => out.push(what.join(" "));
+const wait = (ms = 700) => new Promise(done => setTimeout(done, ms));
+addEventListener("error", e => note("ERROR", e.message));
+addEventListener("unhandledrejection", e => note("ERROR", e.reason));
+const state = { items: [], copy: { running: false }, player: null, playing: null, blocked: "", text: "" };
+let opened = 0;
+const album = (artist, title, computer, phone) => ({ artist, album: title, computer, phone, both: Math.min(computer, phone), computer_size: 1e6, phone_size: 1e6 });
+const fake = {
+  status: async () => structuredClone(state),
+  settings: async () => ({ library_dir: "", phone_host: "p.local", small: true, auto_copy: false, ffmpeg: true,
+    language: "en", lang: "en", languages: { en: "English" }, words: {}, theme: "", themes: {} }),
+  phone_online: async () => true,
+  library: async () => [album("Ana", "Uno", 2, 0), album("Bob", "Dos", 0, 3)],
+  artists: async name => [{ name, note: "", picture: "" }],
+  similar: async () => [{ name: "Other", note: "", picture: "", index: 1 }],
+  albums: async () => { const at = 2 * opened++; return ["X", "Y"].map((title, n) => ({ index: at + n, title, year: 2000, type: "Album", cover: "", fans: 0, have: [] })); },
+  album_size: async () => 3,
+  open_album: async () => 1,
+  songs: async () => [1, 2].map(id => ({ id, number: id, title: "Song " + id, seconds: 60, state: "have" })),
+};
+window.pywebview = { api: new Proxy(fake, { get: (all, key) => async (...args) => { calls.push(key + " " + JSON.stringify(args)); return all[key]?.(...args) ?? null; } }) };
+addEventListener("load", async () => {
+  const at = id => document.getElementById(id), one = query => document.querySelector(query);
+  const press = key => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+  const search = async name => { at("artist").value = name; at("find").requestSubmit(); await wait(); };
+  /*BEFORE*/
+  dispatchEvent(new Event("pywebviewready"));
+  await wait();
+  try { /*STEPS*/ } catch (error) { note("ERROR", error); }
+  document.title = "RESULT" + JSON.stringify(out) + "END";
+});
+</script>"""
+
+
+@pytest.fixture
+def drive(tmp_path):
+    """Run JavaScript steps on the page; what they `note` comes back, page errors included."""
+
+    def run(steps: str, before: str = "") -> list[str]:
+        script = FAKE.replace("/*BEFORE*/", before).replace("/*STEPS*/", steps)
+        file = tmp_path / "page.html"
+        file.write_text(page().replace("<style>", script + "<style>", 1), encoding="utf-8")
+        shown = subprocess.run(
+            [CHROME, "--headless=new", "--disable-gpu", f"--user-data-dir={tmp_path / 'chrome'}",
+             "--virtual-time-budget=30000", "--dump-dom", file.as_uri()],
+            capture_output=True, text=True, timeout=90,
+        ).stdout
+        found = re.search(r"<title>RESULT(.*?)END</title>", shown, re.S)
+        assert found, "the steps did not finish"
+        return json.loads(html.unescape(found[1]))
+
+    return run
+
+
+def test_each_tab_comes_back_as_it_was_left(drive):
+    assert drive("""
+        await search("Ana"); one(".card").click(); await wait();
+        at("go-library").click(); await wait(); at("filter").value = "uno"; at("filter").oninput();
+        at("phone").click(); await wait(); note(at("heading").textContent, "filter:" + at("filter").value);
+        at("go-search").click(); await wait(); note(at("heading").textContent, one("nav [aria-current]").id);
+        at("go-library").click(); await wait(); note(at("heading").textContent, "filter:" + at("filter").value);
+    """) == ["Phone filter:", "Ana go-search", "Library filter:uno"]
+
+
+def test_going_back_downloads_the_albums_on_screen(drive):
+    assert drive("""
+        await search("Ana"); one(".card").click(); await wait();
+        at("similar").click(); await wait(); one(".card").click(); await wait();
+        at("back").click(); await wait(); at("back").click(); await wait();
+        one(".card").click(); one("#actions .primary").click(); await wait();
+        note(at("heading").textContent, calls.findLast(c => c.startsWith("download")));
+    """) == ["Ana download [[0],true]"]
+
+
+def test_a_phone_slow_to_answer_neither_blocks_nor_draws_over_another_tab(drive):
+    assert drive("""
+        at("phone").click(); await wait(300); note(document.querySelectorAll(".column").length, "columns");
+        at("go-library").click(); await wait(4000); note(at("heading").textContent, document.querySelectorAll(".column").length);
+    """, "fake.phone_online = () => wait(2000).then(() => false);") == ["2 columns", "Library 0"]
+
+
+def test_the_phone_screen_notices_the_phone_coming_and_going(drive):
+    assert drive("""
+        at("phone").click(); await wait(); note(one(".intro b").textContent);
+        fake.phone_online = async () => false; await wait(11000); note(one(".intro b").textContent);
+    """) == ["Your phone is ready", "Phone not reachable: open VLC and turn on WiFi Sharing"]
+
+
+def test_progress_does_not_take_the_keyboard_from_the_search_box(drive):
+    assert drive("""
+        at("go-library").click(); await wait(); one("#content .row").click(); await wait();
+        note(document.activeElement.dataset.song);
+        at("artist").focus();
+        state.copy = { running: true, to: "phone", text: "A", album: 1, albums: 1, done: 1, total: 2 }; await wait();
+        note(document.activeElement.id);
+    """) == ["0", "artist"]
+
+
+def test_a_finished_copy_is_told_anywhere_and_leads_to_its_result(drive):
+    assert drive("""
+        at("phone").click(); await wait(); one(".entry .side").click(); await wait(); at("go-library").click();
+        state.copy = { running: true, to: "phone", text: "A" }; await wait();
+        state.copy = { running: false, to: "phone", result: { copied: 2, failed: ["three: lost"] } }; await wait();
+        note(at("toast-text").textContent); at("toast").click(); await wait();
+        note(at("heading").textContent, at("status").textContent.replace("\\n", " | "));
+    """) == ["Copied 2 songs to the phone. Failed: 1.", "Phone Copied 2 songs to the phone. | three: lost"]
+
+
+def test_a_missing_ffmpeg_is_said_at_the_start(drive):
+    assert drive('note(at("status").textContent);', """
+        const all = fake.settings; fake.settings = async () => ({ ...await all(), ffmpeg: false });
+    """) == ["ffmpeg is not installed, so downloads will fail."]
+
+
+def test_escape_empties_the_filter_first(drive):
+    assert drive("""
+        at("go-library").click(); await wait(); at("filter").focus(); at("filter").value = "zzz"; at("filter").oninput();
+        note(document.querySelectorAll("#content .row").length); press("Escape");
+        note(document.querySelectorAll("#content .row").length, "filter:" + at("filter").value);
+    """) == ["0", "1 filter:"]

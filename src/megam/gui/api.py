@@ -504,7 +504,7 @@ class Api:
     def remove(self, ident: int) -> None:
         """Take an album off the queue, stopping it first if it is being downloaded."""
         with self._lock:
-            if item := self._item(ident):
+            if item := next((i for i in self._queue if i.id == ident), None):
                 item.cancel.set()
                 self._queue.remove(item)
                 self._save()
@@ -814,6 +814,9 @@ class Api:
                 return
             with Store(self._config.db_path) as store:
                 track = next(t for t in store.tracks(item.saved.id) if t.id == track_id)
+            if item not in self._queue and item.state != "downloading":  # taken off earlier: start clean
+                item.picked = []
+                item.cancel.clear()
             item.picked.append((track, item.videos[track_id][number][0]))
             if item not in self._queue:
                 self._queue.append(item)
@@ -872,7 +875,11 @@ class Api:
                     self._copy_status |= {"text": label, "done": done, "total": total}
 
                 progress(0, 0)
-                report = one(store, device, artist, album, progress)
+                try:
+                    report = one(store, device, artist, album, progress)
+                except Exception as error:  # the phone is gone: the next albums would only wait for it
+                    failed.append(str(error))
+                    break
                 copied += len(report.verified)
                 failed += [f"{name}: {reason}" for name, reason in report.kept]
         return {"copied": copied, "failed": failed}

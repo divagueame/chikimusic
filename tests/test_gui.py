@@ -557,3 +557,35 @@ def test_the_count_includes_the_songs_already_had(tmp_path, make_audio):
     assert seen == [1]
     shown = api.status()["items"][0]
     assert (shown["done"], shown["total"], shown["state"]) == (2, 2, "done")
+
+
+def test_a_phone_lost_half_way_does_not_hide_what_was_copied(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    api._make_device = lambda config: None
+    tried = []
+
+    def one(store, device, artist, album, progress):
+        tried.append(album)
+        if album == "C":
+            raise OSError("phone gone")
+        return phone.CopyReport(verified=["x", "y"])
+
+    result = api._copy([["A", "B"], ["A", "C"], ["A", "D"]], one)
+    assert result == {"copied": 2, "failed": ["phone gone"]} and tried == ["B", "C"]
+
+
+def test_a_song_taken_off_the_queue_can_be_picked_again(tmp_path, make_audio):
+    api, item = fetch_two_songs(tmp_path, make_audio, [video("Two", "x", 1)])
+    api._queue.clear()
+    ident = api.open_album("A", "B [Deluxe]")
+    song = api.songs(ident)[0]
+    api._make_source(None).videos = [video("One", "x", 1)]
+    start, api._start_worker = api._start_worker, lambda: None
+    api.videos(ident, song["id"])
+    api.pick_video(ident, song["id"], 0)
+    api.remove(ident)
+    api.remove(ident)  # a second click
+    api._start_worker = start
+    api.pick_video(ident, song["id"], 0)
+    finish(api)
+    assert [(i["state"], i["total"]) for i in api.status()["items"]] == [("done", 1)]

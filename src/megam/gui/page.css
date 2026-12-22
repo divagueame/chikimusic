@@ -116,6 +116,7 @@ h1 { flex: 1; margin: 0; font-size: 22px; }
 .card[aria-pressed=true] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
 .card[aria-pressed=true]::after, .row[aria-pressed=true] .tick {
   content: "\2713"; background: var(--accent); color: #fff; border-radius: 50%; width: 24px; height: 24px; display: grid; place-items: center; }
+.row[aria-pressed=true] .tick::after { content: "\2713"; }
 .card[aria-pressed=true]::after { position: absolute; top: 18px; right: 18px; }
 h3 { margin: 26px 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); }
 
@@ -170,7 +171,7 @@ dialog div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18p
 @keyframes pop { 40% { transform: scale(1.45); } }
 .card .queued { color: var(--accent); }
 .entry { display: flex; align-items: center; gap: 6px; }
-.entry .remove, .entry .side { color: var(--dim); }
+.entry .remove, .entry .side { color: var(--dim); white-space: nowrap; }
 .entry > .row { min-width: 0; }
 #phone i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: currentColor; opacity: .35; }
 #phone.online i { background: #2ecc71; opacity: 1; }

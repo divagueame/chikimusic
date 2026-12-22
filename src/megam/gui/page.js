@@ -8,6 +8,7 @@ let listed = new Map();  // albums in Downloads: "artist|title" to state
 let adding = false;
 let drawn = 0;          // which drawing of the screen this is
 let phoneSet = false;
+let ffmpeg = true;
 let selected = new Set();
 
 let words = {};  // the chosen language; the English text is the key
@@ -135,6 +136,7 @@ function redraw() {
   $("content").replaceChildren();
   $("content").className = "";
   $("filter").hidden = true;
+  $("filter").oninput = null;  // the last screen's, until this one has its rows
   $("more").hidden = true;
   $("more").open = false;
   $("similar").hidden = true;
@@ -228,7 +230,12 @@ function toast(copy) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { $("toast").hidden = true; }, 10000);
 }
-$("toast").onclick = () => { $("toast").hidden = true; $("phone").click(); };
+$("toast").onclick = () => {
+  if (working) return;
+  $("toast").hidden = true;
+  showTab("phone");
+  screen(phoneScreen, { reset: true });
+};
 
 const MARKS = { waiting: "↓ In the queue", searching: "↓ In the queue", downloading: "↓ Downloading",
   done: "✓ Downloaded", partial: "Some songs missing", failed: "Download failed" };
@@ -277,10 +284,10 @@ $("now-bar").onclick = event => playerDoes(() => api().seek(event.offsetX / even
 // the songs of what is playing: a sheet over the screen, opened by a click anywhere else on the bar
 const sheetOpen = () => $("sheet").classList.contains("open");
 
-async function showSheet() {
-  const focused = document.activeElement?.closest?.("#sheet [data-song]")?.dataset.song;
+async function showSheet(first = false) {
   const list = await api().playlist();
   if (!sheetOpen()) return;
+  const focused = document.activeElement?.closest?.("#sheet [data-song]")?.dataset.song;
   if (!list.songs.length) return closeSheet();
   $("sheet-title").textContent = list.album;
   $("sheet-list").replaceChildren(...list.songs.map((s, n) => {
@@ -293,7 +300,7 @@ async function showSheet() {
     row.dataset.song = n;
     return row;
   }));
-  $("sheet-list").querySelector(focused ? `[data-song="${focused}"]` : ".now, .row")?.focus();
+  if (first || focused) $("sheet-list").querySelector(focused ? `[data-song="${focused}"]` : ".now, .row")?.focus();
 }
 
 let underHint = "";
@@ -304,7 +311,7 @@ function openSheet() {
   $("sheet").classList.add("open");
   document.querySelector("main").inert = true;
   $("actions").hidden = true;
-  setTimeout(showSheet, 50);  // focus needs it visible
+  setTimeout(() => showSheet(true), 50);  // focus needs it visible
 }
 
 function closeSheet() {
@@ -327,6 +334,7 @@ document.querySelector("header").addEventListener("click", closeSheet);
 function home() {
   $("heading").textContent = "";
   $("hint").textContent = t(HINTS.home);
+  if (!ffmpeg) say(t("ffmpeg is not installed, so downloads will fail."));
   $("content").append(el("div", { className: "welcome" },
     el("strong", { textContent: t("What do you want to listen to?") }),
     t("Search an artist, pick the albums, take them with you.")));
@@ -577,10 +585,10 @@ async function play(id) {
 
 // an album of the queue: what it holds, and what can be done about each song
 function songs(id, album) {
-  const show = async () => {
-    const focused = document.activeElement?.closest?.("#content [data-song]")?.dataset.song;
+  const show = async (first = false) => {
     const found = await api().songs(id);
     if (history.at(-1) !== draw) return;
+    const focused = document.activeElement?.closest?.("#content [data-song]")?.dataset.song;
     const item = latest.items.find(i => i.id === id);
     const rows = found.map((s, n) => {
       const row = el("button", { className: "row" },
@@ -599,12 +607,12 @@ function songs(id, album) {
     say(item?.note || (rows.length ? "" : t("Still looking for the songs.")));
     actions(item && !item.local && ["failed", "partial"].includes(item.state)
       ? button(t("Try again"), () => api().retry(id).then(heartbeat), true) : null);
-    $("content").querySelector(`[data-song="${focused ?? 0}"]`)?.focus();
+    if (first || focused) $("content").querySelector(`[data-song="${focused ?? 0}"]`)?.focus();
   };
   const draw = () => {
     $("heading").textContent = album;
     $("hint").textContent = t(HINTS.songs);
-    show();
+    show(true);
   };
   draw.live = show;
   screen(draw);
@@ -738,8 +746,9 @@ async function phoneScreen() {
   $("suspects").hidden = true;
   const last = latest.copy;
   if (last.result) say([copied(last), ...last.result.failed.slice(0, 8)].join("\n"));
-  const online = phoneSet && await checkPhone();
+  const mine = drawn;
   const rows = await api().library();
+  if (drawn !== mine) return;
   const pair = r => [r.artist, r.album];
   const chosen = side => [...selected].filter(k => k[0] === side).map(k => pair(rows[k.slice(1)]));
   const waiting = rows.filter(r => r.computer && r.both < r.computer);
@@ -796,7 +805,7 @@ async function phoneScreen() {
   };
   const intro = el("p", { className: "intro" },
     t("Send albums to your iPhone through VLC, a free app. Keep VLC open on the phone while sending."),
-    phoneSet ? el("b", { className: online ? "ok" : "", textContent: t(online ? "Your phone is ready" : "Phone not reachable: open VLC and turn on WiFi Sharing") }) : null);
+    phoneSet ? el("b", { id: "ready" }) : null);
   const row = (side, index) => {
     const r = rows[index], key = side + index, mine = side === "c";
     const songs = mine ? r.computer : r.phone;
@@ -842,6 +851,8 @@ async function phoneScreen() {
   $("filter").oninput = draw;
   draw();
   update();
+  showReady();
+  checkPhone();  // slow when it is off, so nothing waits for it
 }
 
 async function syncPhone() {
@@ -888,7 +899,7 @@ function fill(s) {
   $("theme").value = theme = s.theme;
   paint(theme);
   translatePage();
-  if (!s.ffmpeg) say(t("ffmpeg is not installed, so downloads will fail."));
+  ffmpeg = s.ffmpeg;
 }
 
 let theme = "";  // the saved one: the dialog shows others while choosing
@@ -913,8 +924,14 @@ $("settings").onclose = async () => {
 async function checkPhone() {
   const online = await api().phone_online();
   $("phone").classList.toggle("online", !!online);
-  $("phone").title = t(online ? "Your phone is ready" : "Phone not reachable: open VLC and turn on WiFi Sharing");
-  return !!online;
+  $("phone").title = readiness();
+  showReady();
+}
+const readiness = () => t($("phone").classList.contains("online") ? "Your phone is ready" : "Phone not reachable: open VLC and turn on WiFi Sharing");
+function showReady() {
+  if (!$("ready")) return;
+  $("ready").className = $("phone").classList.contains("online") ? "ok" : "";
+  $("ready").textContent = readiness();
 }
 $("phone").onclick = () => openTab("phone");
 
@@ -976,6 +993,7 @@ document.addEventListener("keydown", event => {
     if (sheetOpen()) closeSheet();
     else if ($("more").open) $("more").open = false;
     else if (working) return;
+    else if (!$("filter").hidden && $("filter").value) { $("filter").value = ""; $("filter").oninput?.(); }
     else if (selected.size) focusable().filter(n => n.getAttribute("aria-pressed") === "true").forEach(n => n.click());
     else if (history.length > 1) back();
     else $("artist").select();

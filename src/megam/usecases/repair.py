@@ -3,7 +3,7 @@
 import re
 from dataclasses import replace
 
-from megam.domain.match import match_key, same_alphabet
+from megam.domain.match import BRACKETS, match_key, same_alphabet, without_brackets
 from megam.domain.matching import CLOSE, MAX_SECONDS_OFF, NOISE, Matching, Pair, match_tracks, versions
 from megam.domain.models import Album, Candidate, SourceBlocked, Track
 from megam.domain.ports import AudioSource
@@ -12,19 +12,14 @@ SURE = 0.95  # so close that it need not say who is playing
 EXACT = 0.75  # the score of an exact title when there is no length to compare
 SAME_LENGTH = 2.5  # seconds: hardly two recordings of a song are this alike
 _ABOUT = {"tutorial", "lesson", "reaction", "reaccion"}  # videos about a song
-_BRACKETS = re.compile(r"\s*[\(\[][^\)\]]*[\)\]]")
 # what a video often leaves out of its title; the rest (part 2, instrumental) is another recording
 _UNSAID = {"live", "vivo", "directo", "demo", "unplugged", "bonus", "edit"}
 _TELLING = {"instrumental", "karaoke", "version", "part", "remix", "cover", "acoustic"}
 
 
-def _bare(title: str) -> str:
-    return _BRACKETS.sub("", title).strip() or title
-
-
 def _asides(title: str) -> list[set[str]]:
     """The words of each bracket."""
-    return [set(match_key(aside).split()) for aside in _BRACKETS.findall(title)]
+    return [set(match_key(aside).split()) for aside in BRACKETS.findall(title)]
 
 
 def _same_asides(title: str, video: str) -> bool:
@@ -59,7 +54,7 @@ def find_song(source: AudioSource, album: Album, track: Track) -> list[tuple[Can
     """Videos that might be this song, the likeliest first."""
     artist, found = album.artist.name, {}
     # the second only when the first gives nothing sure
-    for query in (f"{artist} {track.title}", f"{artist} {_bare(track.title)} {album.title}"):
+    for query in (f"{artist} {track.title}", f"{artist} {without_brackets(track.title)} {album.title}"):
         try:
             videos = source.search_videos(query)
         except SourceBlocked:
@@ -100,10 +95,10 @@ def _surely(album: Album, track: Track, video: Candidate) -> bool:
     if _own(album, video) and off <= MAX_SECONDS_OFF and _score(album, replace(track, duration=None), video) >= EXACT:
         return True
     # the album says "(live)" or "(demo)" and the video does not; never the other way round
-    bare = _bare(track.title)
+    bare = without_brackets(track.title)
     if off > SAME_LENGTH or bare == track.title or not _same_asides(track.title, video.title):
         return False
-    plain = replace(video, tracks=(replace(video.tracks[0], title=_bare(video.title)),))
+    plain = replace(video, tracks=(replace(video.tracks[0], title=without_brackets(video.title)),))
     trusted = _named(album, video) or match_key(video.channel).endswith(" topic")
     return trusted and _score(album, replace(track, title=bare), plain) >= SURE  # the very title
 
@@ -111,7 +106,7 @@ def _surely(album: Album, track: Track, video: Candidate) -> bool:
 def likely(album: Album, track: Track, videos: list[Candidate]) -> list[Candidate]:
     """Those that are the song by its name, whatever their version: the ones worth showing.
     Extracts and whole concerts are left out. The artist's own come first, and other versions last."""
-    artist, wanted = match_key(album.artist.name), match_key(_bare(track.title))
+    artist, wanted = match_key(album.artist.name), match_key(without_brackets(track.title))
     ranked = []
     for n, video in enumerate(videos):
         said, seconds = f" {match_key(video.title)} ", video.tracks[0].duration

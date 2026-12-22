@@ -218,5 +218,10 @@
  "Albums to fix ({n}) →": "Альбоми, де бракує пісень ({n}) →",
  "Next album to fix ({n}) →": "Наступний альбом ({n}) →",
  "Songs to fix: {n}. Use the video found, choose another, or do without the song.": "Пісень до виправлення: {n}. Візьміть знайдене відео, виберіть інше або обійдіться без пісні.",
- "Click a video to use it.": "Натисніть на відео, щоб узяти його."
+ "Click a video to use it.": "Натисніть на відео, щоб узяти його.",
+ "New from your artists": "Нове від ваших виконавців",
+ "Looking for new albums...": "Шукаю нові альбоми...",
+ "Your artists released nothing new in the last year.": "Ваші виконавці не випустили нічого нового за останній рік.",
+ "Albums of the last year by the artists you have. Click the ones you want.": "Альбоми за останній рік від ваших виконавців. Натисніть на ті, які хочете.",
+ "New": "Нове"
 }

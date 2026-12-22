@@ -214,7 +214,7 @@ def test_a_removed_download_can_be_brought_back_whatever_else_happens(drive):
 def test_the_tabs_never_move_and_discover_starts_from_the_first_screen(drive):
     assert drive("""
         const tabs = () => [...document.querySelectorAll("nav button:not(.icon)")].filter(b => !b.hidden).map(b => b.id).join();
-        note(tabs(), at("count").hidden); one(".welcome button").click(); await wait();
+        note(tabs(), at("count").hidden); one(".welcome button:last-child").click(); await wait();
         note(at("heading").textContent, one("nav [aria-current]").id);
         state.items = [{ id: 1, artist: "A", title: "B", cover: "", note: "", done: 0, total: 0, local: false, state: "waiting" }];
         await wait(); note(tabs(), at("count").textContent);
@@ -370,3 +370,23 @@ def test_the_music_folder_is_opened_from_settings_only(drive):
         at("go-settings").click(); await wait(); at("folder").click(); await wait();
         note(calls.at(-1).startsWith("open_folder") || calls.some(c => c.startsWith("open_folder")), at("settings").open);
     """) == ["Clear finished", "true true"]
+
+
+def test_new_albums_of_your_artists_are_one_click_from_the_start(drive):
+    assert drive("""
+        note(calls.includes("look_for_new []"), at("new-albums").textContent);
+        state.new = 2; await wait(); note(at("new-albums").textContent, document.activeElement.id);
+        at("new-albums").click(); await wait(); note(at("heading").textContent, at("similar").hidden, at("actions").textContent);
+        const cards = [...document.querySelectorAll("#content .card")];
+        note(cards.map(c => [...c.children].slice(1).filter(n => !n.hidden).map(n => n.textContent).join(" / ")).join(" | "));
+        cards[1].click(); note(at("actions").textContent); one("#actions .primary").click(); await wait();
+        note(calls.findLast(c => c.startsWith("download")));
+        state.items = [{ id: 1, artist: "Bob", title: "Ep", cover: "", note: "", done: 0, total: 0, local: false, state: "waiting" }]; await wait();
+        note(cards.map(c => c.querySelector(".queued").hidden));
+    """, """state.new = 0; fake.download = async () => 1;
+        const row = (index, artist, title, type, unseen) => ({ index, artist, title, type, unseen, year: 2026, released: "2026-09-18", cover: "", fans: 9, have: [] });
+        fake.new_albums = async () => [row(4, "Ana", "Uno", "Album", true), row(5, "Bob", "Ep", "EP", false)];""") == [
+        "true ✦ New from your artists", "✦ New from your artists (2) artist",
+        "New from your artists true ",
+        "Uno / Ana / Sep 18, 2026  ·  3 songs / New | Ep / Bob / Sep 18, 2026  ·  3 songs",
+        "3 songs  ·  about 1 min  ·  5 MBDownload 1 selected", "download [[5],true]", "true,false"]

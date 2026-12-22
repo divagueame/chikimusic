@@ -1202,3 +1202,69 @@ def test_after_a_refusal_the_songs_already_looked_for_are_not_again(tmp_path, ma
     api.download([0], False)
     finish(api)
     assert asked.count("A One") == 1 and asked.count("A Two") == 2 and api.status()["items"][0]["state"] == "partial"
+
+
+def with_new_album(tmp_path, make_audio):
+    """An artist of the Library who has released something today."""
+    api = make(tmp_path, make_audio)
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    fresh = replace(ALBUM, title="Fresh", mbid=None, ref="dz:7", released=time.strftime("%Y-%m-%d"))
+    asked = []
+
+    def catalogue(config):
+        asked.append(1)
+        return FakeMetadata([ARTIST], [ALBUM, fresh], [Track("One", 1, duration=1)])
+
+    api._make_metadata = catalogue
+    return api, asked
+
+
+def test_new_albums_of_your_artists_are_found_once_a_day_and_downloaded(tmp_path, make_audio):
+    api, asked = with_new_album(tmp_path, make_audio)
+    assert api.status()["new"] == 0
+    api.look_for_new()
+    api._looker.join(30)
+    assert api.status()["new"] == 1
+    (row,) = api.new_albums()
+    assert (row["artist"], row["title"], row["have"], row["unseen"]) == ("A", "Fresh", [], False)  # all are, the first time
+    assert api.status()["new"] == 0
+    before = len(asked)
+    api.look_for_new()
+    again = Api(api._config, api._make_metadata, api._make_source, api._make_cover, notify=api._notify)
+    again.look_for_new()
+    assert len(asked) == before and again.status()["new"] == 0 and not again._looker
+    (row,) = again.new_albums()
+    assert again.album_size(row["index"]) == 1
+    assert again.download([row["index"]], False) == 1
+    finish(again)
+    assert again.new_albums()[0]["have"] == ["computer"]
+
+
+def test_new_albums_wait_for_the_first_look_and_mark_later_ones(tmp_path, make_audio):
+    api, _ = with_new_album(tmp_path, make_audio)
+    assert [a["title"] for a in api.new_albums()] == ["Fresh"]
+    api._new["date"], api._new["seen"] = "2020-01-01", ["dz:1"]
+    api.look_for_new()
+    api._looker.join(30)
+    assert api.status()["new"] == 1 and api.new_albums()[0]["unseen"]
+
+
+def test_a_look_for_new_albums_that_fails_says_why_and_keeps_the_last(tmp_path, make_audio):
+    api, _ = with_new_album(tmp_path, make_audio)
+    good = api._make_metadata
+
+    def offline(config):
+        raise OSError("no network")
+
+    api._make_metadata = offline
+    with pytest.raises(OSError, match="no network"):
+        api.new_albums()
+    api._make_metadata = good
+    assert len(api.new_albums()) == 1
+    api._new["date"], api._make_metadata = "2020-01-01", offline
+    api.look_for_new()
+    api._looker.join(30)
+    assert len(api.new_albums()) == 1

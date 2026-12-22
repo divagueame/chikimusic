@@ -35,8 +35,12 @@ def resolve_artist(metadata: MetadataProvider, name: str, mbid: str | None = Non
 def albums_with_ownership(
     metadata: MetadataProvider, store: Store, artist: Artist
 ) -> list[OwnedAlbum]:
+    return with_ownership(store, metadata.albums(artist))
+
+
+def with_ownership(store: Store, albums: list[Album]) -> list[OwnedAlbum]:
     result = []
-    for album in metadata.albums(artist):
+    for album in albums:
         sure, maybe = store.album_locations(album)
         result.append(OwnedAlbum(album, sorted(sure), sorted(maybe)))
     return result

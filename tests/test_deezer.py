@@ -45,6 +45,7 @@ def test_artists_albums_and_tracks():
         ("Short", 1992, "EP", "dz:1", 0),
         ("Later", 2011, "Album", "dz:2", 7),
     ]
+    assert albums[1].released == "2011-02-18"
     assert deezer.tracks(albums[0]) == [Track("Airbag", 1, 1, 287)]
     assert "/album/1/tracks" in urls[-1]
 

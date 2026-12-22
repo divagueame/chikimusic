@@ -218,5 +218,10 @@
  "Albums to fix ({n}) →": "Albums à corriger ({n}) →",
  "Next album to fix ({n}) →": "Album suivant à corriger ({n}) →",
  "Songs to fix: {n}. Use the video found, choose another, or do without the song.": "Chansons à corriger : {n}. Prenez la vidéo trouvée, choisissez-en une autre ou passez-vous de la chanson.",
- "Click a video to use it.": "Cliquez sur une vidéo pour la prendre."
+ "Click a video to use it.": "Cliquez sur une vidéo pour la prendre.",
+ "New from your artists": "Nouveautés de vos artistes",
+ "Looking for new albums...": "Recherche de nouveaux albums...",
+ "Your artists released nothing new in the last year.": "Vos artistes n'ont rien sorti de nouveau depuis un an.",
+ "Albums of the last year by the artists you have. Click the ones you want.": "Albums de l'année écoulée par les artistes que vous avez. Cliquez sur ceux que vous voulez.",
+ "New": "Nouveau"
 }

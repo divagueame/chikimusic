@@ -347,8 +347,21 @@ function home() {
   $("content").append(el("div", { className: "welcome" },
     el("strong", { textContent: t("What do you want to listen to?") }),
     t("Search an artist, pick the albums, take them with you."),
+    el("button", { id: "new-albums", onclick: newAlbums }),
     button(t("✦ Discover new artists"), () => discover())));
+  home.live();
   $("artist").focus();
+}
+
+home.live = () => {
+  $("new-albums").textContent = `\u2726 ${t("New from your artists")}${latest.new ? ` (${latest.new})` : ""}`;
+};
+
+// what the artists of the Library released lately
+async function newAlbums() {
+  if (working) return;
+  const found = await busy(t("Looking for new albums..."), () => api().new_albums());
+  if (found) screen(albums(t("New from your artists"), found));
 }
 
 const fans = note => note.replace(/^Deezer, /, "").replace(/\d+/, n => Number(n).toLocaleString(document.documentElement.lang));
@@ -443,15 +456,20 @@ function askCountry(plain, heading, index, name, chosen = "") {
   };
 }
 
+// of one artist, or without `index` the new ones of several
 function albums(name, found, index) {
+  const several = index === undefined;
+  const ref = a => `${several ? a.artist : name}|${a.title}`;
+  const day = a => several ? new Date(a.released).toLocaleDateString(document.documentElement.lang, { dateStyle: "medium", timeZone: "UTC" }) : a.year;
   const draw = () => {
     $("heading").textContent = name;
-    $("similar").hidden = false;
+    $("similar").hidden = several;
     $("similar").textContent = t("✦ More like {name}", { name });
     $("similar").onclick = () => similar(index, name);
-    if (!found.length) return say(t("No albums found."));
+    if (!found.length) return say(t(several ? "Your artists released nothing new in the last year." : "No albums found."));
+    if (several) say(t("Albums of the last year by the artists you have. Click the ones you want."));
     const main = found.map((a, i) => i).filter(i => found[i].type !== "EP");
-    const best = main.reduce((top, i) => found[i].fans > (found[top]?.fans || 0) ? i : top, undefined);
+    const best = several ? undefined : main.reduce((top, i) => found[i].fans > (found[top]?.fans || 0) ? i : top, undefined);
     if (best !== undefined) main.unshift(...main.splice(main.indexOf(best), 1));  // the best known first
     const missing = main.filter(i => !found[i].have.length);
     const mine = drawn;
@@ -460,11 +478,11 @@ function albums(name, found, index) {
 
     const update = () => {
       const count = selected.size;
-      const wanted = missing.filter(i => !listed.has(`${name}|${found[i].title}`));
+      const wanted = missing.filter(i => !listed.has(ref(found[i])));
       const asked = count ? [...selected] : wanted;
-      actions(estimate(asked.map(i => counts[i])), count
+      actions(several && !count ? null : estimate(asked.map(i => counts[i])), count
         ? button(t("Download {n} selected", { n: count }), () => download([...selected].map(number), true), true)
-        : wanted.length
+        : several ? null : wanted.length
           ? button(t("Download all albums ({n})", { n: wanted.length }), () => download(wanted.map(number), false), true)
           : missing.length
             ? button(t("✓ All added. See Downloads"), () => openTab("downloads"))
@@ -473,18 +491,20 @@ function albums(name, found, index) {
     draw.live = update;
     const card = index => {
       const a = found[index];
-      const size = el("small", { textContent: String(a.year) });
+      const size = el("small", { textContent: String(day(a)) });
       size.dataset.size = index;
       const node = el("button", { className: "card" },
         image(a.cover, "art"),
         el("b", { textContent: a.title }),
+        several ? el("small", { textContent: a.artist }) : null,
         size,
+        a.unseen ? el("small", { className: "best", textContent: t("New") }) : null,
         index === best ? el("small", { className: "best", textContent: t("★ Most popular") }) : null,
         a.have.length ? el("small", { className: "have" }, "\u2713 ",
           a.have.includes("computer") ? mark("\ud83d\udcbb", t("On this computer")) : null,
           a.have.includes("phone") ? mark("\ud83d\udcf1", t("On your phone")) : null) : null,
         el("small", { className: "queued", textContent: "", hidden: true }));
-      node.dataset.ref = `${name}|${a.title}`;
+      node.dataset.ref = ref(a);
       node.setAttribute("aria-pressed", "false");
       node.onclick = () => {
         if (working) return;
@@ -498,7 +518,7 @@ function albums(name, found, index) {
     const eps = found.map((a, i) => i).filter(i => found[i].type === "EP");
     $("content").append(el("div", { className: "grid" }, ...main.map(card)));
     if (eps.length) $("content").append(el("h3", { textContent: "EPs" }), el("div", { className: "grid" }, ...eps.map(card)));
-    if (main.length && !missing.length) say(t("You have all the albums."));
+    if (!several && main.length && !missing.length) say(t("You have all the albums."));
     update();
     markQueued();
     $("content").querySelector(".card").focus();
@@ -508,7 +528,7 @@ function albums(name, found, index) {
         const count = await api().album_size(found[i].index);
         const node = $("content").querySelector(`[data-size="${i}"]`);
         if (drawn !== mine || !node) return;
-        if (count) node.textContent = [found[i].year, t(count > 1 ? "{n} songs" : "{n} song", { n: count })].filter(Boolean).join("  ·  ");
+        if (count) node.textContent = [day(found[i]), t(count > 1 ? "{n} songs" : "{n} song", { n: count })].filter(Boolean).join("  ·  ");
         counts[i] = count;
         if (i === found.length - 1 && !adding) update();  // once: it would steal the focus
       }
@@ -1273,6 +1293,7 @@ window.addEventListener("pywebviewready", async () => {
   fill(await api().settings());
   screen(home, { reset: true });
   setInterval(heartbeat, 500);
+  api().look_for_new();
   checkPhone();
   setInterval(checkPhone, 10000);
 });

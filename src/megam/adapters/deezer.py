@@ -73,6 +73,7 @@ class DeezerCatalog:
                 ref=f"dz:{a['id']}",
                 picture=a.get("cover_medium", ""),
                 fans=a.get("fans", 0),
+                released=a.get("release_date") or "",
             )
             for a in self._list(f"artist/{_id(artist.ref)}/albums")
             if a.get("record_type") in ("album", "ep")

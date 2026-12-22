@@ -17,6 +17,7 @@ import time
 import webbrowser
 from contextlib import suppress
 from dataclasses import asdict, dataclass, field, replace
+from datetime import date
 from itertools import count
 from functools import wraps
 from pathlib import Path
@@ -254,6 +255,10 @@ class Api:
         self._queue_file = config.db_path.with_suffix(".queue.json")
         self._copy_file = config.db_path.with_suffix(".copy.json")
         self._unfinished = {"to": "phone", "pairs": [], "keep": True}  # albums a copy did not get to
+        self._new = {"date": "", "albums": [], "seen": []}  # of the artists you have
+        self._new_file = config.db_path.with_suffix(".new.json")
+        self._looker: threading.Thread | None = None
+        self._looked, self._look_error = (0, 0), None
         library.forget_removed(config.library_dir)
         self._tidy()
         self._load()
@@ -266,6 +271,10 @@ class Api:
             values = json.loads(self._copy_file.read_text(encoding="utf-8"))
             self._unfinished = {key: values[key] for key in self._unfinished}
             self._copy_status["to"] = self._unfinished["to"]
+        with suppress(OSError, ValueError, KeyError, TypeError):
+            values = json.loads(self._new_file.read_text(encoding="utf-8"))
+            [_album(a) for a in values["albums"]]  # all readable, or none
+            self._new = {key: values[key] for key in self._new}
         try:
             for values in json.loads(self._queue_file.read_text(encoding="utf-8")):
                 values["album"], values["saved"] = _album(values["album"]), _album(values["saved"])
@@ -296,9 +305,10 @@ class Api:
         with self._lock:
             items = [item.shown() for item in self._queue]
             removed = self._removed[1].album.title if self._removed else ""
+            new = len({a["ref"] for a in self._new["albums"]} - set(self._new["seen"]))
         copy = self._copy_status | {"left": len(self._unfinished["pairs"])}
         self._advance()
-        return self._status | {"items": items, "removed": removed, "copy": copy,
+        return self._status | {"items": items, "removed": removed, "copy": copy, "new": new,
                                 "removed_files": self._removed_files[1] if self._removed_files else "",
                                 "playing": self._playing(),
                                 "player": self._now(),
@@ -441,11 +451,16 @@ class Api:
         self._report(self._t("Loading the albums of {name}...", name=artist.name))
         with Store(self._config.db_path) as store:
             found = search.albums_with_ownership(self._metadata, store, artist)
+        return self._album_rows(found)
+
+    def _album_rows(self, found: list) -> list[dict]:
         start = len(self._albums)
         self._albums += [a.album for a in found]
         return [
             {
                 "index": start + n,
+                "artist": a.album.artist.name,
+                "released": a.album.released,
                 "title": a.album.title,
                 "year": a.album.year or "",
                 "type": a.album.type,
@@ -455,6 +470,55 @@ class Api:
             }
             for n, a in enumerate(found)
         ]
+
+    # What the artists of the Library released is looked up once a day, on a thread of its own.
+
+    def look_for_new(self) -> None:
+        with self._lock:
+            if self._new["date"] == str(date.today()) or self._looker and self._looker.is_alive():
+                return
+            self._looker = threading.Thread(target=self._look, daemon=True)
+            self._looker.start()
+
+    def _look(self) -> None:
+        self._look_error = None
+        try:
+            names, owned = {}, {}
+            with Store(self._config.db_path) as store:
+                for h in library.holdings(store):
+                    if h.artist and h.artist != "Various Artists":
+                        name = names.setdefault(match_key(h.artist), h.artist)  # ROSALÍA is Rosalía
+                        owned.setdefault(name, set()).add(h.album)
+
+            def tell(done: int, total: int) -> None:
+                self._looked = done, total
+
+            today = date.today()
+            found = discover.new_albums(self._make_metadata(self._config), owned, today, tell)
+            with self._lock:
+                self._new |= {"date": str(today), "albums": [asdict(a) for a in found]}
+                _write(self._new_file, self._new)
+        except Exception as error:  # nobody may be waiting; the last list stays
+            log.warning("cannot look for new albums: %s", error)
+            self._look_error = error
+
+    @_task
+    def new_albums(self) -> list[dict]:
+        """The albums last found; the first time ever, once they are."""
+        self.look_for_new()
+        while not self._new["date"] and self._looker.is_alive():
+            self._report(self._t("Looking for new albums..."), *self._looked)
+            self._looker.join(0.2)
+        if not self._new["date"]:
+            raise self._look_error
+        self._metadata = self._metadata or self._make_metadata(self._config)
+        with self._lock:
+            albums, seen = [_album(a) for a in self._new["albums"]], set(self._new["seen"])
+            self._new["seen"] = sorted(seen | {a.ref for a in albums})
+            _write(self._new_file, self._new)
+        with Store(self._config.db_path) as store:
+            rows = self._album_rows(search.with_ownership(store, albums))
+        return [row | {"unseen": bool(seen) and album.ref not in seen} for row, album in zip(rows, albums, strict=True)]
 
     def album_size(self, index: int) -> int | None:
         """Songs in an album on screen; asked one by one, after the albums are shown."""

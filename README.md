@@ -94,6 +94,10 @@ on the Mac only, elsewhere your usual player opens). Click the progress line to 
 rest of the bar for the song list, which slides up over the screen (Esc closes it). Covers
 come from the music files; a copy is kept next to the database for after they move.
 
+"New from your artists", on the first screen, lists what the artists you have released in the last year
+and you lack, newest first; the number is how many you have not seen. ChikiMusic asks Deezer for it once
+a day when it opens. Old catalogues put online again and new editions of albums you have are left out.
+
 The tabs follow the music: Search, Downloads, Library, Phone. Discover, for artists like those you
 have, starts from the first screen. There, and in "More like" an artist, a list of countries gives
 artists of the same kind from the one you pick, or from the artist's own (MusicBrainz says who is

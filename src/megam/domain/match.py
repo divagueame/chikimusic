@@ -24,6 +24,13 @@ def match_key(text: str) -> str:
     return " ".join(words) or unicodedata.normalize("NFC", text.strip().casefold())
 
 
+BRACKETS = re.compile(r"\s*[\(\[][^\)\]]*[\)\]]")
+
+
+def without_brackets(title: str) -> str:
+    return BRACKETS.sub("", title).strip() or title
+
+
 _CYRILLIC = re.compile("[\u0400-\u04ff]")
 _PAIRS = """а a б b в v г h ґ h д d е e є ie ё io ж zh з z и i і i ї i й i к k л l м m н n о o п p р r
     с s т t у u ф f х h ц ts ч ch ш sh щ shch ы i э e ю iu я ia""".split()

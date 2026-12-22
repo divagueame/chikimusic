@@ -27,7 +27,7 @@ addEventListener("error", e => note("ERROR", e.message));
 addEventListener("unhandledrejection", e => note("ERROR", e.reason));
 const state = { items: [], copy: { running: false }, player: null, playing: null, blocked: "", text: "" };
 let opened = 0;
-const album = (artist, title, computer, phone) => ({ artist, album: title, computer, phone, both: Math.min(computer, phone), computer_size: 1e6, phone_size: 1e6 });
+const album = (artist, title, computer, phone) => ({ artist, album: title, computer, phone, both: Math.min(computer, phone), computer_size: 1e6, phone_size: 1e6, missing: 0 });
 const fake = {
   status: async () => structuredClone(state),
   settings: async () => ({ library_dir: "", phone_host: "p.local", small: true, auto_copy: false, ffmpeg: true,
@@ -141,3 +141,27 @@ def test_escape_empties_the_filter_first(drive):
         note(document.querySelectorAll("#content .row").length); press("Escape");
         note(document.querySelectorAll("#content .row").length, "filter:" + at("filter").value);
     """) == ["0", "1 filter:"]
+
+
+def test_an_unfinished_copy_is_offered_at_the_start(drive):
+    assert drive("""
+        note(at("toast-text").textContent); at("toast").click(); await wait();
+        note(one(".unfinished span").textContent); one(".unfinished .primary").click(); await wait();
+        note(calls.some(c => c.startsWith("resume_copy")));
+    """, 'state.copy = { running: false, to: "phone", left: 3 };') == [
+        "The last copy did not finish. Albums left: 3.", "The last copy did not finish. Albums left: 3.", "true"]
+
+
+def test_missing_songs_are_shown_warned_about_and_found_together(drive):
+    assert drive("""
+        at("go-library").click(); await wait(); note(one("#content .row small").textContent);
+        one("#content .row").click(); await wait(); note(one("#actions button").textContent);
+        one("#actions button").click(); await wait(); note(calls.findLast(c => c.startsWith("find_missing")));
+        at("phone").click(); await wait(); one(".summary .primary").click(); await wait();
+        note(at("ask-missing").textContent);
+    """, """
+        const all = fake.library, songs = fake.songs;
+        fake.library = async () => (await all()).map(a => ({ ...a, missing: 1 }));
+        fake.songs = async () => [...await songs(), { id: 3, number: 3, title: "Lost", seconds: 1, state: "missing" }];
+    """) == ["Ana  ·  2 songs  ·  1 missing", "Find the missing songs", "find_missing [1]",
+             "Albums with songs missing: 1. They go as they are; songs found later can follow."]

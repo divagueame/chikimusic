@@ -210,22 +210,26 @@ async function heartbeat() {
 
   if (working && latest.text) say(latest.total ? `${latest.text}  (${latest.done}/${latest.total})` : latest.text);
   const seen = state => JSON.stringify({ ...state, player: state.player?.paused });  // not every second
+  if (before.copy.left === undefined && copy.left && !copy.running) toast(unfinished(copy));
   if (seen(before) !== seen(latest)) {
     if (history.at(-1) === queue) showQueue();
     history.at(-1).live?.();
     if (sheetOpen()) showSheet();
   }
   // said wherever the user is, unless the Phone screen is in sight
-  if (before.copy.running && !copy.running && copy.result && history.at(-1) !== phoneScreen) toast(copy);
+  if (before.copy.running && !copy.running && copy.result && history.at(-1) !== phoneScreen) {
+    const failed = copy.result.failed.length;
+    toast([copied(copy), failed ? t("Failed: {n}.", { n: failed }) : ""].filter(Boolean).join(" "));
+  }
   // the phone screen says how it went, and shows what is there now
   if (before.copy.running && !copy.running && !working && history.at(-1) === phoneScreen) redraw();
   markQueued();
 }
 
 let toastTimer;
-function toast(copy) {
-  const failed = copy.result.failed.length;
-  $("toast-text").textContent = [copied(copy), failed ? t("Failed: {n}.", { n: failed }) : ""].filter(Boolean).join(" ");
+const unfinished = copy => t("The last copy did not finish. Albums left: {n}.", { n: copy.left });
+function toast(text) {
+  $("toast-text").textContent = text;
   $("toast").hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { $("toast").hidden = true; }, 10000);
@@ -605,8 +609,10 @@ function songs(id, album) {
     });
     $("content").replaceChildren(el("div", { className: "list" }, ...rows));
     say(item?.note || (rows.length ? "" : t("Still looking for the songs.")));
-    actions(item && !item.local && ["failed", "partial"].includes(item.state)
-      ? button(t("Try again"), () => api().retry(id).then(heartbeat), true) : null);
+    const local = !item || item.local, pending = item && pendingItems([item]).length;
+    actions(!local && ["failed", "partial"].includes(item.state) ? button(t("Try again"), () => api().retry(id).then(heartbeat), true)
+      : local && !pending && found.some(s => s.state === "missing")
+        ? button(t("Find the missing songs"), () => api().find_missing(id).then(heartbeat), true) : null);
     if (first || focused) $("content").querySelector(`[data-song="${focused ?? 0}"]`)?.focus();
   };
   const draw = () => {
@@ -645,8 +651,10 @@ function cancel() {
 
 // -- copying --
 
-function ask(title) {
+function ask(title, incomplete) {
   const dialog = $("ask");
+  $("ask-missing").textContent = incomplete
+    ? t("Albums with songs missing: {n}. They go as they are; songs found later can follow.", { n: incomplete }) : "";
   $("ask-title").textContent = title;
   dialog.returnValue = "";
   dialog.showModal();
@@ -655,10 +663,10 @@ function ask(title) {
 
 const copied = ({ to, result }) => t(to === "phone" ? "Copied {n} songs to the phone." : "Copied {n} songs to this computer.", { n: result.copied });
 
-async function copyToPhone(pairs) {
+async function copyToPhone(pairs, incomplete = 0) {
   if (working || !pairs.length) return;
   if (!phoneSet) return openSettings();
-  const answer = await ask(t(pairs.length > 1 ? "Copy {n} albums to your phone" : "Copy {n} album to your phone", { n: pairs.length }));
+  const answer = await ask(t(pairs.length > 1 ? "Copy {n} albums to your phone" : "Copy {n} album to your phone", { n: pairs.length }), incomplete);
   if (!answer) return;
   await startCopy(() => api().to_phone(pairs, answer === "keep"));
 }
@@ -702,6 +710,9 @@ async function toComputer(pairs) {
 const onPhone = r => r.both >= r.computer ? t("\u2713 on phone too")
   : r.both ? t("{n} of {all} on phone", { n: r.both, all: r.computer }) : t("not on phone");
 
+const about = (r, songs) => [r.artist, t(songs > 1 ? "{n} songs" : "{n} song", { n: songs }),
+  r.missing ? t("{n} missing", { n: r.missing }) : ""].filter(Boolean).join("  ·  ");
+
 // the Library is for playing what is on this computer
 async function library() {
   $("heading").textContent = t("Library");
@@ -720,7 +731,7 @@ async function library() {
     const node = el("button", { className: "row" }, picture,
       el("span", { className: "what" },
         el("b", { textContent: r.album }),
-        el("small", { textContent: `${r.artist}  ·  ${t(r.computer > 1 ? "{n} songs" : "{n} song", { n: r.computer })}` })));
+        el("small", { textContent: about(r, r.computer) })));
     node.open = node.onclick = () => openSongs(r);
     return el("div", { className: "entry" }, node,
       el("button", { className: "quiet side", textContent: "\u25b6\ufe0e", title: t("Play"), tabIndex: -1, onclick: () => playAlbum(r) }));
@@ -739,6 +750,7 @@ async function library() {
 // moving music to the iPhone, apart from playing it
 async function phoneScreen() {
   $("heading").textContent = t("Phone");
+  $("toast").hidden = true;  // this screen says it all
   $("hint").textContent = t(HINTS.phone);
   $("filter").hidden = false;
   $("more").hidden = false;
@@ -752,6 +764,7 @@ async function phoneScreen() {
   const pair = r => [r.artist, r.album];
   const chosen = side => [...selected].filter(k => k[0] === side).map(k => pair(rows[k.slice(1)]));
   const waiting = rows.filter(r => r.computer && r.both < r.computer);
+  const lacking = list => list.filter(r => r.missing).length;
   // a button's text with how much it would move
   const weigh = (text, list, field) => {
     const bytes = list.reduce((sum, r) => sum + (r[field] || 0), 0);
@@ -763,7 +776,7 @@ async function phoneScreen() {
     if (latest.copy.running) return actions(button(t("Stop copying"), cancel));
     actions(
       down.length ? button(weigh(t("\u2190 Copy {n} to computer", { n: down.length }), picked("p"), "phone_size"), () => toComputer(down), !up.length) : null,
-      up.length ? button(weigh(t("Copy {n} to phone \u2192", { n: up.length }), picked("c"), "computer_size"), () => copyToPhone(up), true) : null);
+      up.length ? button(weigh(t("Copy {n} to phone \u2192", { n: up.length }), picked("c"), "computer_size"), () => copyToPhone(up, lacking(picked("c"))), true) : null);
   };
   // the question this screen answers first: what has not reached the phone yet?
   const summary = () => {
@@ -778,8 +791,12 @@ async function phoneScreen() {
     return el("div", { className: "summary todo" },
       el("span", {}, t(waiting.length > 1 ? "{n} albums are not on your phone yet" : "{n} album is not on your phone yet", { n: waiting.length }),
         el("small", { textContent: bytes ? megabytes(bytes) : "" })),
-      button(t("Send to phone \u2192"), () => copyToPhone(waiting.map(pair)), true));
+      button(t("Send to phone \u2192"), () => copyToPhone(waiting.map(pair), lacking(waiting)), true));
   };
+  const cutShort = () => !latest.copy.left || latest.copy.running ? null : el("div", { className: "summary todo unfinished" },
+    el("span", { textContent: unfinished(latest.copy) }),
+    button(t("Forget it"), async () => { await api().forget_copy(); await heartbeat(); redraw(); }),
+    button(t("Continue"), () => startCopy(() => api().resume_copy()), true));
   // built once and only updated, so the spinner keeps turning
   const albumsDone = el("b"), current = el("small"), fill = el("i");
   const transfer = el("div", { className: "summary transfer", role: "status" },
@@ -816,7 +833,7 @@ async function phoneScreen() {
       picture,
       el("span", { className: "what" },
         el("b", { textContent: r.album }),
-        el("small", { textContent: `${r.artist}  ·  ${t(songs > 1 ? "{n} songs" : "{n} song", { n: songs })}` }),
+        el("small", { textContent: about(r, songs) }),
         el("small", { className: "other", textContent: mine ? onPhone(r) : r.computer ? t("\u2713 on computer too") : "" })));
     node.setAttribute("aria-pressed", selected.has(key));
     node.open = () => openSongs(r);
@@ -842,7 +859,7 @@ async function phoneScreen() {
     const wanted = $("filter").value.trim().toLowerCase();
     seenCovers.disconnect();
     showCopy();
-    $("content").replaceChildren(...[intro, transfer, summary(), el("div", { className: "columns" },
+    $("content").replaceChildren(...[intro, transfer, cutShort(), summary(), el("div", { className: "columns" },
       column("\ud83d\udcbb " + t("On this computer"), "c", "computer", wanted, t("Nothing waiting here.")),
       column("\ud83d\udcf1 " + t("On your phone"), "p", "phone", wanted,
         phoneSet ? t("Press Refresh to read the phone.") : t("Set up your phone in \u2699 Settings."),

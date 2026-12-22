@@ -274,13 +274,16 @@ class Holding:
     to_copy_size: int = 0  # bytes on the Mac that are not on the phone
     phone_size: int = 0
     file: str = ""  # one of the Mac files, for its cover
+    missing: int = 0  # songs of the album that are in neither place
 
 
 def holdings(store: Store) -> list[Holding]:
     """Every album with a file on the Mac or the phone."""
-    of_track = {t.id: a for a in store.albums() for t in store.tracks(a.id)}
+    tracks = {a.id: (a, [t.id for t in store.tracks(a.id)]) for a in store.albums()}
+    of_track = {t: a for a, ids in tracks.values() for t in ids}
     found: dict[tuple[str, str], Holding] = {}
     on_phone = {f.track_id for f in store.files("phone") if f.track_id}
+    have = on_phone | {f.track_id for f in store.files("mac")}
     for location in ("mac", "phone"):
         for record in store.files(location):
             album = of_track.get(record.track_id)
@@ -296,6 +299,14 @@ def holdings(store: Store) -> list[Holding]:
                 holding.phone_size += record.size or 0
             elif record.track_id not in on_phone:
                 holding.to_copy_size += record.size or 0
+    lacking: dict[tuple[str, str], list[int]] = {}
+    for album, ids in tracks.values():
+        if have.intersection(ids):  # several records of one album: the fullest one counts
+            key = match_key(album.artist.name), match_key(album.title)
+            lacking.setdefault(key, []).append(len(set(ids) - have))
+    for key, counts in lacking.items():
+        if key in found:
+            found[key].missing = min(counts)
     return sorted(found.values(), key=lambda h: (h.artist.casefold(), h.album.casefold()))
 
 

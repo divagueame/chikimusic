@@ -193,5 +193,11 @@
  "Arrows to move  ·  Enter for the songs  ·  Esc to go back": "Стрілки для переміщення  ·  Enter — пісні  ·  Esc — назад",
  "Search": "Пошук",
  "Stopping after this song...": "Зупинимося після цієї пісні...",
- "Copied {n} songs to this computer.": "Скопійовано пісень на цей комп'ютер: {n}."
+ "Copied {n} songs to this computer.": "Скопійовано пісень на цей комп'ютер: {n}.",
+ "The last copy did not finish. Albums left: {n}.": "Останнє копіювання не завершилося. Залишилося альбомів: {n}.",
+ "Continue": "Продовжити",
+ "Forget it": "Відкинути",
+ "{n} missing": "бракує {n}",
+ "Find the missing songs": "Знайти пісні, яких бракує",
+ "Albums with songs missing: {n}. They go as they are; songs found later can follow.": "Альбомів, де бракує пісень: {n}. Вони копіюються як є; знайдені пізніше пісні можна додати."
 }

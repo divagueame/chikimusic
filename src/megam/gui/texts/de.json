@@ -193,5 +193,11 @@
  "Arrows to move  ·  Enter for the songs  ·  Esc to go back": "Pfeile zum Bewegen  ·  Enter für die Titel  ·  Esc zurück",
  "Search": "Suche",
  "Stopping after this song...": "Stoppt nach diesem Titel...",
- "Copied {n} songs to this computer.": "{n} Titel auf diesen Computer kopiert."
+ "Copied {n} songs to this computer.": "{n} Titel auf diesen Computer kopiert.",
+ "The last copy did not finish. Albums left: {n}.": "Das letzte Kopieren wurde nicht fertig. Alben übrig: {n}.",
+ "Continue": "Fortsetzen",
+ "Forget it": "Verwerfen",
+ "{n} missing": "{n} fehlen",
+ "Find the missing songs": "Fehlende Titel suchen",
+ "Albums with songs missing: {n}. They go as they are; songs found later can follow.": "Alben mit fehlenden Titeln: {n}. Sie werden so kopiert; später gefundene Titel können folgen."
 }

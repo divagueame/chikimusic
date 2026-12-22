@@ -193,5 +193,11 @@
  "Arrows to move  ·  Enter for the songs  ·  Esc to go back": "Flèches pour se déplacer  ·  Entrée pour les titres  ·  Échap pour revenir",
  "Search": "Recherche",
  "Stopping after this song...": "Arrêt après ce morceau...",
- "Copied {n} songs to this computer.": "{n} morceaux copiés sur cet ordinateur."
+ "Copied {n} songs to this computer.": "{n} morceaux copiés sur cet ordinateur.",
+ "The last copy did not finish. Albums left: {n}.": "La dernière copie n'est pas terminée. Albums restants : {n}.",
+ "Continue": "Continuer",
+ "Forget it": "Abandonner",
+ "{n} missing": "{n} manquants",
+ "Find the missing songs": "Chercher les morceaux manquants",
+ "Albums with songs missing: {n}. They go as they are; songs found later can follow.": "Albums avec des morceaux manquants : {n}. Ils sont copiés tels quels ; les morceaux trouvés plus tard pourront suivre."
 }

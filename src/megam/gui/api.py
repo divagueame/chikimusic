@@ -25,7 +25,7 @@ from megam.cli import common
 from megam.config import Config
 from megam.db.store import Store
 from megam.domain.match import match_key
-from megam.domain.models import Album, Artist, SourceBlocked, Track
+from megam.domain.models import Album, Artist, Candidate, SourceBlocked, SourceTrack, Track
 from megam.usecases import discover, get, library, phone, playlists, repair, search
 
 from .i18n import LANGUAGES, Translator
@@ -112,6 +112,15 @@ def _album(values: dict | None) -> Album | None:
     return Album(**values | {"artist": Artist(**values["artist"])}) if values else None
 
 
+def _write(file: Path, data) -> None:
+    """All of it or nothing, even if the window closes meanwhile."""
+    with suppress(OSError):  # not worth stopping a download or a copy for
+        file.parent.mkdir(parents=True, exist_ok=True)
+        partial = file.with_suffix(".tmp")
+        partial.write_text(json.dumps(data), encoding="utf-8")
+        os.replace(partial, file)
+
+
 @dataclass
 class Item:
     """One album of the download queue."""
@@ -157,6 +166,8 @@ class Item:
             "saved": asdict(self.saved) if self.saved else None,
             "missing": [asdict(t) for t in self.missing],
             "again": self.again,
+            "local": self.local,
+            "picked": [[asdict(track), asdict(video)] for track, video in self.picked],
             "state": "waiting" if self.pending else self.state,
             "note": "" if self.pending else self.note,
         }
@@ -213,14 +224,26 @@ class Api:
         self._project, self._run = Path(__file__).resolve().parents[3], subprocess.run
         self._pause, self._blocked, self._resume = PAUSE, "", threading.Event()
         self._queue_file = config.db_path.with_suffix(".queue.json")
+        self._copy_file = config.db_path.with_suffix(".copy.json")
+        self._unfinished = {"to": "phone", "pairs": [], "keep": True}  # albums a copy did not get to
         self._load()
 
     def _load(self) -> None:
-        """Bring back the albums that were not finished, and carry on with them."""
+        """Bring back the albums that were not finished, and carry on with them.
+
+        A copy waits to be asked: the phone may not be there."""
+        with suppress(OSError, ValueError, KeyError, TypeError):
+            values = json.loads(self._copy_file.read_text(encoding="utf-8"))
+            self._unfinished = {key: values[key] for key in self._unfinished}
+            self._copy_status["to"] = self._unfinished["to"]
         try:
             for values in json.loads(self._queue_file.read_text(encoding="utf-8")):
                 values["album"], values["saved"] = _album(values["album"]), _album(values["saved"])
                 values["missing"] = [Track(**t) for t in values["missing"]]
+                values["picked"] = [
+                    (Track(**track), Candidate(**video | {"tracks": tuple(SourceTrack(**s) for s in video["tracks"])}))
+                    for track, video in values.get("picked", [])
+                ]
                 self._queue.append(Item(next(self._ids), **values))
         except (OSError, ValueError, KeyError, TypeError):
             return  # none yet, or unreadable: start empty
@@ -230,13 +253,9 @@ class Api:
 
     def _save(self) -> None:
         """Call with the queue locked."""
-        # shortcut: a song picked from the Library is forgotten if the window closes
-        unfinished = [i.stored() for i in self._queue if i.state != "done" and not i.local]
-        with suppress(OSError):  # not worth stopping a download for
-            self._queue_file.parent.mkdir(parents=True, exist_ok=True)
-            partial = self._queue_file.with_suffix(".tmp")
-            partial.write_text(json.dumps(unfinished), encoding="utf-8")
-            os.replace(partial, self._queue_file)
+        _write(self._queue_file, [
+            i.stored() for i in self._queue if i.pending or (i.state != "done" and not i.local)
+        ])
 
     def _report(self, text: str = "", done: int = 0, total: int = 0) -> None:
         self._status = {"text": text, "done": done, "total": total}
@@ -245,7 +264,7 @@ class Api:
         """Asked for again and again while something is going on."""
         with self._lock:
             items = [item.shown() for item in self._queue]
-        copy = dict(self._copy_status)
+        copy = self._copy_status | {"left": len(self._unfinished["pairs"])}
         self._advance()
         return self._status | {"items": items, "copy": copy, "playing": self._playing(),
                                 "player": self._now(),
@@ -465,12 +484,29 @@ class Api:
     def _retry(self, wanted) -> None:
         with self._lock:
             for item in self._queue:
-                if item.state in ("failed", "partial") and not item.local and wanted(item):
-                    item.state, item.note, item.error = "waiting", "", ""
-                    item.missing, item.got = [], 0
+                if item.state in ("failed", "partial") and wanted(item):
+                    if item.state == "partial":  # what it got may have moved to the phone
+                        item.again = False
+                    item.state, item.note, item.error, item.got = "waiting", "", "", 0
+                    if not item.local:
+                        item.missing = []
                     item.cancel.clear()
             self._save()
         self._metadata = self._metadata or self._make_metadata(self._config)
+        self._start_worker()
+
+    def find_missing(self, ident: int) -> None:
+        """Look for every song an album of the Library lacks."""
+        with self._lock:
+            item = self._item(ident)
+            if not item or item.pending:
+                return
+            item.state, item.note, item.error, item.got = "waiting", "", "", 0
+            item.picked = []
+            item.cancel.clear()
+            if item not in self._queue:
+                self._queue.append(item)
+            self._save()
         self._start_worker()
 
     @_task
@@ -518,6 +554,8 @@ class Api:
         try:
             if item.picked:
                 self._fetch_picked(item)
+            elif item.local:
+                self._fetch_missing(item)
             else:
                 self._fetch_album(item)
         except SourceBlocked:
@@ -551,14 +589,29 @@ class Api:
             had = {f.track_id for f in store.files("mac")} if item.again else get.owned_tracks(
                 store, config.library_dir
             )
-            left = [t for t in tracks if t.id not in had]
-            for track in left:  # what the playlist did not give
-                if item.cancel.is_set():
-                    raise InterruptedError("cancelled")
-                item.note = self._t("looking for {title}", title=track.title)
-                if not self._find_alone(item, store, tracks, track):
-                    item.missing.append(track)
+            # what the playlist did not give
+            self._find_each(item, store, tracks, [t for t in tracks if t.id not in had])
         item.settle(self._t)
+
+    def _fetch_missing(self, item: Item) -> None:
+        item.state = "downloading"
+        with Store(self._config.db_path) as store:
+            owned = get.owned_tracks(store, self._config.library_dir)
+            tracks = store.tracks(item.saved.id)
+            left = [t for t in tracks if t.id not in owned]
+            item.done, item.total = 0, len(left)
+            self._find_each(item, store, tracks, left)
+        item.settle(self._t)
+
+    def _find_each(self, item: Item, store, tracks, left) -> None:
+        item.missing = []
+        for n, track in enumerate(left):
+            if item.cancel.is_set():
+                item.missing += left[n:]  # not looked for, but missing all the same
+                raise InterruptedError("cancelled")
+            item.note = self._t("looking for {title}", title=track.title)
+            if not self._find_alone(item, store, tracks, track):
+                item.missing.append(track)
 
     def _download_songs(
         self, item: Item, store, tracks, matching, url, replace=frozenset()
@@ -824,6 +877,7 @@ class Api:
                 self.stop()
             if item.state != "downloading":
                 item.state, item.note = "waiting", self._t("next: {title}", title=track.title)
+            self._save()
         self._start_worker()
 
     def library(self) -> list[dict]:
@@ -834,7 +888,7 @@ class Api:
                 self._art[match_key(h.artist), match_key(h.album)] = self._config.library_dir / h.file
         return [
             {"artist": h.artist, "album": h.album, "computer": h.mac, "phone": h.phone,
-             "both": h.both, "computer_size": h.to_copy_size, "phone_size": h.phone_size}
+             "both": h.both, "missing": h.missing, "computer_size": h.to_copy_size, "phone_size": h.phone_size}
             for h in found
             if h.artist and h.album
         ]
@@ -882,7 +936,26 @@ class Api:
                     break
                 copied += len(report.verified)
                 failed += [f"{name}: {reason}" for name, reason in report.kept]
+                if report.kept and not device.is_online():
+                    break
+                self._done_with([pairs[number - 1]])
         return {"copied": copied, "failed": failed}
+
+    def _remember(self, to: str, pairs: list, keep: bool) -> None:
+        self._unfinished = {"to": to, "pairs": pairs, "keep": keep}
+        _write(self._copy_file, self._unfinished)
+
+    def _done_with(self, pairs: list) -> None:
+        old = self._unfinished
+        self._remember(old["to"], [p for p in old["pairs"] if p not in pairs], old["keep"])
+
+    def resume_copy(self) -> None:
+        """Carry on with the copy that was cut short, as it was asked for."""
+        to, pairs, keep = self._unfinished.values()
+        self.to_phone(pairs, keep) if to == "phone" else self.to_computer(pairs)
+
+    def forget_copy(self) -> None:
+        self._done_with(self._unfinished["pairs"])
 
     def _phone_task(self):
         if not self._phone_busy.acquire(blocking=False):
@@ -903,23 +976,28 @@ class Api:
         self._copier.start()
 
     def _upload(self, pairs: list, keep: bool) -> None:
-        self._run_copy("phone", pairs, lambda store, device, artist, album, progress: phone.upload(
+        self._run_copy("phone", pairs, keep, lambda store, device, artist, album, progress: phone.upload(
             store, device, self._config.library_dir, artist, album,
             apply=True, keep=keep, progress=progress, cancelled=self._cancel.is_set,
         ))
 
     def _download_back(self, pairs: list) -> None:
-        self._run_copy("computer", pairs, lambda store, device, artist, album, progress: phone.download(
+        self._run_copy("computer", pairs, True, lambda store, device, artist, album, progress: phone.download(
             store, device, self._config.library_dir, artist, album,
             apply=True, progress=progress, cancelled=self._cancel.is_set,
         ))
 
-    def _run_copy(self, to: str, pairs: list, one) -> None:
+    def _run_copy(self, to: str, pairs: list, keep: bool, one) -> None:
         """Call holding the phone; lets go of it when finished."""
         self._copy_status = {"running": True, "to": to, "text": self._t("Connecting to the phone..."),
                              "done": 0, "total": 0, "result": None}
+        old = self._unfinished  # of the same kind: still to be continued after this one
+        rest = [p for p in old["pairs"] if p not in pairs] if (old["to"], old["keep"]) == (to, keep) else []
+        self._remember(to, [*pairs, *rest], keep)
         try:
             result = self._copy(pairs, one)
+            if self._cancel.is_set():  # stopped on purpose
+                self._done_with(pairs)
         except Exception as error:
             result = {"copied": 0, "failed": [str(error)]}
         finally:

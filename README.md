@@ -93,6 +93,10 @@ on the Mac only, elsewhere your usual player opens). Click the progress line to 
 rest of the bar for the song list, which slides up over the screen (Esc closes it). Covers
 come from the music files; a copy is kept next to the database for after they move.
 
+Closing the window loses nothing: downloads carry on when it opens again, and a copy that was cut
+short (also by the phone going away) is offered on Phone, to continue with the albums left.
+Albums say how many songs they lack; their song list has a button to look for all of them.
+
 In the window: a song that turned out wrong can be swapped for another video (R in the
 song list, also reached from Library). Settings can copy each album to the phone as it
 finishes; leave that off until the old music is gone from the phone, or it gets doubles.

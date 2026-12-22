@@ -3,6 +3,7 @@ import threading
 import time
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -68,7 +69,7 @@ def test_search_download_open_and_copy(tmp_path, make_audio, vlc):
     assert len(vlc.files) == 1 and list(opened[0].iterdir())
     row = api.library()[0]
     assert row.pop("phone_size") > 0
-    assert row == {"artist": "A", "album": "B [Deluxe]", "computer": 1, "phone": 1, "both": 1, "computer_size": 0}
+    assert row == {"artist": "A", "album": "B [Deluxe]", "computer": 1, "phone": 1, "both": 1, "missing": 0, "computer_size": 0}
     assert api.albums(0)[0]["have"] == ["computer", "phone"]
 
 
@@ -589,3 +590,135 @@ def test_a_song_taken_off_the_queue_can_be_picked_again(tmp_path, make_audio):
     api.pick_video(ident, song["id"], 0)
     finish(api)
     assert [(i["state"], i["total"]) for i in api.status()["items"]] == [("done", 1)]
+
+
+def copies(api, broken=()):
+    """Let `api` copy without a phone; albums in `broken` find it gone."""
+    done = []
+
+    def upload(store, device, library, artist, album, keep, **_):
+        if album in broken:
+            raise OSError("phone gone")
+        done.append((album, keep))
+        return phone.CopyReport(verified=[album])
+
+    api._make_device = lambda config: None
+    return done, upload
+
+
+def test_a_copy_cut_short_can_be_continued_after_reopening(tmp_path, make_audio, monkeypatch):
+    api = make(tmp_path, make_audio)
+    done, upload = copies(api, broken={"Two"})
+    monkeypatch.setattr(phone, "upload", upload)
+    api.to_phone([["A", "One"], ["A", "Two"], ["A", "Three"]], False)
+    finish(api)
+    assert api.status()["copy"]["left"] == 2
+    again = reopen(api)
+    assert (again.status()["copy"]["left"], again.status()["copy"]["to"]) == (2, "phone")
+    done, upload = copies(again)
+    monkeypatch.setattr(phone, "upload", upload)
+    again.resume_copy()
+    finish(again)
+    assert done == [("Two", False), ("Three", False)]  # what was asked: not to keep them
+    assert again.status()["copy"]["left"] == 0 and reopen(again).status()["copy"]["left"] == 0
+
+
+def test_a_stopped_or_dismissed_copy_is_not_offered_again(tmp_path, make_audio, monkeypatch):
+    api = make(tmp_path, make_audio)
+    _, upload = copies(api, broken={"One"})
+    monkeypatch.setattr(phone, "upload", upload)
+    api.to_phone([["A", "One"]], True)
+    finish(api)
+    assert api.status()["copy"]["left"] == 1
+    api.forget_copy()
+    assert reopen(api).status()["copy"]["left"] == 0
+
+    def stopped(*args, **_):
+        api.cancel()
+        return phone.CopyReport()
+
+    monkeypatch.setattr(phone, "upload", stopped)
+    api.to_phone([["A", "One"], ["A", "Two"]], True)
+    finish(api)
+    assert api.status()["copy"]["left"] == 0
+
+
+def test_an_album_the_phone_left_in_the_middle_of_is_continued_too(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    api._make_device = lambda config: SimpleNamespace(is_online=lambda: False)
+    tried = []
+
+    def one(store, device, artist, album, progress):
+        tried.append(album)
+        return phone.CopyReport(verified=["x"], kept=[("y", "timed out")])
+
+    api._phone_busy.acquire()
+    api._run_copy("phone", [["A", "One"], ["A", "Two"]], True, one)
+    assert tried == ["One"] and api.status()["copy"]["left"] == 2
+
+
+def test_an_automatic_copy_does_not_forget_the_unfinished_one(tmp_path, make_audio, monkeypatch):
+    api = make(tmp_path, make_audio)
+    done, upload = copies(api)
+    monkeypatch.setattr(phone, "upload", upload)
+    api._remember("phone", [["A", "Old"]], False)
+    api.to_phone([["A", "New"]], False)
+    finish(api)
+    assert done == [("New", False)] and api.status()["copy"]["left"] == 1
+
+
+def test_the_missing_songs_of_a_library_album_are_found_together(tmp_path, make_audio):
+    api, _ = fetch_two_songs(tmp_path, make_audio, [])
+    assert api.library()[0]["missing"] == 1
+    api._queue.clear()
+    ident = api.open_album("A", "B [Deluxe]")
+    source = api._make_source(None)
+    source.videos = [video("Two", "A - Topic")]
+    start, api._start_worker = api._start_worker, lambda: None
+    api.find_missing(ident)
+    again = reopen(api)  # closed before it began
+    finish(again)
+    assert [s["state"] for s in again.songs(again.open_album("A", "B [Deluxe]"))] == ["have", "have"]
+    assert again.library()[0]["missing"] == 0
+
+
+def test_a_picked_song_survives_closing_the_window(tmp_path, make_audio):
+    api, item = fetch_two_songs(tmp_path, make_audio, [video("Two", "somebody abroad", 6)])
+    (song,) = missing_of(api, item["id"])
+    api.videos(item["id"], song["id"])
+    api._start_worker = lambda: None
+    api.pick_video(item["id"], song["id"], 0)
+    again = reopen(api)
+    finish(again)
+    assert again.library()[0]["missing"] == 0
+
+
+def test_trying_again_leaves_alone_the_songs_already_on_the_phone(tmp_path, make_audio, vlc):
+    api = make(tmp_path, make_audio, vlc, tracks=("One", "Two"))
+    api._make_source(None).videos = []
+    api.artists("A")
+    api.albums(0)
+    api.download([0], True)
+    finish(api)
+    (item,) = api.status()["items"]
+    api.to_phone([["A", "B [Deluxe]"]], False)
+    finish(api)
+    assert item["state"] == "partial" and api.library()[0]["computer"] == 0
+    api.retry(item["id"])
+    finish(api)
+    assert api.library()[0]["computer"] == 0
+
+
+def test_removing_an_album_while_its_songs_are_looked_for_keeps_them_missing(tmp_path, make_audio):
+    api = make(tmp_path, make_audio, tracks=("One", "Two", "Three"))
+    api._make_source(None).videos = []
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    api._queue.clear()
+    ident = api.open_album("A", "B [Deluxe]")
+    api._make_source(None).search_videos = lambda *a, **k: api.remove(ident) or []
+    api.find_missing(ident)
+    finish(api)
+    assert len(missing_of(api, ident)) == 3

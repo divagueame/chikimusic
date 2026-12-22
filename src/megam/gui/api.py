@@ -203,6 +203,7 @@ class Item:
             "cover": self.album.picture,
             "state": self.state,
             "note": self.note,
+            "error": self.error,
             "done": self.done,
             "total": self.total,
             "local": self.local,
@@ -1287,18 +1288,7 @@ class Api:
             self._phone_busy.release()
 
     def open_folder(self) -> None:
-        """The folder of the last download, else the whole music folder."""
         self._tidy()
         folder = self._config.library_dir
-        saved = [i.saved for i in self._queue if i.saved]
-        if saved:
-            with Store(self._config.db_path) as store:
-                ids = {t.id for a in saved for t in store.tracks(a.id)}
-                mine = [folder / f.path for f in store.files("mac") if f.track_id in ids]
-            folders = {p.parent for p in mine if p.is_file()}
-            if len(folders) == 1:
-                folder = folders.pop()
-            elif folders and len({p.parent for p in folders}) == 1:
-                folder = next(iter(folders)).parent  # the artist's
         folder.mkdir(parents=True, exist_ok=True)
         self._open(folder)

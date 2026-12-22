@@ -316,12 +316,14 @@ def test_missing_songs_are_fixed_on_one_screen(drive):
         const labels = root => [...root.querySelectorAll("button:not(.row)")].map(b => b.ariaLabel ?? b.textContent).join();
         at("go-library").click(); await wait(); one("#content .list .row").click(); await wait();
         const entries = () => [...document.querySelectorAll("#content .entry")];
-        for (const e of entries().slice(1)) note([...e.querySelectorAll("small")].at(-1).textContent + " | " + labels(e));
+        note(at("status").textContent);
+        for (const e of entries()) note([...e.querySelectorAll("small")].at(-1).textContent + " | " + labels(e));
         note(labels(at("actions")));
-        entries()[1].querySelector(".side").click(); one("#actions .primary").click(); await wait();
+        entries()[0].querySelector(".choices button").click(); one("#actions .primary").click(); await wait();
         document.querySelector("#actions button").click(); await wait();
         note(calls.filter(c => /listen|pick|without/.test(c)).join(" "));
-        entries()[1].querySelector(".row").click(); await wait();
+        entries()[0].querySelectorAll(".choices button")[2].click(); await wait();
+        note(at("status").textContent);
         note([...document.querySelectorAll("#content .row b")].map(b => b.textContent).join(), labels(one("#content .list")));
         [...document.querySelectorAll("#content .list > button")].at(-1).click(); note(document.querySelectorAll("#content .row").length, document.activeElement.textContent.slice(0, 3));
         document.activeElement.click(); await wait(); note(calls.findLast(c => c.startsWith("pick")));
@@ -331,8 +333,40 @@ def test_missing_songs_are_fixed_on_one_screen(drive):
           { id: 3, number: 3, title: "Bad", seconds: 60, state: "missing", found: null },
           { id: 4, number: 4, title: "Out", seconds: 60, state: "unwanted" }];
         fake.videos = async () => [{ title: "Good live", channel: "Ana", seconds: 72, number: 3, likely: true }, { title: "Bah", channel: "", seconds: 9, number: 0, likely: false }];""") == [
-        "≈ Good live  ·  Ana  ·  1:12 (+0:12) | Listen in the browser,Use this one,Do without it",
-        "Nothing good found. | Do without it", "1:00 | Look for it again",
-        "Do without the rest (1),Find the missing songs,Use the suggestions (1)",
+        "Songs to fix: 2. Use the video found, choose another, or do without the song.",
+        "≈ Good live  ·  Ana  ·  1:12 (+0:12) | ▶\ufe0e Listen,Use this one,Other videos,Do without it",
+        "Nothing good found. | Other videos,Do without it", "1:00 | Wrong song?", "1:00 | Look for it again",
+        "Do without the rest (1),Try again,Use the suggestions (1)",
         "listen [1,2,3] pick_video [1,2,3] do_without [1,[3],true]",
-        "Good live Listen in the browser,Show the others (1)", "2 Bah", "pick_video [1,2,0]"]
+        "Click a video to use it. The song on the album lasts 1:00.",
+        "Good live ▶\ufe0e Listen,Show the others (1)", "2 Bah", "pick_video [1,2,0]"]
+
+
+def test_downloads_lead_through_the_albums_to_fix(drive):
+    item = '{ id: %d, artist: "Ana", title: "%s", cover: "", note: "", error: "", done: 1, total: 2, local: false, state: "%s" }'
+    assert drive(f"""
+        const press = async text => {{ [...at("actions").children].find(b => b.textContent === text).click(); await wait(); note(at("heading").textContent, at("actions").textContent); }};
+        state.items = [{item % (1, "Uno", "done")}, {item % (2, "Dos", "partial")}, {item % (3, "Tres", "partial")}]; await wait();
+        at("go-downloads").click(); await wait(); note(one("#actions .primary").textContent);
+        await press("Albums to fix (2) →");
+        note(at("status").textContent);
+        await press("Next album to fix (1) →");
+        note(one("#actions .primary").textContent);
+        state.items[2].state = "waiting"; await wait(); note(one("#actions .primary").textContent);
+        state.items[1].state = "done"; await wait(); note(at("actions").textContent);
+        at("back").click(); await wait(); note(at("heading").textContent);
+    """, """fake.songs = async id => [{ id: 1, number: 1, title: "Lost", seconds: 60, state: state.items[id - 1].state === "partial" ? "missing" : "waiting", ...(id === 2 ? { found: null } : {}) }];""") == [
+        "Albums to fix (2) →",
+        "Dos Do without the rest (1)Try againNext album to fix (1) →",
+        "Songs to fix: 1. Use the video found, choose another, or do without the song.",
+        "Tres Find the missing songsNext album to fix (1) →", "Find the missing songs",
+        "Next album to fix (1) →", "", "Downloads"]
+
+
+def test_the_music_folder_is_opened_from_settings_only(drive):
+    assert drive("""
+        state.items = [{ id: 1, artist: "Ana", title: "Uno", cover: "", note: "", done: 2, total: 2, local: false, state: "done" }]; await wait();
+        at("go-downloads").click(); await wait(); note(at("actions").textContent);
+        at("go-settings").click(); await wait(); at("folder").click(); await wait();
+        note(calls.at(-1).startsWith("open_folder") || calls.some(c => c.startsWith("open_folder")), at("settings").open);
+    """) == ["Clear finished", "true true"]

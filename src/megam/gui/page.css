@@ -146,7 +146,7 @@ h3 { margin: 26px 0 10px; font-size: 13px; text-transform: uppercase; letter-spa
 @keyframes spin { to { transform: rotate(360deg); } }
 .badge { font-size: 12px; color: var(--dim); white-space: nowrap; }
 .badge.done { color: var(--good); }
-.badge.failed { color: var(--accent2); }
+.badge.failed, .badge.partial { color: var(--accent2); }
 
 .welcome { text-align: center; margin-top: 16vh; color: var(--dim); }
 .welcome button { display: block; margin: 22px auto 0; color: var(--accent); font-weight: 600; }
@@ -173,6 +173,7 @@ dialog div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18p
 .entry { display: flex; align-items: center; gap: 6px; }
 .entry .remove, .entry .side { color: var(--dim); white-space: nowrap; }
 .entry > .row { min-width: 0; }
+.entry > button:not(.row) { white-space: nowrap; }
 #phone i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: currentColor; opacity: .35; }
 #phone.online i { background: #2ecc71; opacity: 1; }
 #phone.copying i { width: 10px; height: 10px; border-width: 2px; background: none; opacity: 1; }
@@ -180,6 +181,11 @@ dialog div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18p
 .device { flex: 1 1 260px; padding: 14px 20px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); }
 .device b, .device small { display: block; }
 .device small { margin-top: 4px; color: var(--dim); }
+.entry.todo { flex-direction: column; align-items: stretch; gap: 0; border: 1px solid var(--line); border-left: 4px solid var(--accent);
+  border-radius: 12px; background: var(--card); }
+.entry.todo > .row { border: 0; background: none; }
+.choices { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 14px 12px; }
+#settings #folder { float: right; padding: 0 4px; }
 .row .found { color: var(--text); }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 .chips [aria-current] { border-color: var(--accent); color: var(--accent); font-weight: 600; }

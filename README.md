@@ -112,9 +112,10 @@ The phone's files are deleted in VLC. On Phone, albums it already has can leave 
 after checking that the phone still has them.
 
 A song the playlist lacks is taken from a video of its own when it is surely the right one. For the
-others the album's song list shows the best video found: hear it in the browser (▶), use it (✓), or
-do without the song (✕), which then no longer counts as missing. Click the song to see other videos.
-Folders the music has left are removed when the window opens and with "Open the music folder".
+others press "Albums to fix" in Downloads. It opens the first album that needs you, with those
+songs at the top and the best video found for each: listen to it in the browser, use it, see other
+videos, or do without the song, which then no longer counts as missing. "Next album to fix" goes on.
+Folders the music has left are removed when the window opens. Settings can open the music folder.
 
 Keys: arrows move, Space selects, Enter opens or plays, Esc goes back, / searches, P pauses, Delete
 removes a download, Ctrl or ⌘ with Enter presses the main button.

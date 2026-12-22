@@ -577,7 +577,6 @@ function showQueue() {
   else if (latest.blocked) say(latest.blocked);
   else say([
     left ? t("{n} to go. You can keep searching.", { n: left }) : t("{done} of {all} albums ready.", { done: count("done"), all: items.length }),
-    count("partial") ? t("{n} with songs missing: open to fix.", { n: count("partial") }) : "",
   ].filter(Boolean).join(" "));
 
   const ready = count("done") + count("partial") > 0;
@@ -589,7 +588,14 @@ function showQueue() {
     stuck ? button(t("Update downloader"), updateDownloader) : null,
     stuck ? button(t("Try all again"), () => api().retry_all().then(heartbeat)) : null,
     ready ? button(t("Clear finished"), () => api().clear_finished().then(heartbeat)) : null,
-    ready ? iconButton("\ud83d\udcc2", t("Open folder"), () => api().open_folder(), "") : null);
+    fixNext("Albums to fix ({n}) \u2192"));
+}
+
+// leads to an album whose songs need the user: the first one, or the next after this one
+function fixNext(label, id, primary = true) {
+  const { items } = latest, at = items.findIndex(i => i.id === id);
+  const broken = [...items.slice(at + 1), ...items.slice(0, Math.max(at, 0))].filter(i => i.state === "partial");
+  return broken.length ? button(t(label, { n: broken.length }), () => songs(broken[0].id, broken[0].title, at >= 0), primary) : null;
 }
 
 const megabytes = bytes => bytes < 1e9 ? `${Math.max(1, Math.round(bytes / 1e6))} MB` : `${(bytes / 1e9).toFixed(1)} GB`;
@@ -613,10 +619,10 @@ function lasts(video, song) {
   const by = song.seconds && video.seconds && Math.abs(off) > 2 ? ` (${off > 0 ? "+" : "\u2212"}${length(Math.abs(off))})` : "";
   return [video.channel, length(video.seconds) + by].filter(Boolean).join("  \u00b7  ");
 }
-const listen = (id, song, video) => iconButton("\u25b6\ufe0e", t("Listen in the browser"), () => api().listen(id, song.id, video.number));
+const listen = (id, song, video) => button(`\u25b6\ufe0e ${t("Listen")}`, () => api().listen(id, song.id, video.number));
 
 const ICONS = { have: ["\u25b6\ufe0e", "Play"], phone: ["\ud83d\udcf1", "On your phone"] };
-const SONG = { missing: "Missing: find it", waiting: "Waiting", unwanted: "Left out" };
+const SONG = { missing: "Missing", waiting: "Waiting", unwanted: "Left out" };
 
 async function play(id) {
   try {
@@ -628,7 +634,7 @@ async function play(id) {
 }
 
 // an album of the queue: what it holds, and what can be done about each song
-function songs(id, album) {
+function songs(id, album, replace = false) {
   const show = async (first = false) => {
     const found = await api().songs(id);
     if (history.at(-1) !== draw) return;
@@ -640,7 +646,9 @@ function songs(id, album) {
       await heartbeat();
       if (history.at(-1) === draw) show();
     };
-    const rows = found.map((s, n) => {
+    // what the user has to decide comes first
+    const missing = found.filter(s => s.state === "missing"), todo = pending ? [] : missing.filter(s => s.found !== undefined);
+    const rows = [...missing, ...found.filter(s => s.state !== "missing")].map((s, n) => {
       const row = el("button", { className: "row" },
         el("span", { className: "what" },
           el("b", { textContent: `${s.number}. ${s.title}` }),
@@ -653,25 +661,30 @@ function songs(id, album) {
       row.onclick = () => s.state === "have" ? play(s.id) : ["missing", "unwanted"].includes(s.state) ? videos(id, s) : null;
       if (s.state === "unwanted") return el("div", { className: "entry" }, row,
         iconButton("\u21b6", t("Look for it again"), () => without([s], false)));
-      if (s.state === "missing") return el("div", { className: "entry" }, row,
-        s.found ? listen(id, s, s.found) : null,
-        s.found ? iconButton("\u2713", t("Use this one"), () => use([s])) : null,
-        iconButton("\u2715", t("Do without it"), () => without([s])));
+      if (s.state === "missing") return el("div", { className: "entry todo" }, row,
+        el("div", { className: "choices" },
+          s.found ? listen(id, s, s.found) : null,
+          s.found ? button(t("Use this one"), () => use([s])) : null,
+          button(t("Other videos"), () => videos(id, s)),
+          button(t("Do without it"), () => without([s]))));
       if (s.state !== "have") return row;
       row.other_ = () => videos(id, s, true);
       return el("div", { className: "entry" }, row,
         iconButton("\u21c4", t("Wrong song?"), row.other_));
     });
     $("content").replaceChildren(el("div", { className: "list" }, ...rows));
-    say(item?.note || (rows.length ? "" : t("Still looking for the songs.")));
+    say(todo.length ? [t("Songs to fix: {n}. Use the video found, choose another, or do without the song.", { n: todo.length }),
+      item?.error ? t("(download failed: {error})", { error: item.error }) : ""].filter(Boolean).join(" ")
+      : item?.note || (rows.length ? "" : t("Still looking for the songs.")));
     const local = !item || item.local || item.state === "done";
+    const again = todo.length || item?.state === "failed" ? "Try again" : "Find the missing songs";
     const good = found.filter(s => s.found), bad = found.filter(s => s.found === null);
     actions(
       !pending && bad.length ? button(t("Do without the rest ({n})", { n: bad.length }), () => without(bad)) : null,
-      !local && ["failed", "partial"].includes(item.state) ? button(t("Try again"), () => api().retry(id).then(heartbeat), !good.length)
-        : local && !pending && found.some(s => s.state === "missing")
-          ? button(t("Find the missing songs"), () => api().find_missing(id).then(heartbeat), !good.length) : null,
-      !pending && good.length ? button(t("Use the suggestions ({n})", { n: good.length }), () => use(good), true) : null);
+      !local && ["failed", "partial"].includes(item.state) ? button(t(again), () => api().retry(id).then(heartbeat), !todo.length)
+        : local && !pending && missing.length ? button(t(again), () => api().find_missing(id).then(heartbeat), !todo.length) : null,
+      !pending && good.length ? button(t("Use the suggestions ({n})", { n: good.length }), () => use(good), true) : null,
+      item ? fixNext("Next album to fix ({n}) \u2192", id, pending || !missing.length) : null);
     if (first || focused) $("content").querySelector(`[data-song="${focused ?? 0}"]`)?.focus();
   };
   const draw = () => {
@@ -679,7 +692,7 @@ function songs(id, album) {
     show(true);
   };
   draw.live = show;
-  screen(draw);
+  screen(draw, { replace });
 }
 
 async function videos(id, song, replacing) {
@@ -690,8 +703,9 @@ async function videos(id, song, replacing) {
     $("heading").textContent = song.title;
     const good = found.filter(v => v.likely), others = found.filter(v => !v.likely);
     say(!good.length ? t("Nothing good found.") : [
+      t("Click a video to use it."),
       song.seconds ? t("The song on the album lasts {time}.", { time: length(song.seconds) }) : "",
-      replacing ? t("The file you have is deleted once the new one has downloaded.") : ""].join(" "));
+      replacing ? t("The file you have is deleted once the new one has downloaded.") : ""].filter(Boolean).join(" "));
     const pick = async n => {
       const trail = history;  // another tab may be shown by the time this ends
       await api().pick_video(id, song.id, n);
@@ -1104,7 +1118,7 @@ $("suspects").onclick = async () => {
   });
 };
 $("update").onclick = () => { $("more").open = false; updateDownloader(); };
-$("folder").onclick = () => { $("more").open = false; api().open_folder(); };
+$("folder").onclick = () => api().open_folder();
 
 // -- settings --
 

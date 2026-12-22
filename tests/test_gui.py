@@ -60,7 +60,9 @@ def test_search_download_open_and_copy(tmp_path, make_audio, vlc):
     (item,) = api.status()["items"]
     assert (item["state"], item["done"], item["total"]) == ("done", 1, 1)
     api.open_folder()
-    assert [p.name for p in opened[0].iterdir()] == ["01 - One.m4a"]
+    assert opened == [tmp_path / "music"]
+    assert [p.name for p in opened[0].rglob("*.m4a")] == ["01 - One.m4a"]
+    opened[0] = next(opened[0].rglob("*.m4a")).parent
     row = api.library()[0]  # what a copy would take, before making it
     assert row["computer_size"] > 0 and row["phone_size"] == 0
     api.to_phone([["A", "B [Deluxe]"]], True)

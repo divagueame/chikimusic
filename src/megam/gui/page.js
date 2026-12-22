@@ -142,7 +142,7 @@ function redraw() {
   $("filter").oninput = null;  // the last screen's, until this one has its rows
   $("more").hidden = true;
   $("more").open = false;
-  $("similar").hidden = $("country").hidden = true;
+  $("similar").hidden = true;
   say("");
   actions();
   $("back").hidden = history.length < 2;
@@ -174,7 +174,7 @@ function bar(done, total) {
 async function busy(message, work) {
   working = true;
   $("back").hidden = true;
-  $("go-search").disabled = $("go-library").disabled = $("go-downloads").disabled = $("go-settings").disabled = $("country").disabled = true;
+  $("go-search").disabled = $("go-library").disabled = $("go-downloads").disabled = $("go-settings").disabled = true;
   $("artist").disabled = true;
   say(message);
   bar(0, 0);
@@ -185,7 +185,7 @@ async function busy(message, work) {
   } finally {
     working = false;
     $("back").hidden = history.length < 2;
-    $("go-search").disabled = $("go-library").disabled = $("go-downloads").disabled = $("go-settings").disabled = $("country").disabled = false;
+    $("go-search").disabled = $("go-library").disabled = $("go-downloads").disabled = $("go-settings").disabled = false;
     $("artist").disabled = false;
   }
 }
@@ -382,10 +382,9 @@ function artists(found, describe = fans) {
 
 function discovered(found) {
   const draw = artists(found, note => note);
-  return function plain() {
+  return () => {
     draw();
     $("heading").textContent = t("Discover");
-    askCountry(plain, t("Discover"), null);
     if (!found.length) say(t("Nothing to suggest right now."));
     actions(button(t("Show others"), () => discover(true)));
   };
@@ -412,48 +411,11 @@ async function similar(index, name) {
   const found = await busy(t("Finding artists like {name}...", { name }), () => api().similar(index));
   if (!found) return;
   const draw = artists(found);
-  screen(function plain() {
+  screen(() => {
     draw();
     $("heading").textContent = t("Like {name}", { name });
-    askCountry(plain, t("Like {name}", { name }), index, name);
     if (!found.length) say(t("No similar artists found."));
   });
-}
-
-// every country in the window's language: the browser knows their names
-function countries() {
-  const names = new Intl.DisplayNames([document.documentElement.lang], { type: "region", fallback: "none" });
-  const letters = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"], groups = ["EU", "EZ", "QO", "UN", "XA", "XB", "ZZ"];  // no countries
-  return letters.flatMap(a => letters.map(b => a + b))
-    .filter(code => !groups.includes(code) && new Intl.Locale(`und-${code}`).region === code && names.of(code))  // DD is DE now
-    .map(code => [code, names.of(code)]).sort((a, b) => a[1].localeCompare(b[1]));
-}
-
-// the same kind of artists, but from one country; `plain` is the screen without it
-function askCountry(plain, heading, index, name, chosen = "") {
-  const box = $("country");
-  box.hidden = false;
-  box.ariaLabel = t("Any country");
-  box.replaceChildren(...[["", t("Any country")], ...(name ? [["same", t("Same country as {name}", { name })]] : []), ...countries()]
-    .map(([value, textContent]) => el("option", { value, textContent })));
-  box.value = chosen;
-  box.onchange = async () => {
-    if (working) return;
-    if (!box.value) return screen(plain, { replace: true });
-    const found = await busy(t("Looking in that country..."), () => api().from_country(index, box.value));
-    if (!found?.country) {
-      if (found) say(t("The country of {name} is not known.", { name }));
-      box.value = chosen;
-      return;
-    }
-    const draw = artists(found.artists);
-    screen(() => {
-      draw();
-      $("heading").textContent = heading;
-      askCountry(plain, heading, index, name, found.country);
-      if (!found.artists.length) say(t("No artists of this kind found there."));
-    }, { replace: true });
-  };
 }
 
 // of one artist, or without `index` the new ones of several
@@ -583,7 +545,7 @@ function showQueue() {
           : item.state === "searching" ? el("span", { className: "bar busy" }, el("i")) : null),
       el("span", { className: `badge ${item.state}`, textContent: item.state === "downloading" ? `${item.done}/${item.total}` : t(STATES[item.state]) }));
     row.dataset.id = item.id;
-    row.onclick = () => songs(item.id, item.title);
+    row.onclick = () => songs(item.id, { artist: item.artist, album: item.title });
     row.remove_ = () => api().remove(item.id).then(heartbeat);
     return el("div", { className: "entry" }, row,
       iconButton("✕", t("Remove"), row.remove_, "remove"));
@@ -615,7 +577,7 @@ function showQueue() {
 function fixNext(label, id, primary = true) {
   const { items } = latest, at = items.findIndex(i => i.id === id);
   const broken = [...items.slice(at + 1), ...items.slice(0, Math.max(at, 0))].filter(i => i.state === "partial");
-  return broken.length ? button(t(label, { n: broken.length }), () => songs(broken[0].id, broken[0].title, at >= 0), primary) : null;
+  return broken.length ? button(t(label, { n: broken.length }), () => songs(broken[0].id, { artist: broken[0].artist, album: broken[0].title }, at >= 0), primary) : null;
 }
 
 const megabytes = bytes => bytes < 1e9 ? `${Math.max(1, Math.round(bytes / 1e6))} MB` : `${(bytes / 1e9).toFixed(1)} GB`;
@@ -633,16 +595,30 @@ function estimate(counts) {
 
 const length = seconds => seconds ? `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}` : "";
 
-// a video, and how much longer or shorter than the song it is
-function lasts(video, song) {
-  const off = Math.round(video.seconds - song.seconds);
-  const by = song.seconds && video.seconds && Math.abs(off) > 2 ? ` (${off > 0 ? "+" : "\u2212"}${length(Math.abs(off))})` : "";
-  return [video.channel, length(video.seconds) + by].filter(Boolean).join("  \u00b7  ");
+// what is wanted, or a video for it, on one line of a comparison
+const line = (label, title, detail, seconds, ...marks) => [
+  el("small", { className: "label", textContent: label }),
+  el("span", { className: "what" }, el("b", { textContent: title }), el("small", { textContent: detail }),
+    marks.length ? el("span", { className: "marks" }, ...marks) : null),
+  el("span", { className: "time", textContent: length(seconds) })];
+const wanted = (song, { artist, album }) => line(t("Looking for"), song.title, `${artist}  \u00b7  ${album}`, song.seconds);
+const offered = (video, song) => line(t("Found"), video.title, t("Channel: {name}", { name: video.channel || "?" }), video.seconds, ...marks(video, song));
+
+// what speaks for a video, and against it
+function marks(video, song) {
+  const off = Math.round(video.seconds - song.seconds), timed = video.seconds && song.seconds;
+  const mark = (good, text) => el("small", { className: good ? "good" : "bad", textContent: `${good ? "\u2713" : "\u26a0\ufe0e"} ${text}` });
+  return [
+    video.own ? mark(true, t("The artist's own channel")) : null,
+    timed ? Math.abs(off) <= 2 ? mark(true, t("Same length"))
+      : mark(false, t(off > 0 ? "{time} longer" : "{time} shorter", { time: length(Math.abs(off)) })) : null,
+    ...(video.versions ?? []).map(name => mark(false, t("Another version: {name}", { name }))),
+  ].filter(Boolean);
 }
 const listen = (id, song, video) => button(`\u25b6\ufe0e ${t("Listen")}`, () => api().listen(id, song.id, video.number));
 
 const ICONS = { have: ["\u25b6\ufe0e", "Play"], phone: ["\ud83d\udcf1", "On your phone"] };
-const SONG = { missing: "Missing", waiting: "Waiting", unwanted: "Left out" };
+const SONG = { waiting: "Waiting", unwanted: "Left out" };
 
 async function play(id) {
   try {
@@ -654,7 +630,7 @@ async function play(id) {
 }
 
 // an album of the queue: what it holds, and what can be done about each song
-function songs(id, album, replace = false) {
+function songs(id, of, replace = false) {
   const show = async (first = false) => {
     const found = await api().songs(id);
     if (history.at(-1) !== draw) return;
@@ -669,26 +645,26 @@ function songs(id, album, replace = false) {
     // what the user has to decide comes first
     const missing = found.filter(s => s.state === "missing"), todo = pending ? [] : missing.filter(s => s.found !== undefined);
     const rows = [...missing, ...found.filter(s => s.state !== "missing")].map((s, n) => {
-      const row = el("button", { className: "row" },
+      const row = s.state === "missing" ? el("button", { className: "row compare" }, ...wanted(s, of),
+        ...(s.found ? offered(s.found, s) : s.found === null ? line(t("Found"), t("Nothing good found."), "", 0) : []))
+        : el("button", { className: "row" },
         el("span", { className: "what" },
           el("b", { textContent: `${s.number}. ${s.title}` }),
-          el("small", { textContent: length(s.seconds) }),
-          s.found ? el("small", { className: "found", textContent: `\u2248 ${s.found.title}  \u00b7  ${lasts(s.found, s)}` })
-            : s.found === null ? el("small", { textContent: t("Nothing good found.") }) : null),
+          el("small", { textContent: length(s.seconds) })),
         s.id !== latest.playing && ICONS[s.state] ? mark(ICONS[s.state][0], t(ICONS[s.state][1]))
-          : el("span", { className: `badge ${s.state === "missing" ? "failed" : ""}`, textContent: s.id === latest.playing ? t(latest.player?.paused ? "Paused" : "Playing") : t(SONG[s.state]) }));
+          : el("span", { className: "badge", textContent: s.id === latest.playing ? t(latest.player?.paused ? "Paused" : "Playing") : t(SONG[s.state]) }));
       row.dataset.song = n;
-      row.onclick = () => s.state === "have" ? play(s.id) : ["missing", "unwanted"].includes(s.state) ? videos(id, s) : null;
+      row.onclick = () => s.state === "have" ? play(s.id) : ["missing", "unwanted"].includes(s.state) ? videos(id, s, of) : null;
       if (s.state === "unwanted") return el("div", { className: "entry" }, row,
         iconButton("\u21b6", t("Look for it again"), () => without([s], false)));
       if (s.state === "missing") return el("div", { className: "entry todo" }, row,
         el("div", { className: "choices" },
           s.found ? listen(id, s, s.found) : null,
           s.found ? button(t("Use this one"), () => use([s])) : null,
-          button(t("Other videos"), () => videos(id, s)),
+          button(t("Other videos"), () => videos(id, s, of)),
           button(t("Do without it"), () => without([s]))));
       if (s.state !== "have") return row;
-      row.other_ = () => videos(id, s, true);
+      row.other_ = () => videos(id, s, of, true);
       return el("div", { className: "entry" }, row,
         iconButton("\u21c4", t("Wrong song?"), row.other_));
     });
@@ -708,23 +684,21 @@ function songs(id, album, replace = false) {
     if (first || focused) $("content").querySelector(`[data-song="${focused ?? 0}"]`)?.focus();
   };
   const draw = () => {
-    $("heading").textContent = album;
+    $("heading").textContent = `${of.artist} \u2013 ${of.album}`;
     show(true);
   };
   draw.live = show;
   screen(draw, { replace });
 }
 
-async function videos(id, song, replacing) {
+async function videos(id, song, of, replacing) {
   if (working) return;
   const found = await busy(t("Looking for {name}...", { name: song.title }), () => api().videos(id, song.id));
   if (!found) return;
   screen(() => {
     $("heading").textContent = song.title;
     const good = found.filter(v => v.likely), others = found.filter(v => !v.likely);
-    say(!good.length ? t("Nothing good found.") : [
-      t("Click a video to use it."),
-      song.seconds ? t("The song on the album lasts {time}.", { time: length(song.seconds) }) : "",
+    say([good.length ? "" : t("Nothing good found."),
       replacing ? t("The file you have is deleted once the new one has downloaded.") : ""].filter(Boolean).join(" "));
     const pick = async n => {
       const trail = history;  // another tab may be shown by the time this ends
@@ -734,17 +708,14 @@ async function videos(id, song, replacing) {
       if (history === trail) redraw();
     };
     const row = v => el("div", { className: "entry" },
-      el("button", { className: "row", onclick: () => pick(v.number) },
-        el("span", { className: "what" },
-          el("b", { textContent: v.title }),
-          el("small", { textContent: lasts(v, song) }))),
-      listen(id, song, v));
+      el("button", { className: "row compare", onclick: () => pick(v.number) }, ...offered(v, song)),
+      listen(id, song, v), button(t("Use this one"), () => pick(v.number)));
     const list = el("div", { className: "list" }, ...good.map(row));
     if (others.length) list.append(button(t("Show the others ({n})", { n: others.length }), event => {
       event.target.replaceWith(...others.map(row));
       (list.querySelectorAll(".row")[good.length]).focus();
     }));
-    $("content").append(list);
+    $("content").append(el("div", { className: "compare wanted" }, ...wanted(song, of)), list);
     list.querySelector("button")?.focus();
   });
 }
@@ -785,7 +756,7 @@ async function openSongs({ artist, album }) {
   if (drawn !== mine) return;
   if (id === null) return say(t("The songs of this album are not known. Search the artist to download it."));
   await heartbeat();
-  if (drawn === mine) songs(id, album);
+  if (drawn === mine) songs(id, { artist, album });
 }
 
 async function playAlbum({ artist, album }) {

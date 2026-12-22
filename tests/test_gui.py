@@ -917,19 +917,6 @@ def test_nothing_is_removed_while_it_is_downloading_copying_or_unplugged(tmp_pat
     assert api.library()[0]["computer"] == 1
 
 
-def test_artists_from_a_country_open_like_the_others(tmp_path, make_audio):
-    api = incomplete(tmp_path, make_audio)
-    places = SimpleNamespace(
-        about=lambda names: asked.append(names) or ("GB", {}), from_country=lambda country, genres: ["A"])
-    asked, api._make_places = [], lambda config: places
-    api._metadata = FakeMetadata([ARTIST], [ALBUM], related={"A": [Artist("C")]})
-    assert api.from_country(0, "same") == {"country": "GB", "artists": []}  # not the one they are like
-    assert api.from_country(None, "FR") == {  # like those in the library
-        "country": "FR", "artists": [{"name": "A", "note": "✓ In your library", "picture": "", "index": 1}]}
-    assert api.albums(1)[0]["title"] == ALBUM.title
-    assert asked == [["A", "C"], ["A"]]
-
-
 PAIRS = [["A", "B [Deluxe]"]]
 
 
@@ -1076,7 +1063,8 @@ def test_a_missing_song_comes_with_the_best_video_found(tmp_path, make_audio):
     good, bad = video("A - Two (live)", "A", 1), video("Something else", "A", 1)
     api, item = fetch_two_songs(tmp_path, make_audio, [bad, good])
     (song,) = missing_of(api, item["id"])
-    assert song["found"] == {"title": "A - Two (live)", "channel": "A", "seconds": 1, "number": 1}
+    assert song["found"] == {"title": "A - Two (live)", "channel": "A", "seconds": 1, "number": 1,
+                             "own": True, "versions": ["live"]}
     assert [(v["number"], v["likely"]) for v in api.videos(item["id"], song["id"])] == [(1, True), (0, False)]
     opened = []
     api._open_web = opened.append

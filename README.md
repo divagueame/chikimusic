@@ -99,10 +99,8 @@ and you lack, newest first; the number is how many you have not seen. ChikiMusic
 a day when it opens. Old catalogues put online again and new editions of albums you have are left out.
 
 The tabs follow the music: Search, Downloads, Library, Phone. Discover, for artists like those you
-have, starts from the first screen. There, and in "More like" an artist, a list of countries gives
-artists of the same kind from the one you pick, or from the artist's own (MusicBrainz says who is
-from where). The last album removed from Downloads can be brought back there, until you close the
-window.
+have, starts from the first screen. The last album removed from Downloads can be brought back there,
+until you close the window.
 
 Closing the window loses nothing: downloads carry on when it opens again, and a copy that was cut
 short (also by the phone going away) is offered on Phone, to continue with the albums left.

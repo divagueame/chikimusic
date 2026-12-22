@@ -44,25 +44,6 @@ def suggest(
     return [(artist, like(why)) for artist, why in ranked]
 
 
-def from_country(catalog, places, names: list[str], country: str) -> tuple[str, list[Artist]]:
-    """Artists of the same kind as `names`, from `country`; "same" is where the first is from.
-
-    Returns the country too, "" when it is not known. `places` knows countries and genres
-    (MusicBrainz), `catalog` has what can be opened (Deezer): only those in both are given.
-    """
-    home, genres = places.about(names)
-    country = home if country == "same" else country
-    if not country:
-        return "", []
-
-    def known(name: str) -> Artist | None:
-        return next((a for a in catalog.search_artists(name) if match_key(a.name) == match_key(name)), None)
-
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        found = {a.ref: a for a in pool.map(known, places.from_country(country, genres)) if a}
-    return country, sorted(found.values(), key=lambda a: -a.fans)
-
-
 def new_albums(catalog, owned: dict[str, set[str]], today: date, tell=lambda done, total: None) -> list[Album]:
     """What the artists you have released in the last year and you lack, newest first.
 

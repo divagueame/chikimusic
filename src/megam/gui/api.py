@@ -5,7 +5,6 @@ import hashlib
 import json
 import logging
 import os
-import random
 import re
 import shutil
 import signal
@@ -24,7 +23,6 @@ from pathlib import Path
 
 from megam import config as settings
 from megam.adapters.deezer import DeezerCatalog
-from megam.adapters.musicbrainz import MusicBrainz
 from megam.adapters.tags import TagError, read_cover
 from megam.cli import common
 from megam.config import Config
@@ -96,16 +94,6 @@ def _summary(items: list, t: Translator) -> str:
 
 def _metadata(config: Config):
     return DeezerCatalog()  # it has pictures, needs no setup and is rarely busy
-
-
-def _places(config: Config) -> MusicBrainz:
-    return MusicBrainz(
-        config.contact or "no contact given",
-        # when crowded it refuses at random and says to ask again in a second
-        attempts=10, sleep=lambda seconds: time.sleep(min(seconds, 1.2)),
-        throttle_file=config.db_path.with_name("musicbrainz.lock"),
-        cache_dir=config.db_path.with_name("catalogue"),
-    )
 
 
 def _task(method):
@@ -227,7 +215,6 @@ class Api:
         self._t = Translator(config.language)
         self._make_metadata, self._make_source = metadata, source
         self._open_web = webbrowser.open
-        self._make_places = _places  # who is from where
         self._make_cover, self._make_device = cover, device
         self._open, self._notify = open_folder, notify
         self._start_player, self._player = player, None  # the process making sound
@@ -410,29 +397,7 @@ class Api:
         screens behind keep their numbers."""
         artist = self._artists[index]
         self._report(self._t("Finding artists like {name}...", name=artist.name))
-        return self._listed(self._like(artist))
-
-    def _like(self, artist: Artist) -> list[Artist]:
-        return self._metadata.related(artist) if hasattr(self._metadata, "related") else []
-
-    @_task
-    def from_country(self, index: int | None, country: str) -> dict:
-        """Artists like one on screen, or like some of yours, from a country ("same": its own)."""
-        self._report(self._t("Looking in that country..."))
-        if index is None:
-            with Store(self._config.db_path) as store:
-                owned = sorted({h.artist for h in library.holdings(store) if h.artist} - {"Various Artists"})
-            names = random.sample(owned, min(20, len(owned)))
-        else:
-            artist = self._artists[index]
-            names = [artist.name, *(a.name for a in self._like(artist))]
-        country, found = discover.from_country(self._metadata, self._make_places(self._config), names, country)
-        if index is not None:
-            found = [a for a in found if match_key(a.name) != match_key(names[0])]
-        return {"country": country, "artists": self._listed(found)}
-
-    def _listed(self, found: list[Artist]) -> list[dict]:
-        """Added to the artists on screen; those you have last."""
+        found = self._metadata.related(artist) if hasattr(self._metadata, "related") else []
         with Store(self._config.db_path) as store:
             owned = {match_key(h.artist) for h in library.holdings(store) if h.artist}
         found = sorted(found, key=lambda a: match_key(a.name) in owned)
@@ -952,7 +917,8 @@ class Api:
         good = repair.likely(item.saved, track, videos)
         return [
             {"title": v.title, "channel": v.channel, "seconds": v.tracks[0].duration, "number": videos.index(v),
-             "likely": v in good}
+             "likely": v in good, "own": repair.own(item.saved, v),
+             "versions": sorted(repair.other_versions(item.saved, track, v))}
             for v in [*good, *(v for v in videos if v not in good)]
         ]
 

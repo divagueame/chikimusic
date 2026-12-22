@@ -186,7 +186,16 @@ dialog div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18p
 .entry.todo > .row { border: 0; background: none; }
 .choices { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 14px 12px; }
 #settings #folder { float: right; padding: 0 4px; }
-.row .found { color: var(--text); }
+.compare { display: grid; grid-template-columns: max-content 1fr max-content; gap: 10px 14px; align-items: baseline; }
+.compare .label { min-width: 74px; color: var(--accent); font-weight: 600; }
+.compare .what { display: flex; flex-direction: column; min-width: 0; }
+.compare .what b, .compare .what small { white-space: normal; }
+.compare .time { font-weight: 600; font-variant-numeric: tabular-nums; }
+.compare .marks { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 2px; }
+.compare .good { color: var(--good); }
+.compare .bad { color: var(--accent2); }
+.compare.wanted { margin-bottom: 14px; padding: 12px 14px; border: 1px solid var(--accent); border-radius: 12px; }
+.compare.wanted .what small { color: var(--dim); }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 .chips [aria-current] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .undo { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -205,8 +214,7 @@ dialog div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18p
 #player small { color: var(--dim); font-variant-numeric: tabular-nums; }
 #player progress { flex: 1; height: 10px; accent-color: var(--accent); cursor: pointer; }
 #pause { width: 40px; height: 40px; padding: 0; border-radius: 50%; border: 0; color: #fff; background: linear-gradient(120deg, var(--accent), var(--accent2)); }
-#similar, #more, #country { margin-left: auto; }
-#country { width: auto; max-width: 280px; }
+#similar, #more { margin-left: auto; }
 #ready { margin: 0 0 14px; color: var(--accent2); font-weight: 600; }
 span.tip { cursor: help; }
 #tip { position: fixed; z-index: 1001; display: block; margin: 0; max-width: 280px; padding: 8px 12px; border-radius: 10px; font-size: 12px; line-height: 1.5;

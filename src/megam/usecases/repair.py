@@ -37,7 +37,7 @@ def _score(album: Album, track: Track, video: Candidate) -> float:
     return pairs[0].score if pairs else 0.0
 
 
-def _own(album: Album, video: Candidate) -> bool:
+def own(album: Album, video: Candidate) -> bool:
     """On the artist's own channel."""
     channel, artist = same_alphabet(
         re.sub(r" (topic|vevo|official|oficial)$", "", match_key(video.channel)), album.artist.name
@@ -47,7 +47,12 @@ def _own(album: Album, video: Candidate) -> bool:
 
 def _named(album: Album, video: Candidate) -> bool:
     artist, said = same_alphabet(album.artist.name, f"{video.title} {video.channel}")
-    return f" {artist} " in f" {said} " or _own(album, video)  # whole words only
+    return f" {artist} " in f" {said} " or own(album, video)  # whole words only
+
+
+def other_versions(album: Album, track: Track, video: Candidate) -> set[str]:
+    """What the video says it is and the album does not: live, a cover..."""
+    return versions(video.title) - versions(f"{track.title} {album.title}")
 
 
 def find_song(source: AudioSource, album: Album, track: Track) -> list[tuple[Candidate, float]]:
@@ -92,7 +97,7 @@ def closest(album: Album, track: Track, found: list) -> list[tuple[Candidate, fl
 def _surely(album: Album, track: Track, video: Candidate) -> bool:
     """Right in spite of a low score. Call with both lengths known."""
     off = abs(track.duration - video.tracks[0].duration)
-    if _own(album, video) and off <= MAX_SECONDS_OFF and _score(album, replace(track, duration=None), video) >= EXACT:
+    if own(album, video) and off <= MAX_SECONDS_OFF and _score(album, replace(track, duration=None), video) >= EXACT:
         return True
     # the album says "(live)" or "(demo)" and the video does not; never the other way round
     bare = without_brackets(track.title)
@@ -120,8 +125,7 @@ def likely(album: Album, track: Track, videos: list[Candidate]) -> list[Candidat
             off = abs(track.duration - seconds)
             if not track.duration / 2 <= seconds <= track.duration * 2:
                 continue  # an extract, or a whole concert
-        other = bool(versions(video.title) - versions(f"{track.title} {album.title}"))
-        ranked.append((other, not _own(album, video), off, n, video))
+        ranked.append((bool(other_versions(album, track, video)), not own(album, video), off, n, video))
     return [video for *_, video in sorted(ranked, key=lambda r: r[:4])]
 
 

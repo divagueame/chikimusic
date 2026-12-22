@@ -233,7 +233,7 @@ def test_what_the_phone_already_has_can_be_removed_not_copied_again(drive):
         document.querySelectorAll(".column")[1].querySelector(".row").click(); await wait(); note(at("heading").textContent);
     """, 'fake.library = async () => [album("Ana", "Uno", 2, 2)];') == [
         "✓ Everything on this computer is on your phone too.", "Remove 1 from computer",
-        'remove_files [[["Ana","Uno"]],true] Removed 2 songs from this computer.', "true false", "Uno"]
+        'remove_files [[["Ana","Uno"]],true] Removed 2 songs from this computer.', "true false", "Ana – Uno"]
 
 
 def test_incomplete_albums_are_listed_by_how_much_they_lack(drive):
@@ -255,21 +255,6 @@ def test_incomplete_albums_are_listed_by_how_much_they_lack(drive):
         "3 albums have songs missing", "All (3) | Up to 25% missing (1) | 25–50% missing (1) | Over 50% missing (1)",
         "Few,Half,Most", "Ana  ·  1 of 10 songs missing  ·  10%", "Most", "Few",
         'find_all_missing [[["Ana","Few"]]]', "Remove 1 from computer,Find missing songs (1)", "0"]
-
-
-def test_similar_artists_can_be_asked_for_by_country(drive):
-    assert drive("""
-        const pick = async value => { at("country").value = value; at("country").onchange(); await wait(); };
-        await search("Ana"); note(at("country").hidden); one(".card").click(); await wait(); at("similar").click(); await wait();
-        note([...at("country").options].slice(0, 2).map(o => o.textContent).join(), at("country").options.length > 200);
-        at("country").focus(); press("ArrowDown"); note(document.activeElement.id);
-        await pick("same"); note(one(".card b").textContent, at("country").selectedOptions[0].textContent, at("heading").textContent);
-        await pick("FR"); note(calls.filter(c => c.startsWith("from_country")).join());
-        await pick(""); note(one(".card b").textContent); at("back").click(); await wait(); note(at("heading").textContent, at("country").hidden);
-    """, """fake.from_country = async (index, country) => ({ country: country === "same" ? "ES" : country,
-        artists: [{ name: "From " + country, note: "", picture: "", index: 2 }] });""") == [
-        "true", "Any country,Same country as Ana true", "country", "From same Spain Like Ana",
-        'from_country [0,"same"],from_country [0,"FR"]', "Other", "Ana true"]
 
 
 def test_incomplete_albums_follow_the_downloads_and_forget_what_is_gone(drive):
@@ -317,29 +302,31 @@ def test_missing_songs_are_fixed_on_one_screen(drive):
         at("go-library").click(); await wait(); one("#content .list .row").click(); await wait();
         const entries = () => [...document.querySelectorAll("#content .entry")];
         note(at("status").textContent);
-        for (const e of entries()) note([...e.querySelectorAll("small")].at(-1).textContent + " | " + labels(e));
-        note(labels(at("actions")));
+        for (const e of entries()) note([...e.querySelectorAll(".row b, .row small, .time")].map(n => n.textContent).filter(Boolean).join(" / ") + " | " + labels(e));
+        note(at("heading").textContent, labels(at("actions")));
         entries()[0].querySelector(".choices button").click(); one("#actions .primary").click(); await wait();
         document.querySelector("#actions button").click(); await wait();
         note(calls.filter(c => /listen|pick|without/.test(c)).join(" "));
         entries()[0].querySelectorAll(".choices button")[2].click(); await wait();
-        note(at("status").textContent);
+        note([...one("#content .wanted").querySelectorAll("b, .what small, .time")].map(n => n.textContent).join(" / "));
         note([...document.querySelectorAll("#content .row b")].map(b => b.textContent).join(), labels(one("#content .list")));
-        [...document.querySelectorAll("#content .list > button")].at(-1).click(); note(document.querySelectorAll("#content .row").length, document.activeElement.textContent.slice(0, 3));
+        [...document.querySelectorAll("#content .list > button")].at(-1).click(); note(document.querySelectorAll("#content .row").length, document.activeElement.querySelector("b").textContent);
         document.activeElement.click(); await wait(); note(calls.findLast(c => c.startsWith("pick")));
     """, """fake.library = async () => [{ ...album("Ana", "Uno", 2, 0), missing: 2, songs: 4 }];
         fake.songs = async () => [{ id: 1, number: 1, title: "Here", seconds: 60, state: "have" },
-          { id: 2, number: 2, title: "Good", seconds: 60, state: "missing", found: { title: "Good live", channel: "Ana", seconds: 72, number: 3 } },
+          { id: 2, number: 2, title: "Good", seconds: 60, state: "missing", found: { title: "Good live", channel: "Ana", seconds: 72, number: 3, own: true, versions: ["live"] } },
           { id: 3, number: 3, title: "Bad", seconds: 60, state: "missing", found: null },
           { id: 4, number: 4, title: "Out", seconds: 60, state: "unwanted" }];
         fake.videos = async () => [{ title: "Good live", channel: "Ana", seconds: 72, number: 3, likely: true }, { title: "Bah", channel: "", seconds: 9, number: 0, likely: false }];""") == [
         "Songs to fix: 2. Use the video found, choose another, or do without the song.",
-        "≈ Good live  ·  Ana  ·  1:12 (+0:12) | ▶\ufe0e Listen,Use this one,Other videos,Do without it",
-        "Nothing good found. | Other videos,Do without it", "1:00 | Wrong song?", "1:00 | Look for it again",
-        "Do without the rest (1),Try again,Use the suggestions (1)",
+        "Looking for / Good / Ana  ·  Uno / 1:00 / Found / Good live / Channel: Ana / ✓ The artist's own channel"
+        " / ⚠\ufe0e 0:12 longer / ⚠\ufe0e Another version: live / 1:12 | ▶\ufe0e Listen,Use this one,Other videos,Do without it",
+        "Looking for / Bad / Ana  ·  Uno / 1:00 / Found / Nothing good found. | Other videos,Do without it",
+        "1. Here / 1:00 | Wrong song?", "4. Out / 1:00 | Look for it again",
+        "Ana – Uno Do without the rest (1),Try again,Use the suggestions (1)",
         "listen [1,2,3] pick_video [1,2,3] do_without [1,[3],true]",
-        "Click a video to use it. The song on the album lasts 1:00.",
-        "Good live ▶\ufe0e Listen,Show the others (1)", "2 Bah", "pick_video [1,2,0]"]
+        "Good / Ana  ·  Uno / 1:00",
+        "Good live ▶\ufe0e Listen,Use this one,Show the others (1)", "2 Bah", "pick_video [1,2,0]"]
 
 
 def test_downloads_lead_through_the_albums_to_fix(drive):
@@ -357,9 +344,9 @@ def test_downloads_lead_through_the_albums_to_fix(drive):
         at("back").click(); await wait(); note(at("heading").textContent);
     """, """fake.songs = async id => [{ id: 1, number: 1, title: "Lost", seconds: 60, state: state.items[id - 1].state === "partial" ? "missing" : "waiting", ...(id === 2 ? { found: null } : {}) }];""") == [
         "Albums to fix (2) →",
-        "Dos Do without the rest (1)Try againNext album to fix (1) →",
+        "Ana – Dos Do without the rest (1)Try againNext album to fix (1) →",
         "Songs to fix: 1. Use the video found, choose another, or do without the song.",
-        "Tres Find the missing songsNext album to fix (1) →", "Find the missing songs",
+        "Ana – Tres Find the missing songsNext album to fix (1) →", "Find the missing songs",
         "Next album to fix (1) →", "", "Downloads"]
 
 

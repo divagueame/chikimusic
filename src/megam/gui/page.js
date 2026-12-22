@@ -86,6 +86,42 @@ const HINTS = {
   suspects: "Same songs under different names: download them again to check. Esc to go back",
 };
 
+// Each tab keeps its own screens, scroll and filter.
+const ROOTS = { search: () => home, library: () => library, downloads: () => queue, phone: () => phoneScreen };
+const tabs = {};  // what the tabs out of sight left behind
+let tab = "search";
+
+function showTab(kind) {
+  if (kind === tab) return;
+  const main = document.querySelector("main");
+  tabs[tab] = { history, scroll: main.scrollTop, filter: $("filter").value };
+  const left = tabs[kind] ?? { history: [ROOTS[kind]()], scroll: 0, filter: "" };
+  tab = kind;
+  history = left.history;
+  $("filter").value = left.filter;
+  closeSheet();
+  const drawing = redraw();
+  const mine = drawn;
+  Promise.resolve(drawing).then(() => { if (drawn === mine) main.scrollTop = left.scroll; });
+}
+
+// a tab shows what it showed last; pressed again, its first screen
+function openTab(kind) {
+  if (working) return;
+  if (kind === tab) screen(ROOTS[kind](), { reset: true });
+  else showTab(kind);
+}
+
+function markTab() {
+  const buttons = { search: "go-search", library: "go-library", downloads: "go-downloads", phone: "phone" };
+  // Discover lives in the Search tab, and is marked while its screens are the ones there
+  const current = (tab === "search" && history.findLast(draw => draw.nav)?.nav) || buttons[tab];
+  for (const node of document.querySelectorAll("header nav button")) {
+    if (node.id === current) node.setAttribute("aria-current", "page");
+    else node.removeAttribute("aria-current");
+  }
+}
+
 function screen(draw, { reset = false, replace = false } = {}) {
   closeSheet();
   if (reset) history = [];
@@ -106,7 +142,8 @@ function redraw() {
   say("");
   actions();
   $("back").hidden = history.length < 2;
-  history.at(-1)();
+  markTab();
+  return history.at(-1)();
 }
 
 async function updateDownloader() {
@@ -135,7 +172,7 @@ async function busy(message, work, canStop = false) {
   stoppable = canStop;
   if (canStop) actions(button(t("Cancel"), cancel));
   $("back").hidden = true;
-  $("go-discover").disabled = $("go-library").disabled = $("go-downloads").disabled = $("go-settings").disabled = true;
+  $("go-search").disabled = $("go-discover").disabled = $("go-library").disabled = $("go-downloads").disabled = $("go-settings").disabled = true;
   $("artist").disabled = true;
   say(message);
   bar(0, 0);
@@ -146,7 +183,7 @@ async function busy(message, work, canStop = false) {
   } finally {
     working = stoppable = false;
     $("back").hidden = history.length < 2;
-    $("go-discover").disabled = $("go-library").disabled = $("go-downloads").disabled = $("go-settings").disabled = false;
+    $("go-search").disabled = $("go-discover").disabled = $("go-library").disabled = $("go-downloads").disabled = $("go-settings").disabled = false;
     $("artist").disabled = false;
   }
 }
@@ -318,16 +355,19 @@ function artists(found, describe = fans) {
 
 function discovered(found) {
   const draw = artists(found, note => note);
-  return () => {
+  const show = () => {
     draw();
     $("heading").textContent = t("Discover");
     if (!found.length) say(t("Nothing to suggest right now."));
     actions(button(t("Show others"), () => discover(true)));
   };
+  show.nav = "go-discover";
+  return show;
 }
 
 async function discover(replace = false) {
   if (working) return;
+  showTab("search");
   const found = await busy(t("Finding artists you might like..."), () => api().discover());
   if (!found) return;
   if (!replace) history = [home];
@@ -378,7 +418,7 @@ function albums(name, found, index) {
         : wanted.length
           ? button(t("Download all albums ({n})", { n: wanted.length }), () => download(wanted, false), true)
           : missing.length
-            ? button(t("✓ All added. See Downloads"), () => screen(queue))
+            ? button(t("✓ All added. See Downloads"), () => openTab("downloads"))
             : null);
     };
     draw.live = update;
@@ -433,6 +473,7 @@ const STATES = { waiting: "Waiting", searching: "Searching", downloading: "Downl
 async function download(indices, again) {
   if (working || adding) return;
   adding = true;  // the first press counts: no second one while it is being added
+  const mine = drawn;
   $("actions").querySelectorAll("button").forEach(b => { b.disabled = true; b.textContent = t("Adding..."); });
   let added;
   try {
@@ -440,9 +481,11 @@ async function download(indices, again) {
   } finally {
     adding = false;
   }
-  focusable().filter(n => n.getAttribute("aria-pressed") === "true").forEach(n => n.click());
-  say(!added ? t("Already in the queue.")
-    : t(added > 1 ? "Added {n} albums to Downloads. Keep browsing." : "Added {n} album to Downloads. Keep browsing.", { n: added }));
+  if (drawn === mine) {  // not if another tab is shown by now
+    focusable().filter(n => n.getAttribute("aria-pressed") === "true").forEach(n => n.click());
+    say(!added ? t("Already in the queue.")
+      : t(added > 1 ? "Added {n} albums to Downloads. Keep browsing." : "Added {n} album to Downloads. Keep browsing.", { n: added }));
+  }
   $("go-downloads").hidden = false;
   $("count").classList.remove("pop");
   void $("count").offsetWidth;  // restart the animation
@@ -580,10 +623,11 @@ async function videos(id, song, replacing) {
       song.seconds ? t("The song on the album lasts {time}.", { time: length(song.seconds) }) : "",
       replacing ? t("The file you have is deleted once the new one has downloaded.") : ""].join(" "));
     pickList(found.map(v => ({ text: v.title, note: [v.channel, length(v.seconds)].filter(Boolean).join("  ·  ") })), async n => {
+      const trail = history;  // another tab may be shown by the time this ends
       await api().pick_video(id, song.id, n);
-      history.pop();  // back to the songs
+      trail.pop();  // back to the songs
       await heartbeat();
-      redraw();
+      if (history === trail) redraw();
     });
   });
 }
@@ -618,17 +662,20 @@ async function copyToPhone(pairs) {
     return say(error.message);
   }
   await heartbeat();
-  screen(phoneScreen, { replace: history.at(-1) === phoneScreen });
+  showTab("phone");
+  screen(phoneScreen, { reset: true });
 }
 
 // -- library --
 
 async function openSongs({ artist, album }) {
   if (working) return;
+  const mine = drawn;
   const id = await api().open_album(artist, album);
+  if (drawn !== mine) return;
   if (id === null) return say(t("The songs of this album are not known. Search the artist to download it."));
   await heartbeat();
-  songs(id, album);
+  if (drawn === mine) songs(id, album);
 }
 
 async function playAlbum({ artist, album }) {
@@ -655,7 +702,9 @@ async function library() {
   $("more").hidden = false;
   $("duplicates").hidden = true;
   $("suspects").hidden = false;
+  const mine = drawn;
   const rows = (await api().library()).filter(r => r.computer);
+  if (drawn !== mine) return;
   if (!rows.length) return say(t("Nothing here yet. Search an artist to start."));
   const row = r => {
     const picture = art(r.artist, r.album);
@@ -867,7 +916,7 @@ async function checkPhone() {
   $("phone").title = t(online ? "Your phone is ready" : "Phone not reachable: open VLC and turn on WiFi Sharing");
   return !!online;
 }
-$("phone").onclick = () => { if (!working) { history = [home]; screen(phoneScreen); } };
+$("phone").onclick = () => openTab("phone");
 
 // -- header --
 
@@ -875,13 +924,15 @@ $("find").onsubmit = async event => {
   event.preventDefault();
   const name = $("artist").value.trim();
   if (!name || working) return;
+  showTab("search");
   const found = await busy(t("Looking for {name}...", { name }), () => api().artists(name));
   if (found) { history = [home]; screen(artists(found)); }
 };
-$("home").onclick = () => { if (!working) screen(home, { reset: true }); };
+$("home").onclick = () => { if (!working) { showTab("search"); screen(home, { reset: true }); } };
 $("go-discover").onclick = () => discover();
-$("go-library").onclick = () => { if (!working) { history = [home]; screen(library); } };
-$("go-downloads").onclick = () => { if (!working && history.at(-1) !== queue) screen(queue); };
+$("go-search").onclick = () => openTab("search");
+$("go-library").onclick = () => openTab("library");
+$("go-downloads").onclick = () => openTab("downloads");
 $("go-settings").onclick = openSettings;
 $("back").onclick = back;
 

@@ -749,3 +749,89 @@ def test_automatic_copies_follow_the_same_setting(tmp_path, make_audio, vlc):
     api.download([0], False)
     finish(api)
     assert len(vlc.files) == 1 and api.library()[0]["computer"] == 1
+
+
+def test_a_removed_album_comes_back_where_it_was_and_downloads(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    release, inside = threading.Event(), threading.Event()
+    source = api._make_source(None)
+    download = source.download
+
+    def slow(*args):
+        inside.set()
+        release.wait(30)
+        return download(*args)
+
+    source.download = slow
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    assert inside.wait(30)
+    ident = api.status()["items"][0]["id"]
+    api.remove(ident)  # in the middle of its download
+    api.undo_remove()
+    api.undo_remove()  # a second click
+    assert [(i["id"], i["state"]) for i in api.status()["items"]] == [(ident, "waiting")]
+    assert api._queue_file.read_text() != "[]"  # also after a restart
+    release.set()
+    finish(api)
+    assert [(i["id"], i["state"]) for i in api.status()["items"]] == [(ident, "done")]
+
+
+def test_undoing_a_removal_does_not_double_an_album_added_again(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    api._start_worker = lambda: None
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    api.remove(api.status()["items"][0]["id"])
+    api.download([0], False)
+    api.undo_remove()
+    assert len(api.status()["items"]) == 1
+
+
+def test_bringing_back_one_edition_of_two_with_the_same_name(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    api._start_worker = lambda: None
+    api._albums = [replace(ALBUM, ref="clean"), replace(ALBUM, ref="explicit")]
+    api.download([0, 1], False)
+    first, second = (i["id"] for i in api.status()["items"])
+    api.remove(first)
+    assert api.status()["removed"] == ALBUM.title
+    api.undo_remove()
+    assert [i["id"] for i in api.status()["items"]] == [first, second] and not api.status()["removed"]
+
+
+def test_an_album_brought_back_and_opened_from_the_library_is_one_row(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    api.remove(api.status()["items"][0]["id"])
+    opened = api.open_album("A", "B [Deluxe]")
+    api.undo_remove()
+    api.find_missing(opened)
+    finish(api)
+    assert len(api.status()["items"]) == 1
+
+
+def test_an_album_brought_back_mid_download_is_still_copied_to_the_phone(tmp_path, make_audio, vlc):
+    api = make(tmp_path, make_audio, vlc)
+    api._config = replace(api._config, auto_copy="yes")
+    source = api._make_source(None)
+    download = source.download
+
+    def interrupted(*args):
+        ident = api.status()["items"][0]["id"]
+        api.remove(ident)
+        api.undo_remove()
+        source.download = download
+        return download(*args)
+
+    source.download = interrupted
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    assert api.status()["items"][0]["state"] == "done" and len(vlc.files) == 1

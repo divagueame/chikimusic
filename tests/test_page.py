@@ -197,3 +197,27 @@ def test_icons_explain_themselves_to_the_mouse_and_the_keyboard(drive):
         at("settings").close(); await wait(); at("phone").click(); await wait(); document.activeElement.blur(); at("hint").focus(); note(at("tip").textContent.includes("select"));
         note([...document.querySelectorAll(".tip")].every(n => n.getAttribute("aria-label")));
     """) == ["true", "Play", "true", "Arrows to move / Enter for the songs / Esc to go back", "true", "true", "true"]
+
+
+def test_a_removed_download_can_be_brought_back_whatever_else_happens(drive):
+    item = '{ id: %d, artist: "Ana", title: "%s", cover: "", note: "", done: 1, total: 2, local: false, state: "%s" }'
+    assert drive(f"""
+        state.items = [{item % (1, "Uno", "waiting")}, {item % (2, "Dos", "downloading")}]; await wait();
+        fake.remove = async () => {{ state.items.shift(); state.removed = "Uno"; }};
+        fake.undo_remove = async () => {{ state.removed = ""; }};
+        at("go-downloads").click(); await wait(); note(!!one("#actions .undo")); one("#content .remove").click(); await wait();
+        state.items[0].state = "done"; await wait(12000);
+        note(one("#actions .undo").textContent); one("#actions .undo").click(); await wait();
+        note(calls.filter(c => /remove/.test(c)).join(), !!one("#actions .undo"));
+    """) == ["false", "↶ Bring back Uno", "remove [1],undo_remove [] false"]
+
+
+def test_the_tabs_never_move_and_discover_starts_from_the_first_screen(drive):
+    assert drive("""
+        const tabs = () => [...document.querySelectorAll("nav button:not(.icon)")].filter(b => !b.hidden).map(b => b.id).join();
+        note(tabs(), at("count").hidden); one(".welcome button").click(); await wait();
+        note(at("heading").textContent, one("nav [aria-current]").id);
+        state.items = [{ id: 1, artist: "A", title: "B", cover: "", note: "", done: 0, total: 0, local: false, state: "waiting" }];
+        await wait(); note(tabs(), at("count").textContent);
+    """, 'fake.discover = async () => [{ name: "New", note: "", picture: "" }];') == [
+        "go-search,go-downloads,go-library,phone true", "Discover go-search", "go-search,go-downloads,go-library,phone 1"]

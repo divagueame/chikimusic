@@ -133,10 +133,8 @@ function openTab(kind) {
 
 function markTab() {
   const buttons = { search: "go-search", library: "go-library", downloads: "go-downloads", phone: "phone" };
-  // Discover lives in the Search tab, and is marked while its screens are the ones there
-  const current = (tab === "search" && history.findLast(draw => draw.nav)?.nav) || buttons[tab];
   for (const node of document.querySelectorAll("header nav button")) {
-    if (node.id === current) node.setAttribute("aria-current", "page");
+    if (node.id === buttons[tab]) node.setAttribute("aria-current", "page");
     else node.removeAttribute("aria-current");
   }
 }
@@ -191,7 +189,7 @@ function bar(done, total) {
 async function busy(message, work) {
   working = true;
   $("back").hidden = true;
-  $("go-search").disabled = $("go-discover").disabled = $("go-library").disabled = $("go-downloads").disabled = $("go-settings").disabled = true;
+  $("go-search").disabled = $("go-library").disabled = $("go-downloads").disabled = $("go-settings").disabled = true;
   $("artist").disabled = true;
   say(message);
   bar(0, 0);
@@ -202,7 +200,7 @@ async function busy(message, work) {
   } finally {
     working = false;
     $("back").hidden = history.length < 2;
-    $("go-search").disabled = $("go-discover").disabled = $("go-library").disabled = $("go-downloads").disabled = $("go-settings").disabled = false;
+    $("go-search").disabled = $("go-library").disabled = $("go-downloads").disabled = $("go-settings").disabled = false;
     $("artist").disabled = false;
   }
 }
@@ -217,7 +215,7 @@ async function heartbeat() {
   const { items, copy } = latest;
   const pending = pendingItems(items);
   listed = new Map(items.map(i => [`${i.artist}|${i.title}`, i.state]));
-  $("go-downloads").hidden = !items.length;
+  $("count").hidden = !items.length;
   $("phone").classList.toggle("copying", !!copy.running);
   const left = pending.length;
   const broken = items.some(i => ["partial", "failed"].includes(i.state));
@@ -366,7 +364,8 @@ function home() {
   if (!ffmpeg) say(t("ffmpeg is not installed, so downloads will fail."));
   $("content").append(el("div", { className: "welcome" },
     el("strong", { textContent: t("What do you want to listen to?") }),
-    t("Search an artist, pick the albums, take them with you.")));
+    t("Search an artist, pick the albums, take them with you."),
+    button(t("✦ Discover new artists"), () => discover())));
   $("artist").focus();
 }
 
@@ -389,14 +388,12 @@ function artists(found, describe = fans) {
 
 function discovered(found) {
   const draw = artists(found, note => note);
-  const show = () => {
+  return () => {
     draw();
     $("heading").textContent = t("Discover");
     if (!found.length) say(t("Nothing to suggest right now."));
     actions(button(t("Show others"), () => discover(true)));
   };
-  show.nav = "go-discover";
-  return show;
 }
 
 async function discover(replace = false) {
@@ -522,7 +519,7 @@ async function download(numbers, again) {
     say(!added ? t("Already in the queue.")
       : t(added > 1 ? "Added {n} albums to Downloads. Keep browsing." : "Added {n} album to Downloads. Keep browsing.", { n: added }));
   }
-  $("go-downloads").hidden = false;
+  $("count").hidden = false;
   $("count").classList.remove("pop");
   void $("count").offsetWidth;  // restart the animation
   $("count").classList.add("pop");
@@ -569,7 +566,10 @@ function showQueue() {
 
   const ready = count("done") + count("partial") > 0;
   const stuck = !left && count("partial") + count("failed") > 0;
+  const undo = latest.removed && button(t("↶ Bring back {name}", { name: latest.removed }), () => api().undo_remove().then(heartbeat));
+  if (undo) undo.className = "undo";
   actions(
+    undo,
     latest.blocked ? button(t("Try now"), () => api().resume().then(heartbeat)) : null,
     stuck ? button(t("Update downloader"), updateDownloader) : null,
     stuck ? button(t("Try all again"), () => api().retry_all().then(heartbeat)) : null,
@@ -984,7 +984,6 @@ $("find").onsubmit = async event => {
   if (found) { history = [home]; screen(artists(found)); }
 };
 $("home").onclick = () => { if (!working) { showTab("search"); screen(home, { reset: true }); } };
-$("go-discover").onclick = () => discover();
 $("go-search").onclick = () => openTab("search");
 $("go-library").onclick = () => openTab("library");
 $("go-downloads").onclick = () => openTab("downloads");

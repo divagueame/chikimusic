@@ -140,6 +140,7 @@ class Item:
     got: int = 0  # songs downloaded so far
     error: str = ""  # why a download did not work, the last time
     local: bool = False  # opened from the Library: only picked songs are downloaded
+    resumed: bool = False  # brought back mid-download: some songs came before `got` counts
     cancel: threading.Event = field(default_factory=threading.Event)
 
     @property
@@ -212,6 +213,7 @@ class Api:
         self._artists, self._albums = [], []  # the lists on screen
         self._art: dict[tuple[str, str], Path] = {}  # a file of each album, for its cover
         self._queue: list[Item] = []
+        self._removed: tuple[int, Item] | None = None  # the last one taken off, and its place
         self._opened: dict[int, Item] = {}  # Library albums whose songs were looked at
         self._ids = count(1)
         self._lock = threading.Lock()  # guards the queue
@@ -264,9 +266,10 @@ class Api:
         """Asked for again and again while something is going on."""
         with self._lock:
             items = [item.shown() for item in self._queue]
+            removed = self._removed[1].album.title if self._removed else ""
         copy = self._copy_status | {"left": len(self._unfinished["pairs"])}
         self._advance()
-        return self._status | {"items": items, "copy": copy, "playing": self._playing(),
+        return self._status | {"items": items, "removed": removed, "copy": copy, "playing": self._playing(),
                                 "player": self._now(),
                                 "blocked": self._blocked}
 
@@ -421,6 +424,8 @@ class Api:
                     for item in listed:  # one row per album: asking again replaces it
                         self._queue.remove(item)
                     self._queue.append(Item(next(self._ids), album, again))
+                    if self._removed and (self._removed[1].album.ref or self._removed[1].album.title) == key:
+                        self._removed = None  # it is back already
                     added += 1
             self._save()
         self._start_worker()
@@ -456,7 +461,7 @@ class Api:
     def _copy_when_done(self, item: Item) -> None:
         """Downloads wait for it, so the phone gets one album at a time."""
         config = self._config
-        if config.auto_copy != "yes" or not config.phone_host or not item.got or not item.saved:
+        if config.auto_copy != "yes" or not config.phone_host or not (item.got or item.resumed) or not item.saved:
             return
         if item.cancel.is_set() or not self._phone_busy.acquire(blocking=False):
             return  # it stays on the computer, for the Library to copy later
@@ -545,9 +550,29 @@ class Api:
         """Take an album off the queue, stopping it first if it is being downloaded."""
         with self._lock:
             if item := next((i for i in self._queue if i.id == ident), None):
+                # a copy: the worker may still be busy letting go of this one
+                kept = replace(item, cancel=threading.Event(), missing=[*item.missing], picked=[*item.picked])
+                kept.resumed |= kept.state == "downloading"
+                if kept.pending:
+                    kept.state, kept.note = "waiting", ""
+                self._removed = self._queue.index(item), kept
                 item.cancel.set()
                 self._queue.remove(item)
                 self._save()
+
+    def undo_remove(self) -> None:
+        """Put the album last removed back in its place; its download starts again if it was not over."""
+        with self._lock:
+            if not self._removed:
+                return
+            (at, item), self._removed = self._removed, None
+            same = lambda other: item.saved and other.saved and other.saved.id == item.saved.id
+            if any(i.local and same(i) for i in self._queue):
+                return  # opened from the Library meanwhile, and being completed there
+            self._queue.insert(at, item)
+            self._opened |= {ident: item for ident, other in self._opened.items() if same(other)}
+            self._save()
+        self._start_worker()
 
     def clear_finished(self) -> None:
         with self._lock:

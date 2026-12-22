@@ -94,6 +94,10 @@ on the Mac only, elsewhere your usual player opens). Click the progress line to 
 rest of the bar for the song list, which slides up over the screen (Esc closes it). Covers
 come from the music files; a copy is kept next to the database for after they move.
 
+The tabs follow the music: Search, Downloads, Library, Phone. Discover, for artists like those
+you have, starts from the first screen. The last album removed from Downloads can be
+brought back there, until you close the window.
+
 Closing the window loses nothing: downloads carry on when it opens again, and a copy that was cut
 short (also by the phone going away) is offered on Phone, to continue with the albums left.
 Albums say how many songs they lack; their song list has a button to look for all of them.

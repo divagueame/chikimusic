@@ -189,5 +189,7 @@
  "{n} with songs missing": "{n} con canciones que faltan",
  "Remove from this computer once on the phone": "Borrar de este ordenador al estar en el teléfono",
  "Each file goes only after its copy on the phone is checked.": "Cada archivo se borra solo después de comprobar su copia en el teléfono.",
- "Downloads ready. Send them to your phone?": "Descargas listas. ¿Enviarlas al teléfono?"
+ "Downloads ready. Send them to your phone?": "Descargas listas. ¿Enviarlas al teléfono?",
+ "↶ Bring back {name}": "↶ Recuperar {name}",
+ "✦ Discover new artists": "✦ Descubrir artistas nuevos"
 }

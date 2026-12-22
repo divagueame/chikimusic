@@ -149,6 +149,7 @@ h3 { margin: 26px 0 10px; font-size: 13px; text-transform: uppercase; letter-spa
 .badge.failed { color: var(--accent2); }
 
 .welcome { text-align: center; margin-top: 16vh; color: var(--dim); }
+.welcome button { display: block; margin: 22px auto 0; color: var(--accent); font-weight: 600; }
 .welcome strong { display: block; color: var(--text); font-size: 26px; margin-bottom: 6px; }
 
 footer { display: flex; align-items: center; gap: 12px; padding: 10px 24px; border-top: 1px solid var(--line); min-height: 60px; }
@@ -175,6 +176,7 @@ dialog div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18p
 #phone i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: currentColor; opacity: .35; }
 #phone.online i { background: #2ecc71; opacity: 1; }
 #phone.copying i { width: 10px; height: 10px; border-width: 2px; background: none; opacity: 1; }
+.undo { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .estimate { color: var(--dim); align-self: center; }
 .help summary { cursor: pointer; color: var(--accent); }
 .help ol { margin: 8px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; max-width: 360px; }

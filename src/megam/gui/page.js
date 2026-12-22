@@ -576,7 +576,7 @@ async function videos(id, song, replacing) {
 
 function cancel() {
   api().cancel();
-  say(t("Stopping after this song..."));
+  say(t("Stopping after this album..."));  // albums are copied whole
 }
 
 // -- copying --

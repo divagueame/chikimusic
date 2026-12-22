@@ -50,7 +50,6 @@
  "Nothing found.": "Нічого не знайдено.",
  "The song on the album lasts {time}.": "В альбомі ця пісня триває {time}.",
  "The file you have is deleted once the new one has downloaded.": "Твій файл буде видалено, коли завантажиться новий.",
- "Stopping after this song...": "Зупинимося після цієї пісні...",
  "Copy {n} albums to your phone": "Копіювати на телефон альбомів: {n}",
  "Copy {n} album to your phone": "Копіювати на телефон альбомів: {n}",
  "The songs of this album are not known. Search the artist to download it.": "Пісні цього альбому невідомі. Знайди виконавця, щоб завантажити його.",
@@ -190,5 +189,6 @@
  "Sunset": "Захід сонця",
  "Paper": "Папір",
  "Arrows to move  ·  Enter to play  ·  Esc to go back": "Стрілки: рух  ·  Enter: слухати  ·  Esc: назад",
- "Send albums to your iPhone through VLC, a free app. Keep VLC open on the phone while sending.": "Надсилай альбоми на iPhone через VLC, безкоштовний застосунок. Тримай VLC відкритим на телефоні під час надсилання."
+ "Send albums to your iPhone through VLC, a free app. Keep VLC open on the phone while sending.": "Надсилай альбоми на iPhone через VLC, безкоштовний застосунок. Тримай VLC відкритим на телефоні під час надсилання.",
+ "Stopping after this album...": "Зупиняємось після цього альбому..."
 }

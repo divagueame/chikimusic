@@ -50,7 +50,6 @@
  "Nothing found.": "Nichts gefunden.",
  "The song on the album lasts {time}.": "Der Titel auf dem Album dauert {time}.",
  "The file you have is deleted once the new one has downloaded.": "Die vorhandene Datei wird gelöscht, sobald die neue geladen ist.",
- "Stopping after this song...": "Stoppt nach diesem Titel...",
  "Copy {n} albums to your phone": "{n} Alben aufs Handy kopieren",
  "Copy {n} album to your phone": "{n} Album aufs Handy kopieren",
  "The songs of this album are not known. Search the artist to download it.": "Die Titel dieses Albums sind unbekannt. Such den Künstler, um es zu laden.",
@@ -190,5 +189,6 @@
  "Sunset": "Sonnenuntergang",
  "Paper": "Papier",
  "Arrows to move  ·  Enter to play  ·  Esc to go back": "Pfeile zum Bewegen  ·  Enter spielt ab  ·  Esc zurück",
- "Send albums to your iPhone through VLC, a free app. Keep VLC open on the phone while sending.": "Schicke Alben über VLC, eine kostenlose App, auf dein iPhone. Lass VLC beim Senden auf dem Handy geöffnet."
+ "Send albums to your iPhone through VLC, a free app. Keep VLC open on the phone while sending.": "Schicke Alben über VLC, eine kostenlose App, auf dein iPhone. Lass VLC beim Senden auf dem Handy geöffnet.",
+ "Stopping after this album...": "Stoppe nach diesem Album..."
 }

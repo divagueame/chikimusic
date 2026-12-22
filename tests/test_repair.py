@@ -95,3 +95,17 @@ def test_a_second_search_that_fails_keeps_what_the_first_found():
 
     album, track = Album(Artist("A"), "B"), Track("One", 1, duration=100)
     assert len(repair.find_song(Tired([video("One", "A", 180)]), album, track)) == 1
+
+
+@pytest.mark.parametrize("title, seconds, sure", [
+    ("Ana - Luna (En Vivo)", 204, True), ("Ana - Luna (En Vivo)", 209, False),  # maybe another concert
+    ("Luna", 202, True),  # further off it is most likely the studio one
+    ("Luna", 209, False), ("Luna", None, False)])
+def test_a_live_album_wants_its_own_recording(title, seconds, sure):
+    assert bool(taken("Ana", "Luna", 200, video(title, "Ana", seconds), album="Live in Rome")) is sure
+
+
+def test_a_live_version_is_still_suggested():
+    album, track = Album(Artist("Ana"), "Disco"), Track("Luna", 1, duration=200)
+    live, studio = video("Luna (En directo)", "Ana", 201), video("Ana - Luna", "fan", 260)
+    assert repair.likely(album, track, [live, studio]) == [studio, live]

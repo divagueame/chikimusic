@@ -9,7 +9,10 @@ from .models import SourceTrack, Track
 
 NOISE = set("official video audio hd hq lyrics lyric full remaster remastered".split())
 # a different recording, unless the track or album says so itself
-VERSIONS = set("live remix instrumental karaoke cover acoustic demo".split())
+_VERSIONS = set("live remix instrumental karaoke cover acoustic demo".split())
+_LIVE = re.compile(  # as `match_key` writes it
+    r"\b(live|unplugged|tour|(en|dal|ao|al) vivo|en direct[oe]?|en concierto|en concert|in concerto)\b"
+)
 MAX_SECONDS_OFF = 30
 CLOSE = 0.8  # title and length near enough to take without asking
 # who else plays on it, or which pressing: catalogues and videos rarely say it alike
@@ -36,9 +39,14 @@ class Matching:
     extra: list[SourceTrack]
 
 
+def versions(text: str) -> set[str]:
+    """Which kinds of recording a title speaks of; "live" in whatever language."""
+    key = match_key(text)
+    return _VERSIONS & set(key.split()) | ({"live"} if _LIVE.search(key) else set())
+
+
 def _score(track: Track, source: SourceTrack, artist: str, album: str) -> float:
-    said = set(match_key(source.title).split())  # versions are looked for in all of it
-    if said & VERSIONS - set(f"{match_key(track.title)} {match_key(album)}".split()):
+    if versions(source.title) - versions(f"{track.title} {album}"):
         return 0
     wanted = match_key(_ASIDE.sub("", track.title) or track.title)
     found = f" {match_key(_ASIDE.sub('', source.title) or source.title)} "

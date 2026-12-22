@@ -4,7 +4,7 @@ import re
 from dataclasses import replace
 
 from megam.domain.match import match_key
-from megam.domain.matching import CLOSE, MAX_SECONDS_OFF, NOISE, VERSIONS, Matching, Pair, match_tracks
+from megam.domain.matching import CLOSE, MAX_SECONDS_OFF, NOISE, Matching, Pair, match_tracks, versions
 from megam.domain.models import Album, Candidate, SourceBlocked, Track
 from megam.domain.ports import AudioSource
 
@@ -53,10 +53,6 @@ def _named(album: Album, video: Candidate) -> bool:
     return artist in f" {match_key(f'{video.title} {video.channel}')} " or _own(album, video)
 
 
-def _versions(text: str) -> set[str]:
-    return VERSIONS & set(match_key(text).split())
-
-
 def find_song(source: AudioSource, album: Album, track: Track) -> list[tuple[Candidate, float]]:
     """Videos that might be this song, the likeliest first."""
     artist, found = album.artist.name, {}
@@ -84,6 +80,11 @@ def closest(album: Album, track: Track, found: list) -> list[tuple[Candidate, fl
     for video, score in found:
         named = _named(album, video)
         timed = track.duration and video.tracks[0].duration
+        # of a live song, a video that does not say so may be the studio one: only the length tells
+        if "live" in versions(f"{track.title} {album.title}") - versions(video.title) and not (
+            timed and abs(track.duration - timed) <= SAME_LENGTH
+        ):
+            continue
         if (named and score >= (CLOSE if timed else EXACT)) or (timed and score >= SURE):
             ranked.append((not named, -score, len(ranked), video, score))
         elif timed and _surely(album, track, video):
@@ -122,7 +123,7 @@ def likely(album: Album, track: Track, videos: list[Candidate]) -> list[Candidat
             off = abs(track.duration - seconds)
             if not track.duration / 2 <= seconds <= track.duration * 2:
                 continue  # an extract, or a whole concert
-        other = bool(_versions(video.title) - _versions(f"{track.title} {album.title}"))
+        other = bool(versions(video.title) - versions(f"{track.title} {album.title}"))
         ranked.append((other, not _own(album, video), off, n, video))
     return [video for *_, video in sorted(ranked, key=lambda r: r[:4])]
 

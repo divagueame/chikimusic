@@ -52,3 +52,17 @@ def test_short_title_prefers_the_exact_one():
 def test_asides_do_not_count(wanted, found):
     matching = match_tracks([Track(wanted, 1, duration=100)], [SourceTrack("u", found, 101)])
     assert matching.pairs and matching.pairs[0].score >= CLOSE
+
+
+@pytest.mark.parametrize("said", [
+    "Live", "En Vivo", "En directo", "En directe", "Dal vivo", "Ao Vivo", "Unplugged", "en concierto", "en concert", "Tour 2026"])
+def test_a_live_version_in_any_language_is_only_for_a_live_album(said):
+    track, source = Track("Luna", 1, duration=200), SourceTrack("u", f"Ana - Luna ({said})", 201)
+    assert not match_tracks([track], [source], "Ana", "Disco").pairs
+    assert match_tracks([track], [source], "Ana", "Live in Rome").pairs
+    assert match_tracks([track], [source], "Ana", "En directo en Madrid").pairs
+
+
+def test_a_song_that_only_sounds_live_is_itself():
+    for title in ("Vivo", "Tour de France", "Directo al corazón"):
+        assert match_tracks([Track(title, 1, duration=200)], [SourceTrack("u", f"Ana - {title}", 201)], "Ana", "Disco").pairs

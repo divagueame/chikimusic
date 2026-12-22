@@ -1,5 +1,6 @@
 """Comparison keys for names. For matching only: never display or use as a file name."""
 
+import re
 import unicodedata
 
 
@@ -21,3 +22,19 @@ def match_key(text: str) -> str:
         text_ = text_.replace(apostrophe, "")
     words = "".join(c if unicodedata.category(c)[0] in "LMN" else " " for c in text_).split()
     return " ".join(words) or unicodedata.normalize("NFC", text.strip().casefold())
+
+
+_CYRILLIC = re.compile("[\u0400-\u04ff]")
+_PAIRS = """а a б b в v г h ґ h д d е e є ie ё io ж zh з z и i і i ї i й i к k л l м m н n о o п p р r
+    с s т t у u ф f х h ц ts ч ch ш sh щ shch ы i э e ю iu я ia""".split()
+_LATIN = dict(zip(_PAIRS[::2], _PAIRS[1::2])) | {"ь": "", "ъ": ""}
+
+
+def same_alphabet(*texts: str) -> list[str]:
+    """The keys of texts to compare. With Cyrillic among them, all are spelled in Latin letters,
+    roughly: there are many ways to write Єлена (Yelena, Ielena) or Дахабраха."""
+    keys = [match_key(text) for text in texts]
+    if not _CYRILLIC.search(" ".join(keys)):
+        return keys
+    latin = ("".join(_LATIN.get(c, c) for c in key) for key in keys)
+    return [re.sub("i+", "i", key.replace("y", "i").replace("kh", "h").replace("g", "h")) for key in latin]

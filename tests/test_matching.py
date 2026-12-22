@@ -66,3 +66,22 @@ def test_a_live_version_in_any_language_is_only_for_a_live_album(said):
 def test_a_song_that_only_sounds_live_is_itself():
     for title in ("Vivo", "Tour de France", "Directo al corazón"):
         assert match_tracks([Track(title, 1, duration=200)], [SourceTrack("u", f"Ana - {title}", 201)], "Ana", "Disco").pairs
+
+
+@pytest.mark.parametrize("artist, title, found", [
+    ("Океан Ельзи", "Обійми", "Okean Elzy - Obiymy"), ("Okean Elzy", "Obiymy", "Океан Ельзи - Обійми"),
+    ("DakhaBrakha", "Єлена", "ДахаБраха - Yelena"), ("СКАЙ", "Подаруй світло", "СКАЙ - Подаруй світло (Офіційне відео)"),
+    ("YOASOBI", "夜に駆ける", "YOASOBI「夜に駆ける」 Official Music Video"), ("Ana", "ドライブ", "Ana - ドライブ")])
+def test_other_alphabets_match_in_either_spelling(artist, title, found):
+    (pair,) = match_tracks([Track(title, 1, duration=200)], [SourceTrack("u", found, 201)], artist, "Disco").pairs
+    assert pair.score >= CLOSE
+
+
+@pytest.mark.parametrize("said", ["Наживо", "Вживу", "Концерт", "кавер", "Караоке", "ремікс", "ライブ", "カラオケ", "弾いてみたカバー"])
+def test_other_versions_are_known_in_other_alphabets(said):
+    track = Track("Обійми", 1, duration=200)
+    assert not match_tracks([track], [SourceTrack("u", f"Обійми ({said})", 201)], "Океан Ельзи", "Disco").pairs
+
+
+def test_latin_letters_are_not_confused_among_themselves():
+    assert not match_tracks([Track("Gold", 1, duration=200)], [SourceTrack("u", "Hold", 200)], "Ana").pairs

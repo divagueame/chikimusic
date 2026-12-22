@@ -109,3 +109,11 @@ def test_a_live_version_is_still_suggested():
     album, track = Album(Artist("Ana"), "Disco"), Track("Luna", 1, duration=200)
     live, studio = video("Luna (En directo)", "Ana", 201), video("Ana - Luna", "fan", 260)
     assert repair.likely(album, track, [live, studio]) == [studio, live]
+
+
+def test_an_artist_spelled_in_another_alphabet_is_the_same():
+    album, track = Album(Artist("DakhaBrakha"), "На добраніч"), Track("Єлена", 1, duration=184)
+    live, other = video("ДахаБраха - 18. Єлена (live audio) (2006)", "fan", 184), video("Єлена", "Хтось", 184)
+    assert repair.likely(album, track, [other, live]) == [live]
+    assert repair.closest(album, track, [(live, 0.0)]) == []
+    assert taken("DakhaBrakha", "Єлена", 184, video("Yelena", "ДахаБраха", 190))

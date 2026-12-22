@@ -4,12 +4,20 @@ import re
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 
-from .match import match_key
+from .match import match_key, same_alphabet
 from .models import SourceTrack, Track
 
-NOISE = set("official video audio hd hq lyrics lyric full remaster remastered".split())
+NOISE = set(
+    "official video audio hd hq lyrics lyric full remaster remastered офіційне офіційний відео аудіо кліп"
+    " официальный официальное видео аудио клип".split()
+)
+NOISE |= set(same_alphabet(" ".join(NOISE))[0].split())  # as compared with other alphabets
 # a different recording, unless the track or album says so itself
 _VERSIONS = set("live remix instrumental karaoke cover acoustic demo".split())
+_ELSEWHERE = {
+    "live": r"\b(наживо|вживу|живьем|живьём|концерт)\b|(?<!ド)ライブ(?!ラ)", "remix": r"\bрем[іи]кс\b|リミックス",
+    "karaoke": r"\bкараоке\b|カラオケ", "cover": r"\bкавер\b|カバー", "instrumental": r"\b[іи]нструментал\b",
+}
 _LIVE = re.compile(  # as `match_key` writes it
     r"\b(live|unplugged|tour|(en|dal|ao|al) vivo|en direct[oe]?|en concierto|en concert|in concerto)\b"
 )
@@ -42,15 +50,19 @@ class Matching:
 def versions(text: str) -> set[str]:
     """Which kinds of recording a title speaks of; "live" in whatever language."""
     key = match_key(text)
-    return _VERSIONS & set(key.split()) | ({"live"} if _LIVE.search(key) else set())
+    return _VERSIONS & set(key.split()) | ({"live"} if _LIVE.search(key) else set()) | {
+        name for name, said in _ELSEWHERE.items() if re.search(said, key)
+    }
 
 
 def _score(track: Track, source: SourceTrack, artist: str, album: str) -> float:
     if versions(source.title) - versions(f"{track.title} {album}"):
         return 0
-    wanted = match_key(_ASIDE.sub("", track.title) or track.title)
-    found = f" {match_key(_ASIDE.sub('', source.title) or source.title)} "
-    bare = found.replace(f" {match_key(artist)} ", " ") if artist else found
+    wanted, found, by = same_alphabet(
+        _ASIDE.sub("", track.title) or track.title, _ASIDE.sub("", source.title) or source.title, artist
+    )
+    found = f" {found} "
+    bare = found.replace(f" {by} ", " ") if artist else found
     words = [w for w in bare.split() if w not in NOISE or w in wanted.split()]
     cleaned = " ".join(words)
     if cleaned == wanted:

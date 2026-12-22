@@ -3,7 +3,7 @@
 import re
 from dataclasses import replace
 
-from megam.domain.match import match_key
+from megam.domain.match import match_key, same_alphabet
 from megam.domain.matching import CLOSE, MAX_SECONDS_OFF, NOISE, Matching, Pair, match_tracks, versions
 from megam.domain.models import Album, Candidate, SourceBlocked, Track
 from megam.domain.ports import AudioSource
@@ -44,13 +44,15 @@ def _score(album: Album, track: Track, video: Candidate) -> float:
 
 def _own(album: Album, video: Candidate) -> bool:
     """On the artist's own channel."""
-    channel = re.sub(r" (topic|vevo|official|oficial)$", "", match_key(video.channel))
-    return channel.replace(" ", "") == match_key(album.artist.name).replace(" ", "")
+    channel, artist = same_alphabet(
+        re.sub(r" (topic|vevo|official|oficial)$", "", match_key(video.channel)), album.artist.name
+    )
+    return channel.replace(" ", "") == artist.replace(" ", "")
 
 
 def _named(album: Album, video: Candidate) -> bool:
-    artist = f" {match_key(album.artist.name)} "  # whole words only
-    return artist in f" {match_key(f'{video.title} {video.channel}')} " or _own(album, video)
+    artist, said = same_alphabet(album.artist.name, f"{video.title} {video.channel}")
+    return f" {artist} " in f" {said} " or _own(album, video)  # whole words only
 
 
 def find_song(source: AudioSource, album: Album, track: Track) -> list[tuple[Candidate, float]]:

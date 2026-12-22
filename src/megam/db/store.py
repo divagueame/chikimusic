@@ -43,6 +43,9 @@ MIGRATIONS = [
     ALTER TABLE file ADD COLUMN artist TEXT;
     ALTER TABLE file ADD COLUMN album TEXT;
     """,
+    """
+    ALTER TABLE track ADD COLUMN unwanted INTEGER NOT NULL DEFAULT 0;
+    """,
 ]
 
 
@@ -252,6 +255,14 @@ class Store:
     def tracks(self, album_id: int) -> list[Track]:
         rows = self._rows("SELECT * FROM track WHERE album_id = ? ORDER BY disc, number", album_id)
         return [Track(r["title"], r["number"], r["disc"], r["duration"], r["id"]) for r in rows]
+
+    def unwanted(self) -> set[int]:
+        """Tracks the user does without: not missing, and not looked for."""
+        return {r["id"] for r in self._rows("SELECT id FROM track WHERE unwanted")}
+
+    def set_unwanted(self, track_ids: list[int], unwanted: bool) -> None:
+        marks = ", ".join("?" * len(track_ids))
+        self._write(f"UPDATE track SET unwanted = ? WHERE id IN ({marks})", unwanted, *track_ids)
 
     def albums(self) -> list[Album]:
         return self._albums("1")

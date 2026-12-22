@@ -1,33 +1,130 @@
 """Songs a playlist did not give: look for each one on its own."""
 
+import re
+from dataclasses import replace
+
 from megam.domain.match import match_key
-from megam.domain.matching import CLOSE, Matching, Pair, match_tracks
+from megam.domain.matching import CLOSE, MAX_SECONDS_OFF, NOISE, VERSIONS, Matching, Pair, match_tracks
 from megam.domain.models import Album, Candidate, SourceBlocked, Track
 from megam.domain.ports import AudioSource
 
 SURE = 0.95  # so close that it need not say who is playing
+EXACT = 0.75  # the score of an exact title when there is no length to compare
+SAME_LENGTH = 2.5  # seconds: hardly two recordings of a song are this alike
+_ABOUT = {"tutorial", "lesson", "reaction", "reaccion"}  # videos about a song
+_BRACKETS = re.compile(r"\s*[\(\[][^\)\]]*[\)\]]")
+# what a video often leaves out of its title; the rest (part 2, instrumental) is another recording
+_UNSAID = {"live", "vivo", "directo", "demo", "unplugged", "bonus", "edit"}
+_TELLING = {"instrumental", "karaoke", "version", "part", "remix", "cover", "acoustic"}
+
+
+def _bare(title: str) -> str:
+    return _BRACKETS.sub("", title).strip() or title
+
+
+def _asides(title: str) -> list[set[str]]:
+    """The words of each bracket."""
+    return [set(match_key(aside).split()) for aside in _BRACKETS.findall(title)]
+
+
+def _same_asides(title: str, video: str) -> bool:
+    """The brackets of a song and of a video do not speak of different recordings."""
+    ours, theirs = _asides(title), _asides(video)
+    said = [a for a in ours if any(a <= b for b in theirs)]
+    unsaid = [a for a in ours if a not in said]
+    return all(any(a <= b for a in said) or b <= NOISE for b in theirs) and all(
+        a & _UNSAID and not a & _TELLING for a in unsaid
+    )
+
+
+def _score(album: Album, track: Track, video: Candidate) -> float:
+    pairs = match_tracks([track], list(video.tracks), album.artist.name, album.title).pairs
+    return pairs[0].score if pairs else 0.0
+
+
+def _own(album: Album, video: Candidate) -> bool:
+    """On the artist's own channel."""
+    channel = re.sub(r" (topic|vevo|official|oficial)$", "", match_key(video.channel))
+    return channel.replace(" ", "") == match_key(album.artist.name).replace(" ", "")
+
+
+def _named(album: Album, video: Candidate) -> bool:
+    artist = f" {match_key(album.artist.name)} "  # whole words only
+    return artist in f" {match_key(f'{video.title} {video.channel}')} " or _own(album, video)
+
+
+def _versions(text: str) -> set[str]:
+    return VERSIONS & set(match_key(text).split())
 
 
 def find_song(source: AudioSource, album: Album, track: Track) -> list[tuple[Candidate, float]]:
     """Videos that might be this song, the likeliest first."""
-    found = []
-    for video in source.search_videos(f"{album.artist.name} {track.title}"):
-        pairs = match_tracks([track], list(video.tracks), album.artist.name, album.title).pairs
-        found.append((video, pairs[0].score if pairs else 0.0))
-    return sorted(found, key=lambda f: -f[1])
+    artist, found = album.artist.name, {}
+    # the second only when the first gives nothing sure
+    for query in (f"{artist} {track.title}", f"{artist} {_bare(track.title)} {album.title}"):
+        try:
+            videos = source.search_videos(query)
+        except SourceBlocked:
+            raise
+        except Exception:
+            if not found:
+                raise
+            break  # what the first one gave will do
+        for video in videos:
+            found.setdefault(video.url, (video, _score(album, track, video)))
+        if closest(album, track, list(found.values())):
+            break
+    return sorted(found.values(), key=lambda f: -f[1])
 
 
 def closest(album: Album, track: Track, found: list) -> list[tuple[Candidate, float]]:
-    """The videos to take without asking: those naming the artist first."""
-    artist = f" {match_key(album.artist.name)} "  # whole words only
+    """The videos to take without asking: those naming the artist first,
+    then those `_surely` right."""
     ranked = []
     for video, score in found:
-        named = artist in f" {match_key(f'{video.title} {video.channel}')} "
+        named = _named(album, video)
         timed = track.duration and video.tracks[0].duration
-        # without a length to compare, an exact title scores 0.75
-        if (named and score >= (CLOSE if timed else 0.75)) or (timed and score >= SURE):
+        if (named and score >= (CLOSE if timed else EXACT)) or (timed and score >= SURE):
             ranked.append((not named, -score, len(ranked), video, score))
-    return [(video, score) for *_, video, score in sorted(ranked)]
+        elif timed and _surely(album, track, video):
+            ranked.append((2, abs(track.duration - timed), len(ranked), video, score))  # after the others
+    return [(video, score) for *_, video, score in sorted(ranked, key=lambda r: r[:3])]
+
+
+def _surely(album: Album, track: Track, video: Candidate) -> bool:
+    """Right in spite of a low score. Call with both lengths known."""
+    off = abs(track.duration - video.tracks[0].duration)
+    if _own(album, video) and off <= MAX_SECONDS_OFF and _score(album, replace(track, duration=None), video) >= EXACT:
+        return True
+    # the album says "(live)" or "(demo)" and the video does not; never the other way round
+    bare = _bare(track.title)
+    if off > SAME_LENGTH or bare == track.title or not _same_asides(track.title, video.title):
+        return False
+    plain = replace(video, tracks=(replace(video.tracks[0], title=_bare(video.title)),))
+    trusted = _named(album, video) or match_key(video.channel).endswith(" topic")
+    return trusted and _score(album, replace(track, title=bare), plain) >= SURE  # the very title
+
+
+def likely(album: Album, track: Track, videos: list[Candidate]) -> list[Candidate]:
+    """Those that are the song by its name, whatever their version: the ones worth showing.
+    Extracts and whole concerts are left out. The artist's own come first, and other versions last."""
+    artist, wanted = match_key(album.artist.name), match_key(_bare(track.title))
+    ranked = []
+    for n, video in enumerate(videos):
+        said, seconds = f" {match_key(video.title)} ", video.tracks[0].duration
+        if wanted == artist:
+            said = said.replace(f" {artist} ", " ", 1)
+        alike = wanted != artist and _score(album, replace(track, duration=None), video)
+        if not _named(album, video) or not (f" {wanted} " in said or alike) or _ABOUT & set(said.split()) - set(wanted.split()):
+            continue
+        off = 0
+        if track.duration and seconds:
+            off = abs(track.duration - seconds)
+            if not track.duration / 2 <= seconds <= track.duration * 2:
+                continue  # an extract, or a whole concert
+        other = bool(_versions(video.title) - _versions(f"{track.title} {album.title}"))
+        ranked.append((other, not _own(album, video), off, n, video))
+    return [video for *_, video in sorted(ranked, key=lambda r: r[:4])]
 
 
 def fetch_alone(source: AudioSource, album: Album, track: Track, fetch) -> tuple[list, bool]:

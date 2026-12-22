@@ -7,9 +7,9 @@ from difflib import SequenceMatcher
 from .match import match_key
 from .models import SourceTrack, Track
 
-_NOISE = set("official video audio hd hq lyrics lyric full remaster remastered".split())
+NOISE = set("official video audio hd hq lyrics lyric full remaster remastered".split())
 # a different recording, unless the track or album says so itself
-_VERSIONS = set("live remix instrumental karaoke cover acoustic demo".split())
+VERSIONS = set("live remix instrumental karaoke cover acoustic demo".split())
 MAX_SECONDS_OFF = 30
 CLOSE = 0.8  # title and length near enough to take without asking
 # who else plays on it, or which pressing: catalogues and videos rarely say it alike
@@ -38,12 +38,12 @@ class Matching:
 
 def _score(track: Track, source: SourceTrack, artist: str, album: str) -> float:
     said = set(match_key(source.title).split())  # versions are looked for in all of it
-    if said & _VERSIONS - set(f"{match_key(track.title)} {match_key(album)}".split()):
+    if said & VERSIONS - set(f"{match_key(track.title)} {match_key(album)}".split()):
         return 0
     wanted = match_key(_ASIDE.sub("", track.title) or track.title)
     found = f" {match_key(_ASIDE.sub('', source.title) or source.title)} "
     bare = found.replace(f" {match_key(artist)} ", " ") if artist else found
-    words = [w for w in bare.split() if w not in _NOISE or w in wanted.split()]
+    words = [w for w in bare.split() if w not in NOISE or w in wanted.split()]
     cleaned = " ".join(words)
     if cleaned == wanted:
         title = 1.0
@@ -51,7 +51,8 @@ def _score(track: Track, source: SourceTrack, artist: str, album: str) -> float:
         title = 0.85
     else:
         ratio = SequenceMatcher(None, wanted, cleaned).ratio()
-        title = 0.8 if ratio >= 0.88 else 0
+        numbers = {w for w in wanted.split() if w.isdigit()}  # part 1 is not part 2
+        title = 0.8 if ratio >= 0.88 and numbers <= set(words) else 0
     if not title:
         return 0
     if track.duration is None or source.duration is None:

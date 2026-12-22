@@ -1,0 +1,97 @@
+"""Real songs that were missing, and what YouTube answered."""
+
+import pytest
+
+from megam.domain.models import Album, Artist, Candidate, SourceTrack, Track
+from megam.usecases import repair
+
+
+def video(title, channel, seconds):
+    return Candidate(f"u:{title}:{channel}", title, channel, (SourceTrack("u", title, seconds),))
+
+
+class Source:
+    def __init__(self, *answers):
+        self.answers, self.asked = list(answers), []
+
+    def search_videos(self, query):
+        self.asked.append(query)
+        return self.answers.pop(0) if self.answers else []
+
+
+def taken(artist, title, seconds, *videos, album="Album"):
+    where, track = Album(Artist(artist), album), Track(title, 1, duration=seconds)
+    found = repair.find_song(Source(list(videos)), where, track)
+    return [v.title for v, _ in repair.closest(where, track, found)]
+
+
+@pytest.mark.parametrize("artist, title, seconds, video_", [
+    ("Rita Payés", "Loca Mente", 233, video("Rita Payés - Loca Mente", "Rita Payés", 250)),  # their own channel
+    ("José González", "Prism Part Blue (Live)", 243, video("Prism Part Blue", "Release - Topic", 244)),
+    ("Noir Désir", "Charlie 2 (démo)", 213, video("Charlie 2", "Noir Désir", 212)),
+    ("Abe Parker", "numb (unplugged)", 216, video("Abe Parker - numb (unplugged live performance)", "Abe Parker", 217)),
+])
+def test_songs_that_are_surely_right_are_taken(artist, title, seconds, video_):
+    assert taken(artist, title, seconds, video_) == [video_.title]
+
+
+@pytest.mark.parametrize("artist, title, seconds, video_", [
+    ("La Rue Kétanou", "Papa ours", 164, video("Papa ours (Live 2021)", "La Rue Ketanou", 165)),
+    ("Milky Chance", "Save Your Tears", 183, video("Milky Chance - Save Your Tears [Cover]", "Milky Chance Official", 184)),
+    ("Jovanotti", "La mia moto", 225, video("La Mia Moto", "Jovanotti", 259)),
+    ("Michael Franti", "Soulshine (radio edit)", 193, video("Baby Let Your Soulshine by Michael Franti", "Fancy", 195)),
+    *[("Shakira", f"Hips{ours}", 200, video(f"Shakira - Hips{theirs}", "fan", 201)) for ours, theirs in (
+        (" (feat. Wyclef)", " (Live)"), (" (feat. Wyclef)", " (Karaoke Version)"), (" (Part 1)", " (Part 2)"),
+        (" (Spanish Version)", " (English Version)"), (" (Spanish Version)", ""), (" (Instrumental)", ""),
+        (" (Live)", " (Acoustic)"), (" (Live in Rome)", " (Live in Paris)"))],
+    ("Sting", "Fragile (Live)", 240, video("Fragile", "Somebody", 240)),
+])
+def test_those_that_may_be_another_recording_are_left_to_the_user(artist, title, seconds, video_):
+    assert taken(artist, title, seconds, video_) == []
+
+
+def test_a_second_search_names_the_album_when_the_first_gives_nothing_sure():
+    source = Source([video("Other", "X", 1)], [video("Finale Dead", "Nice Guys - Topic", 62), video("Other", "X", 1)])
+    album, track = Album(Artist("Nice Guys"), "W.S.M."), Track("Finale Dead (Bonus)", 1, duration=61)
+    found = repair.find_song(source, album, track)
+    assert source.asked == ["Nice Guys Finale Dead (Bonus)", "Nice Guys Finale Dead W.S.M."]
+    assert sorted(v.title for v, _ in found) == ["Finale Dead", "Other"]  # each once
+    sure = Source([video("Finale Dead (Bonus)", "Nice Guys", 61)])
+    repair.find_song(sure, album, track)
+    assert len(sure.asked) == 1
+
+
+def test_only_videos_of_that_song_are_worth_showing_the_likeliest_first():
+    album, track = Album(Artist("AnnenMayKantereit"), "AMK"), Track("Wohin Du gehst", 1, duration=240)
+    videos = [
+        video("Wohin Du Gehst (Live in Köln)", "AnnenMayKantereit", 235),
+        video("AnnenMayKantereit - Wohin du gehst", "fan", 181),
+        video("Pocahontas", "AnnenMayKantereit", 240),
+        video("Wohin du gehst", "The Voice", 240),
+        video("Wohin du gehst", "AnnenMayKantereit", 186),
+        video("AnnenMayKantereit - Wohin du gehst, whole concert", "fan", 5000),
+    ]
+    assert [videos.index(v) for v in repair.likely(album, track, videos)] == [4, 1, 0]
+
+
+def test_a_song_named_like_the_artist_is_not_found_in_everything_they_did():
+    album, track = Album(Artist("Tanxugueiras"), "Tanxugueiras"), Track("Tanxugueiras", 1, duration=180)
+    own = video("Tanxugueiras - Tanxugueiras", "Tanxugueiras", 181)
+    assert repair.likely(album, track, [video("Tanxugueiras - Terra", "Tanxugueiras", 180), own]) == [own]
+
+
+def test_a_song_about_a_lesson_is_not_taken_for_one():
+    album, track = Album(Artist("Diana Ross"), "Eaten Alive"), Track("Chain Reaction", 1, duration=230)
+    own, about = video("Chain Reaction", "Diana Ross", 230), video("Diana Ross Chain Reaction tutorial", "fan", 230)
+    assert repair.likely(album, track, [about, own]) == [own]
+
+
+def test_a_second_search_that_fails_keeps_what_the_first_found():
+    class Tired(Source):
+        def search_videos(self, query):
+            if self.asked:
+                raise TimeoutError
+            return super().search_videos(query)
+
+    album, track = Album(Artist("A"), "B"), Track("One", 1, duration=100)
+    assert len(repair.find_song(Tired([video("One", "A", 180)]), album, track)) == 1

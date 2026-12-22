@@ -74,6 +74,7 @@ def _release_disagreeing(store: Store, old: Album, tracks: list[Track]) -> None:
         for record in store.files(location):
             if record.track_id in changed:
                 store.set_file_track(record.id, None)
+    store.set_unwanted(list(changed), False)  # that was about another song
 
 
 def save(store: Store, album: Album, tracks: list[Track]) -> tuple[Album, list[Track]]:

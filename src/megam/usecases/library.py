@@ -287,6 +287,7 @@ def holdings(store: Store) -> list[Holding]:
     found: dict[tuple[str, str], Holding] = {}
     on_phone = {f.track_id for f in store.files("phone") if f.track_id}
     have = on_phone | {f.track_id for f in store.files("mac")}
+    unwanted = store.unwanted()
     for location in ("mac", "phone"):
         for record in store.files(location):
             album = of_track.get(record.track_id)
@@ -306,7 +307,7 @@ def holdings(store: Store) -> list[Holding]:
     for album, ids in tracks.values():
         if have.intersection(ids):  # several records of one album: the fullest one counts
             key = match_key(album.artist.name), match_key(album.title)
-            lacking.setdefault(key, []).append((len(set(ids) - have), len(ids)))
+            lacking.setdefault(key, []).append((len(set(ids) - have - unwanted), len(ids)))
     for key, counts in lacking.items():
         if key in found:
             found[key].missing, found[key].songs = min(counts)
@@ -315,6 +316,22 @@ def holdings(store: Store) -> list[Holding]:
 
 def forget_removed(library: Path) -> None:
     shutil.rmtree(library / ASIDE, ignore_errors=True)
+
+
+def tidy(store: Store, library: Path) -> None:
+    """Remove the folders our files have left, and only those. Never call it while files arrive:
+    a folder is empty just before its first song."""
+    for folder in {(library / f.path).parent for f in store.files("mac", include_deleted=True)}:
+        while folder != library and library in folder.parents:
+            try:
+                if [p.name for p in folder.iterdir()] == [".DS_Store"]:  # Finder's, not music
+                    (folder / ".DS_Store").unlink()
+                folder.rmdir()  # refuses if anything is left
+            except FileNotFoundError:
+                pass  # gone already; the artist's may not be
+            except OSError:
+                break
+            folder = folder.parent
 
 
 def remove(

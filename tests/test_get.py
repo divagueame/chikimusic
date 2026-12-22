@@ -273,3 +273,15 @@ def test_album_size_is_unknown_when_the_tracklist_cannot_be_read():
     album = Album(Artist("A"), "B")
     assert album_size(Broken(), album) == (None, None)
     assert album_size(Partial(), album) == (2, None)
+
+
+def test_another_song_in_the_place_of_an_unwanted_one_is_wanted(tmp_path):
+    from megam.usecases.get import save
+
+    with Store(tmp_path / "m.db") as store:
+        album, (track,) = save(store, Album(Artist("A"), "B", mbid="m"), [Track("Skit", 1)])
+        store.set_unwanted([track.id], True)
+        save(store, album, [Track("Skit", 1)])
+        assert store.unwanted() == {track.id}
+        save(store, album, [Track("Hit", 1)])
+        assert not store.unwanted()

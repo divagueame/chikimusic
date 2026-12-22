@@ -914,6 +914,18 @@ def test_nothing_is_removed_while_it_is_downloading_copying_or_unplugged(tmp_pat
     assert api.library()[0]["computer"] == 1
 
 
+def test_artists_from_a_country_open_like_the_others(tmp_path, make_audio):
+    api = incomplete(tmp_path, make_audio)
+    places = SimpleNamespace(
+        about=lambda names: asked.append(names) or ("GB", {}), from_country=lambda country, genres: ["A"])
+    asked, api._make_places = [], lambda config: places
+    api._metadata = FakeMetadata([ARTIST], [ALBUM], related={"A": [Artist("C")]})
+    assert api.from_country(0, "same") == {"country": "GB", "artists": []}  # not the one they are like
+    assert api.from_country(None, "FR") == {  # like those in the library
+        "country": "FR", "artists": [{"name": "A", "note": "✓ In your library", "picture": "", "index": 1}]}
+    assert api.albums(1)[0]["title"] == ALBUM.title
+    assert asked == [["A", "C"], ["A"]]
+
 
 PAIRS = [["A", "B [Deluxe]"]]
 

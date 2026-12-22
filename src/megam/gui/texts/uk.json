@@ -207,5 +207,10 @@
  "Removed {n} songs from this computer.": "Прибрано пісень з цього комп'ютера: {n}.",
  "No album has songs missing.": "У жодному альбомі не бракує пісень.",
  "To remove an album from the phone, delete it in VLC and then read the phone again.": "Щоб прибрати альбом з телефону, видаліть його у VLC і прочитайте телефон знову.",
+ "Any country": "Будь-яка країна",
+ "Same country as {name}": "Та сама країна, що й {name}",
+ "Looking in that country...": "Шукаю в цій країні...",
+ "No artists of this kind found there.": "Там не знайдено виконавців цього жанру.",
+ "The country of {name} is not known.": "Країна {name} невідома.",
  "{name} is no longer on the phone. Read the phone again.": "{name} більше немає на телефоні. Прочитайте телефон знову."
 }

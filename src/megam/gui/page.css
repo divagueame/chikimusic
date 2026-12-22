@@ -194,7 +194,8 @@ dialog div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18p
 #player small { color: var(--dim); font-variant-numeric: tabular-nums; }
 #player progress { flex: 1; height: 10px; accent-color: var(--accent); cursor: pointer; }
 #pause { width: 40px; height: 40px; padding: 0; border-radius: 50%; border: 0; color: #fff; background: linear-gradient(120deg, var(--accent), var(--accent2)); }
-#similar, #more { margin-left: auto; }
+#similar, #more, #country { margin-left: auto; }
+#country { width: auto; max-width: 280px; }
 #ready { margin: 0 0 14px; color: var(--accent2); font-weight: 600; }
 span.tip { cursor: help; }
 #tip { position: fixed; z-index: 1001; display: block; margin: 0; max-width: 280px; padding: 8px 12px; border-radius: 10px; font-size: 12px; line-height: 1.5;

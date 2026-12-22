@@ -207,5 +207,10 @@
  "Removed {n} songs from this computer.": "{n} canzoni rimosse da questo computer.",
  "No album has songs missing.": "A nessun album mancano canzoni.",
  "To remove an album from the phone, delete it in VLC and then read the phone again.": "Per rimuovere un album dal telefono, eliminalo in VLC e poi rileggi il telefono.",
+ "Any country": "Qualsiasi paese",
+ "Same country as {name}": "Stesso paese di {name}",
+ "Looking in that country...": "Cerco in quel paese...",
+ "No artists of this kind found there.": "Nessun artista di questo genere trovato lì.",
+ "The country of {name} is not known.": "Il paese di {name} non è noto.",
  "{name} is no longer on the phone. Read the phone again.": "{name} non è più sul telefono. Rileggi il telefono."
 }

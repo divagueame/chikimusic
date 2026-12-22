@@ -12,6 +12,7 @@ class Artist:
     disambiguation: str = ""
     ref: str = ""  # id in a catalogue other than MusicBrainz; not stored
     picture: str = field(default="", compare=False)  # web address; not stored
+    fans: int = field(default=0, compare=False)  # how well known; not stored
 
 
 @dataclass(frozen=True)

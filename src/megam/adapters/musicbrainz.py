@@ -9,6 +9,7 @@ from collections import Counter
 from pathlib import Path
 from urllib.parse import urlencode, urlparse
 
+from megam.domain.match import match_key
 from megam.domain.models import Album, Artist, Track
 
 try:
@@ -19,6 +20,12 @@ except ImportError:  # Windows: the rate limit then holds within one process onl
 API = "https://musicbrainz.org/ws/2/"
 ATTEMPTS = 5
 KEEP_DAYS = 30  # then ask again: artists release new albums
+_BRITISH = ("England", "Scotland", "Wales", "Northern Ireland")  # given as the area, without a country
+# tags that say where from, not what kind: they would bring everybody from there
+# shortcut: only the common ones, add others when they bring odd artists
+_ORIGINS = set("""british english uk scottish irish american usa canadian australian spanish french german italian
+portuguese brazilian argentina argentinian mexican swedish norwegian danish finnish icelandic dutch belgian
+polish ukrainian russian japanese korean""".split())
 _LUCENE = str.maketrans({c: f"\\{c}" for c in '+-&|!(){}[]^"~*?:\\/'})
 
 
@@ -110,7 +117,7 @@ class MusicBrainz:
             if status == 200 and "error" not in body:
                 self._remember(url, body)
                 return body
-            if status not in (200, 429, 503):
+            if status not in (200, 429, 502, 503, 504):
                 raise MetadataError(f"MusicBrainz returned HTTP {status}")
             if attempt < self._attempts:
                 self._sleep(2 * attempt)
@@ -130,6 +137,35 @@ class MusicBrainz:
             Artist(a["name"], a["id"], disambiguation=a.get("disambiguation", ""))
             for a in body.get("artists", [])
         ]
+
+    def about(self, names: list[str]) -> tuple[str, dict[str, int]]:
+        """Where the first of these artists is from ("" if not known), and the genres they share,
+        or any they have when none is shared. One request, however many they are."""
+        if not names:
+            return "", {}
+        first, *others = (f'"{name.translate(_LUCENE)}"' for name in names)
+        asked = " OR ".join([f"{first}^5", *others])  # or its namesakes could push it out of the answer
+        body = self._get("artist", query=f"artist:({asked})", limit=100)
+        found: dict[str, dict] = {}
+        for a in body.get("artists", []):
+            found.setdefault(match_key(a["name"]), a)  # of several namesakes, the likeliest
+        known = [found[key] for name in names if (key := match_key(name)) in found]
+        genres = Counter(t["name"] for a in known for t in a.get("tags", [])
+                         if t["count"] > 0 and t["name"] not in _ORIGINS)
+        top = dict(genres.most_common(6))
+        shared = {g: n for g, n in top.items() if n > 1} or top
+        one = found.get(match_key(names[0]), {})
+        british = (one.get("area") or {}).get("name") in _BRITISH
+        return one.get("country") or ("GB" if british else ""), shared
+
+    def from_country(self, country: str, genres: dict[str, int]) -> list[str]:
+        """Names of artists from there, those closest to these genres first."""
+        kind = " OR ".join(f'"{g.translate(_LUCENE)}"^{n}' for g, n in genres.items())
+        place = f"country:{country}"
+        if country == "GB":
+            place = f"({place} OR {' OR '.join(f'area:"{nation}"' for nation in _BRITISH)})"
+        query = place + (f" AND tag:({kind})" if kind else "")
+        return [a["name"] for a in self._get("artist", query=query, limit=30).get("artists", [])]
 
     def albums(self, artist: Artist) -> list[Album]:
         groups = self._browse(

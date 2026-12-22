@@ -116,3 +116,43 @@ def test_answers_are_kept_between_runs(tmp_path):
     for _ in range(2):
         found = MusicBrainz("me", fetch, cache_dir=tmp_path / "catalogue").search_artists("a")
     assert [a.name for a in found] == ["A"] and len(calls) == 1
+
+
+def test_genres_and_country_of_several_artists_in_one_request():
+    server = Server({"artists": [
+        {"name": "Muse", "area": {"name": "England", "type": "Subdivision"},
+         "tags": [{"name": "rock", "count": 9}, {"name": "british", "count": 9}, {"name": "wrong", "count": 0}]},
+        {"name": "Muse", "country": "FR", "tags": [{"name": "jazz", "count": 1}]},  # a namesake
+        {"name": "Blur", "country": "GB", "tags": [{"name": "rock", "count": 1}, {"name": "pop", "count": 1}]},
+        {"name": "Not asked for", "country": "US", "tags": [{"name": "folk", "count": 1}]},
+    ]})
+    assert server.client().about(["Muse", 'Bl"ur', "Blur"]) == ("GB", {"rock": 2})
+    assert server.client().about([]) == ("", {}) and len(server.urls) == 1
+
+
+def _asked_about(names):
+    server = Server({"artists": []})
+    server.client().about(names)
+    return server.urls[0]
+
+
+def test_the_british_are_found_by_their_nation_too():
+    server = Server({"artists": []})
+    server.client().from_country("GB", {})
+    assert "area%3A%22Scotland%22" in server.urls[0]
+
+
+def test_artists_of_some_genres_from_a_country():
+    server = Server({"artists": [{"name": "Phoenix"}, {"name": "Air"}]}, {"artists": []})
+    client = server.client()
+    assert client.from_country("FR", {"indie rock": 3}) == ["Phoenix", "Air"]
+    assert "country%3AFR+AND+tag%3A%28%22indie+rock%22%5E3%29" in server.urls[0]
+    assert "%22Bl%5C%22ur%22%5E5+OR+%22Muse%22" in _asked_about(['Bl"ur', "Muse"])  # the first matters most
+    client.from_country("FR", {})  # nothing known of the kind: anyone from there
+    assert "country%3AFR&" in server.urls[1]
+
+
+def test_a_server_that_timed_out_is_asked_again():
+    answers = [(504, {}), (200, {"artists": []})]
+    client = MusicBrainz("me", fetch=lambda url, headers: answers.pop(0), sleep=lambda s: None, clock=lambda: 0)
+    assert client.search_artists("x") == [] and not answers

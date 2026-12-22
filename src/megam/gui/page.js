@@ -157,7 +157,7 @@ function redraw() {
   $("filter").oninput = null;  // the last screen's, until this one has its rows
   $("more").hidden = true;
   $("more").open = false;
-  $("similar").hidden = true;
+  $("similar").hidden = $("country").hidden = true;
   say("");
   actions();
   $("back").hidden = history.length < 2;
@@ -189,7 +189,7 @@ function bar(done, total) {
 async function busy(message, work) {
   working = true;
   $("back").hidden = true;
-  $("go-search").disabled = $("go-library").disabled = $("go-downloads").disabled = $("go-settings").disabled = true;
+  $("go-search").disabled = $("go-library").disabled = $("go-downloads").disabled = $("go-settings").disabled = $("country").disabled = true;
   $("artist").disabled = true;
   say(message);
   bar(0, 0);
@@ -200,7 +200,7 @@ async function busy(message, work) {
   } finally {
     working = false;
     $("back").hidden = history.length < 2;
-    $("go-search").disabled = $("go-library").disabled = $("go-downloads").disabled = $("go-settings").disabled = false;
+    $("go-search").disabled = $("go-library").disabled = $("go-downloads").disabled = $("go-settings").disabled = $("country").disabled = false;
     $("artist").disabled = false;
   }
 }
@@ -388,9 +388,10 @@ function artists(found, describe = fans) {
 
 function discovered(found) {
   const draw = artists(found, note => note);
-  return () => {
+  return function plain() {
     draw();
     $("heading").textContent = t("Discover");
+    askCountry(plain, t("Discover"), null);
     if (!found.length) say(t("Nothing to suggest right now."));
     actions(button(t("Show others"), () => discover(true)));
   };
@@ -417,12 +418,50 @@ async function similar(index, name) {
   const found = await busy(t("Finding artists like {name}...", { name }), () => api().similar(index));
   if (!found) return;
   const draw = artists(found);
-  screen(() => {
+  screen(function plain() {
     draw();
     $("heading").textContent = t("Like {name}", { name });
     $("hint").ariaLabel = t(HINTS.similar);
+    askCountry(plain, t("Like {name}", { name }), index, name);
     if (!found.length) say(t("No similar artists found."));
   });
+}
+
+// every country in the window's language: the browser knows their names
+function countries() {
+  const names = new Intl.DisplayNames([document.documentElement.lang], { type: "region", fallback: "none" });
+  const letters = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"], groups = ["EU", "EZ", "QO", "UN", "XA", "XB", "ZZ"];  // no countries
+  return letters.flatMap(a => letters.map(b => a + b))
+    .filter(code => !groups.includes(code) && new Intl.Locale(`und-${code}`).region === code && names.of(code))  // DD is DE now
+    .map(code => [code, names.of(code)]).sort((a, b) => a[1].localeCompare(b[1]));
+}
+
+// the same kind of artists, but from one country; `plain` is the screen without it
+function askCountry(plain, heading, index, name, chosen = "") {
+  const box = $("country");
+  box.hidden = false;
+  box.ariaLabel = t("Any country");
+  box.replaceChildren(...[["", t("Any country")], ...(name ? [["same", t("Same country as {name}", { name })]] : []), ...countries()]
+    .map(([value, textContent]) => el("option", { value, textContent })));
+  box.value = chosen;
+  box.onchange = async () => {
+    if (working) return;
+    if (!box.value) return screen(plain, { replace: true });
+    const found = await busy(t("Looking in that country..."), () => api().from_country(index, box.value));
+    if (!found?.country) {
+      if (found) say(t("The country of {name} is not known.", { name }));
+      box.value = chosen;
+      return;
+    }
+    const draw = artists(found.artists);
+    screen(() => {
+      draw();
+      $("heading").textContent = heading;
+      $("hint").ariaLabel = t(HINTS.similar);
+      askCountry(plain, heading, index, name, found.country);
+      if (!found.artists.length) say(t("No artists of this kind found there."));
+    }, { replace: true });
+  };
 }
 
 function albums(name, found, index) {
@@ -1154,6 +1193,7 @@ function move(key) {
 
 document.addEventListener("keydown", event => {
   if (document.querySelector("dialog[open]")) return;  // dialogs handle Enter and Esc
+  if (document.activeElement.tagName === "SELECT" && event.key !== "Escape") return;  // it has its own keys
   const typing = document.activeElement.tagName === "INPUT";
   const card = document.activeElement.closest?.("#content button, #sheet-list button");
   if (event.key === "Escape") {

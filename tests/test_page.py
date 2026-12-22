@@ -258,6 +258,20 @@ def test_incomplete_albums_are_listed_by_how_much_they_lack(drive):
         'find_all_missing [[["Ana","Few"]]]', "Remove 1 from computer,Find missing songs (1)", "0"]
 
 
+def test_similar_artists_can_be_asked_for_by_country(drive):
+    assert drive("""
+        const pick = async value => { at("country").value = value; at("country").onchange(); await wait(); };
+        await search("Ana"); note(at("country").hidden); one(".card").click(); await wait(); at("similar").click(); await wait();
+        note([...at("country").options].slice(0, 2).map(o => o.textContent).join(), at("country").options.length > 200);
+        at("country").focus(); press("ArrowDown"); note(document.activeElement.id);
+        await pick("same"); note(one(".card b").textContent, at("country").selectedOptions[0].textContent, at("heading").textContent);
+        await pick("FR"); note(calls.filter(c => c.startsWith("from_country")).join());
+        await pick(""); note(one(".card b").textContent); at("back").click(); await wait(); note(at("heading").textContent, at("country").hidden);
+    """, """fake.from_country = async (index, country) => ({ country: country === "same" ? "ES" : country,
+        artists: [{ name: "From " + country, note: "", picture: "", index: 2 }] });""") == [
+        "true", "Any country,Same country as Ana true", "country", "From same Spain Like Ana",
+        'from_country [0,"same"],from_country [0,"FR"]', "Other", "Ana true"]
+
 
 def test_incomplete_albums_follow_the_downloads_and_forget_what_is_gone(drive):
     item = '{ id: 1, artist: "Ana", title: "Few", cover: "", note: "", done: 0, total: 1, local: true, state: "%s" }'

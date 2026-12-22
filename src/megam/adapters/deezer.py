@@ -22,6 +22,7 @@ def _artist(a: dict) -> Artist:
         disambiguation=f"Deezer, {a.get('nb_fan', 0)} fans",
         ref=f"dz:{a['id']}",
         picture=a.get("picture_medium", ""),
+        fans=a.get("nb_fan", 0),
     )
 
 

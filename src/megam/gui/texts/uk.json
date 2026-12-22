@@ -188,10 +188,10 @@
  "Forest": "Ліс",
  "Sunset": "Захід сонця",
  "Paper": "Папір",
- "Arrows to move  ·  Enter to play  ·  Esc to go back": "Стрілки: рух  ·  Enter: слухати  ·  Esc: назад",
  "Send albums to your iPhone through VLC, a free app. Keep VLC open on the phone while sending.": "Надсилай альбоми на iPhone через VLC, безкоштовний застосунок. Тримай VLC відкритим на телефоні під час надсилання.",
  "Stopping after this album...": "Зупиняємось після цього альбому...",
  "Some albums need fixing": "Деякі альбоми треба виправити",
  "Failed: {n}.": "Не вдалося: {n}.",
- "View": "Переглянути"
+ "View": "Переглянути",
+ "Arrows to move  ·  Enter for the songs  ·  Esc to go back": "Стрілки для переміщення  ·  Enter — пісні  ·  Esc — назад"
 }

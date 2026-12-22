@@ -79,7 +79,7 @@ const HINTS = {
   songs: "Arrows to move  ·  Enter to play or find  ·  P to pause  ·  R if it is the wrong song  ·  Esc to go back",
   playing: "Arrows to move  ·  Enter to play  ·  P to pause  ·  Esc to go back",
   video: "Enter to download it  ·  Esc to go back",
-  library: "Arrows to move  ·  Enter to play  ·  Esc to go back",
+  library: "Arrows to move  ·  Enter for the songs  ·  Esc to go back",
   phone: "Arrows to move  ·  Space to select  ·  Enter for the songs  ·  Esc to go back",
   duplicates: "Delete the extra ones in VLC. Esc to go back",
   similar: "Pick one to see their albums. Esc to go back",
@@ -664,10 +664,9 @@ async function library() {
       el("span", { className: "what" },
         el("b", { textContent: r.album }),
         el("small", { textContent: `${r.artist}  ·  ${t(r.computer > 1 ? "{n} songs" : "{n} song", { n: r.computer })}` })));
-    node.open = node.onclick = () => playAlbum(r);
+    node.open = node.onclick = () => openSongs(r);
     return el("div", { className: "entry" }, node,
-      el("button", { className: "quiet side", textContent: "\u25b6\ufe0e", title: t("Play"), tabIndex: -1, onclick: node.open }),
-      el("button", { className: "quiet side", textContent: t("Songs"), tabIndex: -1, onclick: () => openSongs(r) }));
+      el("button", { className: "quiet side", textContent: "\u25b6\ufe0e", title: t("Play"), tabIndex: -1, onclick: () => playAlbum(r) }));
   };
   const draw = () => {
     const wanted = $("filter").value.trim().toLowerCase();

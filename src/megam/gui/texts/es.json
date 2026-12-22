@@ -188,10 +188,10 @@
  "Forest": "Bosque",
  "Sunset": "Atardecer",
  "Paper": "Papel",
- "Arrows to move  ·  Enter to play  ·  Esc to go back": "Flechas para moverte  ·  Intro para reproducir  ·  Esc para volver",
  "Send albums to your iPhone through VLC, a free app. Keep VLC open on the phone while sending.": "Envía discos a tu iPhone con VLC, una app gratuita. Mantén VLC abierto en el móvil mientras envías.",
  "Stopping after this album...": "Parando después de este álbum...",
  "Some albums need fixing": "Algunos álbumes hay que arreglarlos",
  "Failed: {n}.": "Fallidas: {n}.",
- "View": "Ver"
+ "View": "Ver",
+ "Arrows to move  ·  Enter for the songs  ·  Esc to go back": "Flechas para moverse  ·  Enter para las canciones  ·  Esc para volver"
 }

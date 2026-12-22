@@ -188,10 +188,10 @@
  "Forest": "Wald",
  "Sunset": "Sonnenuntergang",
  "Paper": "Papier",
- "Arrows to move  ·  Enter to play  ·  Esc to go back": "Pfeile zum Bewegen  ·  Enter spielt ab  ·  Esc zurück",
  "Send albums to your iPhone through VLC, a free app. Keep VLC open on the phone while sending.": "Schicke Alben über VLC, eine kostenlose App, auf dein iPhone. Lass VLC beim Senden auf dem Handy geöffnet.",
  "Stopping after this album...": "Stoppe nach diesem Album...",
  "Some albums need fixing": "Einige Alben müssen repariert werden",
  "Failed: {n}.": "Fehlgeschlagen: {n}.",
- "View": "Ansehen"
+ "View": "Ansehen",
+ "Arrows to move  ·  Enter for the songs  ·  Esc to go back": "Pfeile zum Bewegen  ·  Enter für die Titel  ·  Esc zurück"
 }

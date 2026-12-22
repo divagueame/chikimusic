@@ -3,7 +3,6 @@ const api = () => window.pywebview.api;
 
 let history = [];      // screens to go back to; each one draws itself
 let working = false;
-let stoppable = false;  // the running task can be cancelled
 let latest = { items: [], copy: {} };  // the last status
 let listed = new Map();  // albums in Downloads: "artist|title" to state
 let adding = false;
@@ -167,10 +166,8 @@ function bar(done, total) {
 }
 
 // a lookup the screen waits for; downloads and copies to the phone do not use this
-async function busy(message, work, canStop = false) {
+async function busy(message, work) {
   working = true;
-  stoppable = canStop;
-  if (canStop) actions(button(t("Cancel"), cancel));
   $("back").hidden = true;
   $("go-search").disabled = $("go-discover").disabled = $("go-library").disabled = $("go-downloads").disabled = $("go-settings").disabled = true;
   $("artist").disabled = true;
@@ -181,7 +178,7 @@ async function busy(message, work, canStop = false) {
   } catch (error) {
     say(t("Something went wrong: {error}", { error: error.message }));
   } finally {
-    working = stoppable = false;
+    working = false;
     $("back").hidden = history.length < 2;
     $("go-search").disabled = $("go-discover").disabled = $("go-library").disabled = $("go-downloads").disabled = $("go-settings").disabled = false;
     $("artist").disabled = false;
@@ -217,16 +214,16 @@ async function heartbeat() {
     if (sheetOpen()) showSheet();
   }
   // said wherever the user is, unless the Phone screen is in sight
-  if (before.copy.running && !copy.running && copy.result && history.at(-1) !== phoneScreen) toast(copy.result);
+  if (before.copy.running && !copy.running && copy.result && history.at(-1) !== phoneScreen) toast(copy);
   // the phone screen says how it went, and shows what is there now
   if (before.copy.running && !copy.running && !working && history.at(-1) === phoneScreen) redraw();
   markQueued();
 }
 
 let toastTimer;
-function toast({ copied, failed }) {
-  $("toast-text").textContent = [t("Copied {n} songs to the phone.", { n: copied }),
-    failed.length ? t("Failed: {n}.", { n: failed.length }) : ""].filter(Boolean).join(" ");
+function toast(copy) {
+  const failed = copy.result.failed.length;
+  $("toast-text").textContent = [copied(copy), failed ? t("Failed: {n}.", { n: failed }) : ""].filter(Boolean).join(" ");
   $("toast").hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { $("toast").hidden = true; }, 10000);
@@ -408,15 +405,16 @@ function albums(name, found, index) {
     const missing = main.filter(i => !found[i].have.length);
     const mine = drawn;
     const counts = [];  // songs per album, as they arrive
+    const number = i => found[i].index;  // what the other side calls it
 
     const update = () => {
       const count = selected.size;
       const wanted = missing.filter(i => !listed.has(`${name}|${found[i].title}`));
       const asked = count ? [...selected] : wanted;
       actions(estimate(asked.map(i => counts[i])), count
-        ? button(t("Download {n} selected", { n: count }), () => download([...selected], true), true)
+        ? button(t("Download {n} selected", { n: count }), () => download([...selected].map(number), true), true)
         : wanted.length
-          ? button(t("Download all albums ({n})", { n: wanted.length }), () => download(wanted, false), true)
+          ? button(t("Download all albums ({n})", { n: wanted.length }), () => download(wanted.map(number), false), true)
           : missing.length
             ? button(t("✓ All added. See Downloads"), () => openTab("downloads"))
             : null);
@@ -442,7 +440,7 @@ function albums(name, found, index) {
         node.setAttribute("aria-pressed", selected.has(index));
         update();
       };
-      node.open = () => download(selected.size ? [...selected] : [index], true);
+      node.open = () => download((selected.size ? [...selected] : [index]).map(number), true);
       return node;
     };
     const eps = found.map((a, i) => i).filter(i => found[i].type === "EP");
@@ -455,7 +453,7 @@ function albums(name, found, index) {
 
     (async () => {  // song counts arrive one by one
       for (let i = 0; i < found.length; i++) {
-        const count = await api().album_size(i);
+        const count = await api().album_size(found[i].index);
         const node = $("content").querySelector(`[data-size="${i}"]`);
         if (drawn !== mine || !node) return;
         if (count) node.textContent = [found[i].year, t(count > 1 ? "{n} songs" : "{n} song", { n: count })].filter(Boolean).join("  ·  ");
@@ -470,14 +468,14 @@ function albums(name, found, index) {
 const STATES = { waiting: "Waiting", searching: "Searching", downloading: "Downloading", done: "Done", partial: "Fix", failed: "Try again" };
 
 // adds to the queue and leaves you where you are
-async function download(indices, again) {
+async function download(numbers, again) {
   if (working || adding) return;
   adding = true;  // the first press counts: no second one while it is being added
   const mine = drawn;
   $("actions").querySelectorAll("button").forEach(b => { b.disabled = true; b.textContent = t("Adding..."); });
   let added;
   try {
-    added = await api().download(indices, again);
+    added = await api().download(numbers, again);
   } finally {
     adding = false;
   }
@@ -634,7 +632,7 @@ async function videos(id, song, replacing) {
 
 function cancel() {
   api().cancel();
-  say(t("Stopping after this album..."));  // albums are copied whole
+  say(t("Stopping after this song..."));
 }
 
 // -- copying --
@@ -647,17 +645,20 @@ function ask(title) {
   return new Promise(resolve => dialog.addEventListener("close", () => resolve(dialog.returnValue), { once: true }));
 }
 
-function result(verb, r) {
-  say([t(verb, { n: r.copied }), ...r.failed.slice(0, 8)].join("\n"));
-}
+const copied = ({ to, result }) => t(to === "phone" ? "Copied {n} songs to the phone." : "Copied {n} songs to this computer.", { n: result.copied });
 
 async function copyToPhone(pairs) {
   if (working || !pairs.length) return;
   if (!phoneSet) return openSettings();
   const answer = await ask(t(pairs.length > 1 ? "Copy {n} albums to your phone" : "Copy {n} album to your phone", { n: pairs.length }));
   if (!answer) return;
+  await startCopy(() => api().to_phone(pairs, answer === "keep"));
+}
+
+// either way; the Phone screen shows how it goes
+async function startCopy(start) {
   try {
-    await api().to_phone(pairs, answer === "keep");
+    await start();
   } catch (error) {
     return say(error.message);
   }
@@ -686,8 +687,7 @@ async function playAlbum({ artist, album }) {
 }
 
 async function toComputer(pairs) {
-  const done = await busy(t("Copying to this computer..."), () => api().to_computer(pairs), true);
-  if (done) { redraw(); result("Copied {n} songs.", done); }
+  if (!working) await startCopy(() => api().to_computer(pairs));
 }
 
 // what each side says about the other
@@ -736,8 +736,8 @@ async function phoneScreen() {
   $("more").hidden = false;
   $("duplicates").hidden = false;
   $("suspects").hidden = true;
-  const done = latest.copy.result;  // of the last copy
-  if (done && !latest.copy.running) result("Copied {n} songs to the phone.", done);
+  const last = latest.copy;
+  if (last.result) say([copied(last), ...last.result.failed.slice(0, 8)].join("\n"));
   const online = phoneSet && await checkPhone();
   const rows = await api().library();
   const pair = r => [r.artist, r.album];
@@ -975,7 +975,7 @@ document.addEventListener("keydown", event => {
     event.preventDefault();
     if (sheetOpen()) closeSheet();
     else if ($("more").open) $("more").open = false;
-    else if (working) { if (stoppable) cancel(); }
+    else if (working) return;
     else if (selected.size) focusable().filter(n => n.getAttribute("aria-pressed") === "true").forEach(n => n.click());
     else if (history.length > 1) back();
     else $("artist").select();

@@ -465,6 +465,44 @@ def test_the_old_song_stays_if_the_new_one_fails(tmp_path, make_audio):
     assert "old file is kept" in api.status()["items"][0]["note"]
 
 
+def test_albums_shown_earlier_can_still_be_downloaded(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    first, second = Artist("A"), Artist("Z")
+    catalogue = FakeMetadata([first, second], [], [Track("One", 1, duration=1)])
+    catalogue.albums = lambda artist: [replace(ALBUM, artist=artist, title=f"By {artist.name}", mbid=artist.name)]
+    api._make_metadata = lambda config: catalogue
+    api.artists("A")
+    a, z = api.albums(0)[0], api.albums(1)[0]  # A's albums, then on to Z's, then back
+    api._start_worker = lambda: None
+    api.download([a["index"]], True)
+    assert [i["title"] for i in api.status()["items"]] == ["By A"]
+    assert a["index"] != z["index"]
+
+
+def test_copying_back_runs_in_the_background_and_says_where_to(tmp_path, make_audio, vlc):
+    api = make(tmp_path, make_audio, vlc)
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    pairs = [["A", "B [Deluxe]"]]
+    api.to_phone(pairs, False)
+    finish(api)
+    assert api.status()["copy"]["to"] == "phone" and api.library()[0]["computer"] == 0
+    assert api.to_computer(pairs) is None
+    finish(api)
+    copy = api.status()["copy"]
+    assert (copy["to"], copy["result"]) == ("computer", {"copied": 1, "failed": []})
+    assert api.library()[0]["computer"] == 1
+
+
+def test_a_search_does_not_undo_stopping_a_copy(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    api.cancel()
+    api.artists("A")
+    assert api._cancel.is_set()
+
+
 def test_a_copy_tells_which_album_of_how_many_it_is_on(tmp_path, make_audio):
     api = make(tmp_path, make_audio)
     seen = []

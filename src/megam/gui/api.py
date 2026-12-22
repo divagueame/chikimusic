@@ -100,7 +100,6 @@ def _task(method):
         if not self._busy.acquire(blocking=False):
             raise RuntimeError(self._t("wait for the current task to finish"))
         try:
-            self._cancel.clear()
             self._report()
             return method(self, *args)
         finally:
@@ -253,7 +252,7 @@ class Api:
                                 "blocked": self._blocked}
 
     def cancel(self) -> None:
-        """Stop the copy, or the lookup on screen; downloads are removed one by one."""
+        """Stop the copy after its current song; downloads are removed one by one."""
         self._cancel.set()
 
     def phone_online(self) -> bool | None:
@@ -322,6 +321,7 @@ class Api:
         found = self._metadata.search_artists(name.strip())
         wanted = match_key(name)  # the ones called exactly that come first
         self._artists = sorted(found, key=lambda a: match_key(a.name).replace(" ", "") != wanted.replace(" ", ""))
+        self._albums = []
         return [
             {"name": a.name, "note": a.disambiguation, "picture": a.picture} for a in self._artists
         ]
@@ -334,7 +334,7 @@ class Api:
         with Store(self._config.db_path) as store:
             owned = {h.artist for h in library.holdings(store) if h.artist}
         found = discover.suggest(self._metadata, sorted(owned - {"Various Artists"}), say=self._t)
-        self._artists = [artist for artist, _ in found]
+        self._artists, self._albums = [artist for artist, _ in found], []
         return [{"name": a.name, "note": why, "picture": a.picture} for a, why in found]
 
     @_task
@@ -357,13 +357,16 @@ class Api:
 
     @_task
     def albums(self, index: int) -> list[dict]:
+        """Added to the list, like `similar`, so going back downloads what is on screen."""
         artist = self._artists[index]
         self._report(self._t("Loading the albums of {name}...", name=artist.name))
         with Store(self._config.db_path) as store:
             found = search.albums_with_ownership(self._metadata, store, artist)
-        self._albums = [a.album for a in found]
+        start = len(self._albums)
+        self._albums += [a.album for a in found]
         return [
             {
+                "index": start + n,
                 "title": a.album.title,
                 "year": a.album.year or "",
                 "type": a.album.type,
@@ -371,7 +374,7 @@ class Api:
                 "fans": a.album.fans,
                 "have": sorted({"computer" if p == "mac" else p for p in a.owned + a.maybe}),
             }
-            for a in found
+            for n, a in enumerate(found)
         ]
 
     def album_size(self, index: int) -> int | None:
@@ -881,40 +884,40 @@ class Api:
 
     def to_phone(self, pairs: list, keep: bool) -> None:
         """Starts the copy and returns; `status` tells how it goes."""
+        self._start_copy(self._upload, pairs, keep)
+
+    def to_computer(self, pairs: list) -> None:
+        """Like `to_phone`, the other way."""
+        self._start_copy(self._download_back, pairs)
+
+    def _start_copy(self, copy, *args) -> None:
         self._phone_task()
-        self._copier = threading.Thread(target=self._upload, args=(pairs, keep), daemon=True)
+        self._copier = threading.Thread(target=copy, args=args, daemon=True)
         self._copier.start()
 
     def _upload(self, pairs: list, keep: bool) -> None:
+        self._run_copy("phone", pairs, lambda store, device, artist, album, progress: phone.upload(
+            store, device, self._config.library_dir, artist, album,
+            apply=True, keep=keep, progress=progress, cancelled=self._cancel.is_set,
+        ))
+
+    def _download_back(self, pairs: list) -> None:
+        self._run_copy("computer", pairs, lambda store, device, artist, album, progress: phone.download(
+            store, device, self._config.library_dir, artist, album,
+            apply=True, progress=progress, cancelled=self._cancel.is_set,
+        ))
+
+    def _run_copy(self, to: str, pairs: list, one) -> None:
         """Call holding the phone; lets go of it when finished."""
-        self._copy_status = {"running": True, "text": self._t("Connecting to the phone..."),
+        self._copy_status = {"running": True, "to": to, "text": self._t("Connecting to the phone..."),
                              "done": 0, "total": 0, "result": None}
         try:
-            result = self._copy(
-                pairs,
-                lambda store, device, artist, album, progress: phone.upload(
-                    store, device, self._config.library_dir, artist, album,
-                    apply=True, keep=keep, progress=progress,
-                ),
-            )
+            result = self._copy(pairs, one)
         except Exception as error:
             result = {"copied": 0, "failed": [str(error)]}
         finally:
             self._phone_busy.release()
-        self._copy_status = {"running": False, "text": "", "done": 0, "total": 0, "result": result}
-
-    @_task
-    def to_computer(self, pairs: list) -> dict:
-        self._phone_task()
-        try:
-            return self._copy(
-                pairs,
-                lambda store, device, artist, album, progress: phone.download(
-                    store, device, self._config.library_dir, artist, album, apply=True
-                ),
-            )
-        finally:
-            self._phone_busy.release()
+        self._copy_status = {"running": False, "to": to, "text": "", "done": 0, "total": 0, "result": result}
 
     @_task
     def sync(self) -> str:

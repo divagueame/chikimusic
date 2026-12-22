@@ -54,7 +54,6 @@
  "Copy {n} album to your phone": "Копіювати на телефон альбомів: {n}",
  "The songs of this album are not known. Search the artist to download it.": "Пісні цього альбому невідомі. Знайди виконавця, щоб завантажити його.",
  "No song of this album can be played.": "Жодну пісню з цього альбому не можна відтворити.",
- "Copying to this computer...": "Копіюємо на цей комп'ютер...",
  "✓ on phone too": "✓ і на телефоні",
  "{n} of {all} on phone": "На телефоні {n} з {all}",
  "not on phone": "немає на телефоні",
@@ -104,7 +103,6 @@
  "Done": "Готово",
  "Fix": "Виправити",
  "Missing: find it": "Бракує: знайти",
- "Copied {n} songs.": "Скопійовано пісень: {n}.",
  "Phone": "Телефон",
  "Back": "Назад",
  "Show duplicates on the phone": "Показати дублікати на телефоні",
@@ -189,10 +187,11 @@
  "Sunset": "Захід сонця",
  "Paper": "Папір",
  "Send albums to your iPhone through VLC, a free app. Keep VLC open on the phone while sending.": "Надсилай альбоми на iPhone через VLC, безкоштовний застосунок. Тримай VLC відкритим на телефоні під час надсилання.",
- "Stopping after this album...": "Зупиняємось після цього альбому...",
  "Some albums need fixing": "Деякі альбоми треба виправити",
  "Failed: {n}.": "Не вдалося: {n}.",
  "View": "Переглянути",
  "Arrows to move  ·  Enter for the songs  ·  Esc to go back": "Стрілки для переміщення  ·  Enter — пісні  ·  Esc — назад",
- "Search": "Пошук"
+ "Search": "Пошук",
+ "Stopping after this song...": "Зупинимося після цієї пісні...",
+ "Copied {n} songs to this computer.": "Скопійовано пісень на цей комп'ютер: {n}."
 }

@@ -54,7 +54,6 @@
  "Copy {n} album to your phone": "Copiar {n} disco al teléfono",
  "The songs of this album are not known. Search the artist to download it.": "No se conocen las canciones de este disco. Busca el artista para descargarlo.",
  "No song of this album can be played.": "No se puede reproducir ninguna canción de este disco.",
- "Copying to this computer...": "Copiando a este ordenador...",
  "✓ on phone too": "✓ también en el teléfono",
  "{n} of {all} on phone": "{n} de {all} en el teléfono",
  "not on phone": "no está en el teléfono",
@@ -104,7 +103,6 @@
  "Done": "Listo",
  "Fix": "Arreglar",
  "Missing: find it": "Falta: buscarla",
- "Copied {n} songs.": "{n} canciones copiadas.",
  "Phone": "Teléfono",
  "Back": "Atrás",
  "Show duplicates on the phone": "Ver duplicados en el teléfono",
@@ -189,10 +187,11 @@
  "Sunset": "Atardecer",
  "Paper": "Papel",
  "Send albums to your iPhone through VLC, a free app. Keep VLC open on the phone while sending.": "Envía discos a tu iPhone con VLC, una app gratuita. Mantén VLC abierto en el móvil mientras envías.",
- "Stopping after this album...": "Parando después de este álbum...",
  "Some albums need fixing": "Algunos álbumes hay que arreglarlos",
  "Failed: {n}.": "Fallidas: {n}.",
  "View": "Ver",
  "Arrows to move  ·  Enter for the songs  ·  Esc to go back": "Flechas para moverse  ·  Enter para las canciones  ·  Esc para volver",
- "Search": "Buscar"
+ "Search": "Buscar",
+ "Stopping after this song...": "Parando después de esta canción...",
+ "Copied {n} songs to this computer.": "{n} canciones copiadas a este ordenador."
 }

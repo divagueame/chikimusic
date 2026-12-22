@@ -174,6 +174,7 @@ def upload(
     apply: bool = False,
     keep: bool = False,
     progress: Callable[[int, int], None] = lambda done, total: None,
+    cancelled: Callable[[], bool] = lambda: False,
 ) -> CopyReport:
     """Copy tracks to the phone. A local file goes only once its copy has the exact size."""
     report = CopyReport()
@@ -215,6 +216,8 @@ def upload(
 
     before = set(paths)  # one listing less per file than asking again each time
     for done, (record, found, name, local, size) in enumerate(to_send):
+        if cancelled():
+            break
         progress(done, len(to_send))
         try:
             device.upload(local, name)
@@ -282,6 +285,8 @@ def download(
     artist: str,
     album: str | None = None,
     apply: bool = False,
+    progress: Callable[[int, int], None] = lambda done, total: None,
+    cancelled: Callable[[], bool] = lambda: False,
 ) -> CopyReport:
     """Copy the named albums from the phone. Run `refresh` first."""
     report = CopyReport()
@@ -289,7 +294,9 @@ def download(
     have = {f.track_id for f in store.files("mac") if (library / f.path).is_file()} - {None}
     wanted = _wanted(store, "phone", artist, album)
     report.matched = len(wanted)
-    for record, found, track, multi_disc in wanted:
+    for done, (record, found, track, multi_disc) in enumerate(wanted):
+        if cancelled():
+            break
         remote = listed.get(record.path)
         if not remote or record.track_id in have:
             continue
@@ -313,6 +320,7 @@ def download(
             have.add(record.track_id)
         if not apply:
             continue
+        progress(done, len(wanted))
         temp = library / ".tmp" / f"{os.getpid()}-{relative.name}"  # one per process
         temp.parent.mkdir(parents=True, exist_ok=True)
         try:

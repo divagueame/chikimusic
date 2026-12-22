@@ -235,3 +235,27 @@ def test_copying_an_unknown_name_says_so(tmp_path, monkeypatch, capsys, vlc):
     monkeypatch.setenv("MEGAM_PHONE_HOST", vlc.host)
     assert cli.main(["phone", "upload", "Nobody"]) == 1
     assert "nothing by that artist" in capsys.readouterr().err
+
+
+def test_a_stopped_copy_finishes_the_song_it_is_on(env):
+    env.mac("One", "Two", "Three")
+    seen = []
+    report = env.upload(
+        apply=True, progress=lambda done, total: seen.append((done, total)), cancelled=lambda: len(seen) == 1
+    )
+    assert seen == [(0, 3)] and len(report.verified) == 1
+    assert len(env.mac_files()) == 2 and not report.kept
+
+
+def test_a_copy_from_the_phone_counts_its_songs_and_can_be_stopped(env):
+    for number, title in enumerate(("One", "Two", "Three"), 1):
+        env.phone(f"{title}.m4a", Tags("A", "B", title, number))
+    use.refresh(env.store, env.device)
+    seen = []
+    copy = lambda **options: use.download(
+        env.store, env.device, env.library, "A", "B", apply=True,
+        progress=lambda done, total: seen.append((done, total)), **options
+    )
+    assert len(copy(cancelled=lambda: len(seen) == 2).verified) == 2
+    assert seen == [(0, 3), (1, 3)]
+    assert len(copy().verified) == 1 and len(env.mac_files()) == 3

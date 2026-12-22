@@ -103,11 +103,21 @@ window.
 Closing the window loses nothing: downloads carry on when it opens again, and a copy that was cut
 short (also by the phone going away) is offered on Phone, to continue with the albums left.
 Albums say how many songs they lack; their song list has a button to look for all of them.
-Library tells how many albums are incomplete, on the phone too, and lists them by the share missing:
+Library starts with what each device holds: artists, albums, songs and size (the phone as it was last
+read). It tells how many albums are incomplete, on the phone too. "Complete all" looks for all their
+missing songs; "Stop all" in Downloads ends it. "Show them" lists them by the share missing:
 look for the missing songs of all those shown or selected, or remove them from this computer. What was
 removed last can be brought back until ChikiMusic starts again; before that, it still takes up space.
 The phone's files are deleted in VLC. On Phone, albums it already has can leave the computer too,
 after checking that the phone still has them.
+
+A song the playlist lacks is taken from a video of its own when it is surely the right one. For the
+others the album's song list shows the best video found: hear it in the browser (▶), use it (✓), or
+do without the song (✕), which then no longer counts as missing. Click the song to see other videos.
+Folders the music has left are removed when the window opens and with "Open the music folder".
+
+Keys: arrows move, Space selects, Enter opens or plays, Esc goes back, / searches, P pauses, Delete
+removes a download, Ctrl or ⌘ with Enter presses the main button.
 
 In the window: a song that turned out wrong can be swapped for another video (R in the
 song list, also reached from Library). Settings can copy each album to the phone as it

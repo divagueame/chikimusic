@@ -69,7 +69,8 @@ def test_search_download_open_and_copy(tmp_path, make_audio, vlc):
     assert len(vlc.files) == 1 and list(opened[0].iterdir())
     row = api.library()[0]
     assert row.pop("phone_size") > 0
-    assert row == {"artist": "A", "album": "B [Deluxe]", "computer": 1, "phone": 1, "both": 1, "missing": 0, "songs": 1, "computer_size": 0}
+    assert row == {"artist": "A", "album": "B [Deluxe]", "computer": 1, "phone": 1, "both": 1, "missing": 0, "songs": 1, "computer_size": 0,
+                   "computer_total": opened[0].joinpath("01 - One.m4a").stat().st_size}
     assert api.albums(0)[0]["have"] == ["computer", "phone"]
 
 
@@ -1003,3 +1004,199 @@ def test_a_finished_download_that_lost_a_song_can_be_completed(tmp_path, make_au
     assert api.find_all_missing(PAIRS) == 1
     finish(api)
     assert not missing_of(api, ident)
+
+
+def test_stopping_all_keeps_what_can_be_tried_again(tmp_path, make_audio):
+    api = incomplete(tmp_path, make_audio)
+    api._queue.clear()
+    library_album = api.open_album("A", "B [Deluxe]")
+    release, inside = threading.Event(), threading.Event()
+    source = api._make_source(None)
+    source.search_videos = lambda *a, **k: inside.set() or release.wait(10) and []
+    api.find_missing(library_album)
+    assert inside.wait(10)  # one under way, one waiting behind it
+    api._queue.append(gui_api.Item(99, ALBUM, False))
+    api.stop_all()
+    release.set()
+    finish(api)
+    # the Library knows what its albums lack; the other one would be forgotten
+    assert [(i["id"], i["state"], i["note"]) for i in api.status()["items"]] == [(99, "failed", "cancelled")]
+    assert len(missing_of(api, library_album)) == 1
+    source.search_videos = lambda *a, **k: [video("Two", "A - Topic")]
+    assert api.find_all_missing(PAIRS) == 1
+    finish(api)
+    assert api.library()[0]["missing"] == 0
+
+
+@pytest.mark.parametrize("refused", [False, True])
+def test_stopping_all_while_searching_or_refused_does_not_hang(tmp_path, make_audio, refused):
+    api = make(tmp_path, make_audio)
+    source = api._make_source(None)
+
+    def search(*args, **kwargs):
+        api.stop_all()
+        if refused:
+            raise SourceBlocked("no")
+        return []
+
+    source.search_playlists = search
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    assert [(i["state"], i["note"]) for i in api.status()["items"]] == [("failed", "cancelled")] and not api.status()["blocked"]
+
+
+def test_folders_the_music_left_are_cleaned_up_and_no_others(tmp_path, make_audio, vlc):
+    opened = []
+    api = make(tmp_path, make_audio, vlc, opened)
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    music = tmp_path / "music"
+    (album,) = {p.parent for p in music.rglob("*.m4a")}
+    (music / "Mine" / "Empty").mkdir(parents=True)  # not made here
+    api.open_folder()
+    assert list(album.glob("*.m4a"))
+    api.to_phone(PAIRS, False)
+    finish(api)
+    (album / ".DS_Store").write_bytes(b"x")  # what Finder leaves is nobody's music
+    (album.parent / "cover.jpg").write_bytes(b"x")
+    api.open_folder()
+    assert not album.exists() and (album.parent / "cover.jpg").exists() and (music / "Mine" / "Empty").is_dir()
+    (album.parent / "cover.jpg").unlink()
+    reopen(api)  # also at the start
+    assert not album.parent.exists() and music.is_dir()
+
+
+def test_a_missing_song_comes_with_the_best_video_found(tmp_path, make_audio):
+    good, bad = video("A - Two (live)", "A", 1), video("Something else", "A", 1)
+    api, item = fetch_two_songs(tmp_path, make_audio, [bad, good])
+    (song,) = missing_of(api, item["id"])
+    assert song["found"] == {"title": "A - Two (live)", "channel": "A", "seconds": 1, "number": 1}
+    assert [(v["number"], v["likely"]) for v in api.videos(item["id"], song["id"])] == [(1, True), (0, False)]
+    opened = []
+    api._open_web = opened.append
+    api.listen(item["id"], song["id"], 1)
+    assert opened == [good.url]
+    api.pick_video(item["id"], song["id"], 1)
+    finish(api)
+    assert not missing_of(api, item["id"])
+
+
+def test_a_song_nothing_good_was_found_for_says_so(tmp_path, make_audio):
+    api, item = fetch_two_songs(tmp_path, make_audio, [video("Something else", "A", 1)])
+    assert missing_of(api, item["id"])[0]["found"] is None
+    api._queue.clear()  # not looked for yet, as far as this one knows
+    assert "found" not in missing_of(api, api.open_album("A", "B [Deluxe]"))[0]
+
+
+def test_doing_without_a_song_completes_the_album_and_can_be_undone(tmp_path, make_audio):
+    api, item = fetch_two_songs(tmp_path, make_audio, [])
+    (song,) = missing_of(api, item["id"])
+    api.do_without(item["id"], [song["id"]])
+    assert api.library()[0]["missing"] == 0 and api.status()["items"][0]["state"] == "done"
+    assert [s["state"] for s in api.songs(item["id"])] == ["have", "unwanted"]
+    again = reopen(api)
+    ident = again.open_album("A", "B [Deluxe]")
+    asked, source = [], again._make_source(None)
+    source.search_videos = lambda query: asked.append(query) or []
+    again.find_missing(ident)
+    finish(again)
+    assert not asked and not missing_of(again, ident)  # not looked for either
+    again.do_without(ident, [song["id"]], False)
+    assert again.library()[0]["missing"] == 1 and len(missing_of(again, ident)) == 1
+
+
+def test_picking_a_video_for_a_song_done_without_wants_it_again(tmp_path, make_audio):
+    api, item = fetch_two_songs(tmp_path, make_audio, [video("Something else", "A", 1)])
+    (song,) = missing_of(api, item["id"])
+    api.do_without(item["id"], [song["id"]])
+    api.videos(item["id"], song["id"])
+    api.pick_video(item["id"], song["id"], 0)
+    finish(api)
+    assert [s["state"] for s in api.songs(item["id"])] == ["have", "have"]
+    assert api.status()["items"][0]["state"] == "done"
+
+
+def test_stopping_after_picking_a_video_forgets_no_other_missing_song(tmp_path, make_audio):
+    api = make(tmp_path, make_audio, tracks=("One", "Two", "Three"))
+    api._make_source(None).videos = [video("Something else", "A", 1)]
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    (item,) = api.status()["items"]
+    _, two, three = missing_of(api, item["id"])
+    start, api._start_worker = api._start_worker, lambda: None
+    api.pick_video(item["id"], two["id"], 0)
+    api.stop_all()
+    api._start_worker = start
+    api.retry_all()
+    finish(api)
+    assert api.status()["items"][0]["state"] == "partial" and api.library()[0]["missing"] == 2
+    api._queue[0].cancel.set()  # as Stop all leaves it
+    api.pick_video(item["id"], three["id"], 0)  # is not stopped by the stop of before
+    finish(api)
+    assert api.library()[0]["missing"] == 1
+
+
+def test_a_stopped_download_does_not_start_again_after_closing(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    api._start_worker = lambda: None
+    api._queue = [gui_api.Item(1, ALBUM, False, "downloading"), gui_api.Item(2, ALBUM, False, "downloading", saved=ALBUM, local=True)]
+    api.stop_all()
+    assert [(i.state, i.local) for i in reopen(api)._queue] == [("failed", False)]
+
+
+def test_a_database_that_cannot_be_opened_does_not_stop_the_window(tmp_path, make_audio, monkeypatch):
+    opened = []
+
+    def refuse(*args):
+        raise RuntimeError("written by a newer megam")
+
+    monkeypatch.setattr(gui_api.library, "tidy", refuse)
+    make(tmp_path, make_audio, opened=opened).open_folder()
+    assert opened
+
+
+def test_folders_are_left_alone_while_the_phone_copies(tmp_path, make_audio, monkeypatch):
+    api, tidied = make(tmp_path, make_audio), []
+    monkeypatch.setattr(gui_api.library, "tidy", lambda *args: tidied.append(1))
+    with api._phone_busy:
+        api.open_folder()
+    assert not tidied
+    api.open_folder()
+    assert tidied
+
+
+def test_a_video_keeps_its_number_when_the_song_is_looked_for_again(tmp_path, make_audio):
+    first, second = video("A - Two (live)", "A", 1), video("A - Two (demo)", "A", 1)
+    api, item = fetch_two_songs(tmp_path, make_audio, [first])
+    (song,) = missing_of(api, item["id"])
+    api._make_source(None).videos = [second, first]
+    api.retry(item["id"])
+    finish(api)
+    opened = []
+    api._open_web = opened.append
+    api.listen(item["id"], song["id"], song["found"]["number"])
+    assert opened == [first.url] and len(api.videos(item["id"], song["id"])) == 2
+
+
+def test_after_a_refusal_the_songs_already_looked_for_are_not_again(tmp_path, make_audio):
+    api = make(tmp_path, make_audio, tracks=("One", "Two", "Three"))
+    api._pause, asked = 0, []
+
+    def search(query):
+        asked.append(query)
+        if len(asked) == 3:  # One took two searches; now it is the turn of Two
+            raise SourceBlocked("no")
+        return []
+
+    api._make_source(None).search_videos = search
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    assert asked.count("A One") == 1 and asked.count("A Two") == 2 and api.status()["items"][0]["state"] == "partial"

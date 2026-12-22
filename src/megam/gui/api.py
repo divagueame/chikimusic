@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import json
+import logging
 import os
 import random
 import re
@@ -13,6 +14,7 @@ import sys
 import tempfile
 import threading
 import time
+import webbrowser
 from contextlib import suppress
 from dataclasses import asdict, dataclass, field, replace
 from itertools import count
@@ -32,6 +34,7 @@ from megam.usecases import discover, get, library, phone, playlists, repair, sea
 
 from .i18n import LANGUAGES, Translator
 
+log = logging.getLogger(__name__)
 THEMES = {"": "Violet", "ocean": "Ocean", "forest": "Forest", "sunset": "Sunset", "paper": "Paper"}
 PAUSE = 30 * 60  # seconds to leave YouTube alone once it refuses
 
@@ -148,6 +151,7 @@ class Item:
     tracks: list = field(default_factory=list)
     missing: list = field(default_factory=list)  # tracks still to be had
     videos: dict = field(default_factory=dict)  # per missing track, what was found
+    searched: set = field(default_factory=set)  # tracks looked for since the download began
     picked: list = field(default_factory=list)  # (track, video) the user chose
     got: int = 0  # songs downloaded so far
     error: str = ""  # why a download did not work, the last time
@@ -158,6 +162,11 @@ class Item:
     @property
     def pending(self) -> bool:
         return self.state in ("waiting", "searching", "downloading")
+
+    def found(self, track_id: int, videos: list) -> None:
+        """Add to what was found for a song; those on screen keep their numbers."""
+        known = self.videos.setdefault(track_id, [])
+        known += [new for new in videos if new[0].url not in {v.url for v, _ in known}]
 
     def settle(self, t: Translator) -> None:
         """What to say once there is nothing more to try."""
@@ -174,6 +183,7 @@ class Item:
 
     def stored(self) -> dict:
         """What is needed to carry on after the window was closed."""
+        waiting = self.pending and not self.cancel.is_set()
         return {
             "album": asdict(self.album),
             "saved": asdict(self.saved) if self.saved else None,
@@ -181,7 +191,7 @@ class Item:
             "again": self.again,
             "local": self.local,
             "picked": [[asdict(track), asdict(video)] for track, video in self.picked],
-            "state": "waiting" if self.pending else self.state,
+            "state": "waiting" if waiting else "failed" if self.pending else self.state,
             "note": "" if self.pending else self.note,
         }
 
@@ -214,6 +224,7 @@ class Api:
         self._config = config
         self._t = Translator(config.language)
         self._make_metadata, self._make_source = metadata, source
+        self._open_web = webbrowser.open
         self._make_places = _places  # who is from where
         self._make_cover, self._make_device = cover, device
         self._open, self._notify = open_folder, notify
@@ -243,6 +254,7 @@ class Api:
         self._copy_file = config.db_path.with_suffix(".copy.json")
         self._unfinished = {"to": "phone", "pairs": [], "keep": True}  # albums a copy did not get to
         library.forget_removed(config.library_dir)
+        self._tidy()
         self._load()
 
     def _load(self) -> None:
@@ -271,7 +283,8 @@ class Api:
     def _save(self) -> None:
         """Call with the queue locked."""
         _write(self._queue_file, [
-            i.stored() for i in self._queue if i.pending or (i.state != "done" and not i.local)
+            i.stored() for i in self._queue
+            if (i.pending and not i.cancel.is_set()) or (i.state != "done" and not i.local)
         ])
 
     def _report(self, text: str = "", done: int = 0, total: int = 0) -> None:
@@ -485,7 +498,13 @@ class Api:
                     self._worker = None
                     break
                 item.state, item.note = "searching", self._t("finding the songs")
-            if not self._fetch(item):
+            over = self._fetch(item)
+            if over:
+                item.searched.clear()
+            if item.cancel.is_set() and item.state != "done":
+                with self._lock:
+                    self._stopped(item)
+            elif not over:
                 self._wait_out_the_block(item)
                 continue
             worked.append(item)
@@ -508,13 +527,36 @@ class Api:
         self._upload([[item.saved.artist.name, item.saved.title]], keep=config.remove_sent != "yes")
 
     def _wait_out_the_block(self, item: Item) -> None:
+        self._resume.clear()
         item.state, item.note = "waiting", ""
+        if item.cancel.is_set():  # stopped just now
+            with self._lock:
+                self._stopped(item)
+            return
         until = time.strftime("%H:%M", time.localtime(time.time() + self._pause))
         self._blocked = self._t("YouTube is refusing for now. Trying again at {time}.", time=until)
-        self._resume.clear()
         self._notify(self._blocked)
         self._resume.wait(self._pause)
         self._blocked = ""
+
+    def stop_all(self) -> None:
+        """Stop every download, the one under way too; they can be tried again."""
+        with self._lock:
+            for item in [i for i in self._queue if i.pending]:
+                item.cancel.set()
+                if item.state == "waiting":  # the worker sees to the one it has
+                    self._stopped(item)
+            self._save()
+        self._resume.set()  # nothing left to wait for
+
+    def _stopped(self, item: Item) -> None:
+        """Call with the queue locked."""
+        if item.local and not item.picked:  # the Library knows what it lacks: no need to list it
+            item.state, item.note = "done", ""
+            self._opened[item.id] = item
+            self._queue = [i for i in self._queue if i is not item]
+        else:
+            item.state, item.note = "failed", self._t("cancelled")
 
     def resume(self) -> None:
         """Try now instead of waiting."""
@@ -536,7 +578,7 @@ class Api:
                     if item.state == "partial":  # what it got may have moved to the phone
                         item.again = False
                     item.state, item.note, item.error, item.got = "waiting", "", "", 0
-                    if not item.local:
+                    if not item.local and not item.picked:  # after those picked, the rest is still missing
                         item.missing = []
                     item.cancel.clear()
             self._save()
@@ -673,7 +715,7 @@ class Api:
                 store, config.library_dir
             )
             # what the playlist did not give
-            self._find_each(item, store, tracks, [t for t in tracks if t.id not in had])
+            self._find_each(item, store, tracks, [t for t in tracks if t.id not in had | store.unwanted()])
         item.settle(self._t)
 
     def _fetch_missing(self, item: Item) -> None:
@@ -681,7 +723,7 @@ class Api:
         with Store(self._config.db_path) as store:
             owned = get.owned_tracks(store, self._config.library_dir)
             tracks = store.tracks(item.saved.id)
-            left = [t for t in tracks if t.id not in owned]
+            left = [t for t in tracks if t.id not in owned | store.unwanted()]
             item.done, item.total = 0, len(left)
             self._find_each(item, store, tracks, left)
         item.settle(self._t)
@@ -693,8 +735,10 @@ class Api:
                 item.missing += left[n:]  # not looked for, but missing all the same
                 raise InterruptedError("cancelled")
             item.note = self._t("looking for {title}", title=track.title)
-            if not self._find_alone(item, store, tracks, track):
+            # YouTube refused meanwhile: go on from there, or it would never end
+            if track.id in item.searched or not self._find_alone(item, store, tracks, track):
                 item.missing.append(track)
+            item.searched.add(track.id)
 
     def _download_songs(
         self, item: Item, store, tracks, matching, url, replace=frozenset()
@@ -737,7 +781,7 @@ class Api:
             track,
             lambda matching, url: self._download_songs(item, store, tracks, matching, url),
         )
-        item.videos[track.id] = found
+        item.found(track.id, found)
         return got
 
     def _fetch_picked(self, item: Item) -> None:
@@ -813,6 +857,7 @@ class Api:
             tracks = store.tracks(item.saved.id) if item.saved else item.tracks
             mac = {f.track_id for f in store.files("mac") if (self._config.library_dir / f.path).is_file()}
             phone_ = {f.track_id for f in store.files("phone")}
+            unwanted = store.unwanted()
         # with nothing under way, what is not here is missing: files come and go
         settled = item.state == "done" or item.local and not item.pending
         missing = {t.id for t in (tracks if settled else item.missing)}
@@ -822,12 +867,49 @@ class Api:
                 return "have"
             if track.id in phone_:
                 return "phone"
+            if track.id in unwanted:
+                return "unwanted"
             return "missing" if track.id in missing else "waiting"
 
-        return [
+        rows = [
             {"id": t.id, "number": t.number, "title": t.title, "seconds": t.duration, "state": state(t)}
             for t in tracks
         ]
+        for row in rows:  # what the search found for it, if there was one: None when nothing good
+            if row["state"] == "missing" and row["id"] in item.videos:
+                row["found"] = next((v for v in self._videos(item, row["id"]) if v.pop("likely")), None)
+        return rows
+
+    def _videos(self, item: Item, track_id: int) -> list[dict]:
+        """What was found for a song: the likely ones first. `number` is what the page calls it by."""
+        track = next(t for t in self._tracks_of(item) if t.id == track_id)
+        videos = [v for v, _ in item.videos[track_id]]
+        good = repair.likely(item.saved, track, videos)
+        return [
+            {"title": v.title, "channel": v.channel, "seconds": v.tracks[0].duration, "number": videos.index(v),
+             "likely": v in good}
+            for v in [*good, *(v for v in videos if v not in good)]
+        ]
+
+    def _tracks_of(self, item: Item) -> list[Track]:
+        with Store(self._config.db_path) as store:
+            return store.tracks(item.saved.id)
+
+    def listen(self, ident: int, track_id: int, number: int) -> None:
+        """Open a video found, to hear it before choosing."""
+        self._open_web(self._item(ident).videos[track_id][number][0].url)
+
+    def do_without(self, ident: int, track_ids: list[int], without: bool = True) -> None:
+        """These songs no longer count as missing, or do again."""
+        item = self._item(ident)
+        with self._lock, Store(self._config.db_path) as store:
+            store.set_unwanted(track_ids, without)
+            item.missing = [t for t in item.missing if t.id not in track_ids]
+            if not without:
+                item.missing += [t for t in store.tracks(item.saved.id) if t.id in track_ids]
+            elif item.state == "partial" and not item.missing:
+                item.state, item.note = "done", ""
+            self._save()
 
     # -- the play bar --
 
@@ -942,15 +1024,11 @@ class Api:
     def videos(self, ident: int, track_id: int) -> list[dict]:
         """Videos to choose from for one missing song."""
         item = self._item(ident)
-        with Store(self._config.db_path) as store:
-            track = next(t for t in store.tracks(item.saved.id) if t.id == track_id)
         if not item.videos.get(track_id):
+            track = next(t for t in self._tracks_of(item) if t.id == track_id)
             source = self._make_source(self._config)
-            item.videos[track_id] = repair.find_song(source, item.saved, track)
-        return [
-            {"title": v.title, "channel": v.channel, "seconds": v.tracks[0].duration}
-            for v, _ in item.videos[track_id]
-        ]
+            item.found(track_id, repair.find_song(source, item.saved, track))
+        return self._videos(item, track_id)
 
     def pick_video(self, ident: int, track_id: int, number: int) -> None:
         with self._lock:
@@ -958,8 +1036,10 @@ class Api:
                 return
             with Store(self._config.db_path) as store:
                 track = next(t for t in store.tracks(item.saved.id) if t.id == track_id)
+                store.set_unwanted([track_id], False)
             if item not in self._queue and item.state != "downloading":  # taken off earlier: start clean
                 item.picked = []
+            if not item.pending:
                 item.cancel.clear()
             item.picked.append((track, item.videos[track_id][number][0]))
             if item not in self._queue:
@@ -980,7 +1060,8 @@ class Api:
         return [
             {"artist": h.artist, "album": h.album, "computer": h.mac, "phone": h.phone,
              "both": h.both, "missing": h.missing, "songs": h.songs,
-             "computer_size": h.to_copy_size, "phone_size": h.phone_size}
+             "computer_size": h.to_copy_size, "phone_size": h.phone_size,
+             "computer_total": sum(f.size or 0 for f in h.files)}
             for h in found
             if h.artist and h.album
         ]
@@ -1192,8 +1273,22 @@ class Api:
             for keep, *extra in groups
         ]
 
+    def _tidy(self) -> None:
+        if not self._phone_busy.acquire(blocking=False):
+            return
+        try:
+            with self._lock:  # no download can start meanwhile
+                if not self._worker:
+                    with Store(self._config.db_path) as store:
+                        library.tidy(store, self._config.library_dir)
+        except Exception:  # only housekeeping: a real problem shows where it matters
+            log.warning("cannot tidy the music folder", exc_info=True)
+        finally:
+            self._phone_busy.release()
+
     def open_folder(self) -> None:
         """The folder of the last download, else the whole music folder."""
+        self._tidy()
         folder = self._config.library_dir
         saved = [i.saved for i in self._queue if i.saved]
         if saved:

@@ -192,11 +192,10 @@ def test_icons_explain_themselves_to_the_mouse_and_the_keyboard(drive):
         at("go-library").click(); await wait(); note(at("tip").hidden);
         one("#content .side").dispatchEvent(new PointerEvent("pointerover", { bubbles: true })); note(at("tip").textContent);
         one("h1").dispatchEvent(new PointerEvent("pointerover", { bubbles: true })); note(at("tip").hidden);
-        at("hint").focus(); note(at("tip").textContent.replaceAll("\\n", " / "));
         at("go-settings").click(); await wait(); one("#settings .tip").focus(); note(!!at("tip").closest("dialog"));
-        at("settings").close(); await wait(); at("phone").click(); await wait(); document.activeElement.blur(); at("hint").focus(); note(at("tip").textContent.includes("select"));
+        at("settings").close(); await wait(); at("phone").click(); await wait();
         note([...document.querySelectorAll(".tip")].every(n => n.getAttribute("aria-label")));
-    """) == ["true", "Play", "true", "Arrows to move / Enter for the songs / Esc to go back", "true", "true", "true"]
+    """) == ["true", "Play", "true", "true", "true"]
 
 
 def test_a_removed_download_can_be_brought_back_whatever_else_happens(drive):
@@ -241,7 +240,7 @@ def test_incomplete_albums_are_listed_by_how_much_they_lack(drive):
     assert drive("""
         const titles = () => [...document.querySelectorAll("#content .row b")].map(b => b.textContent).join();
         const press = n => document.querySelectorAll(".chips button")[n].click();
-        at("go-library").click(); await wait(); note(one(".summary span").textContent);
+        at("go-library").click(); await wait(); note(one(".summary span").firstChild.textContent);
         one(".summary button").click(); await wait();
         note([...document.querySelectorAll(".chips button")].map(b => b.textContent).join(" | ")); note(titles());
         note(one("#content .row small").textContent);
@@ -293,3 +292,47 @@ def test_an_album_hidden_by_the_filter_is_not_removed(drive):
         at("phone").click(); await wait(); one(".column .row").click(); note(at("actions").textContent);
         at("filter").value = "zzz"; at("filter").oninput(); note(at("actions").textContent);
     """, 'fake.library = async () => [album("Ana", "Uno", 2, 2)];') == ["Remove 1 from computer", ""]
+
+
+def test_the_library_sums_up_each_device_and_completes_all_albums_at_once(drive):
+    assert drive("""
+        at("go-library").click(); await wait();
+        note([...document.querySelectorAll(".device")].map(d => d.textContent).join(" | "));
+        note(one(".summary small").textContent);
+        fake.find_all_missing = async pairs => { state.items = pairs.map(([artist, title], id) => (
+            { id, artist, title, cover: "", note: "", done: 0, total: 0, local: true, state: "waiting" })); return pairs.length; };
+        one(".summary .primary").click(); await wait(); note(calls.find(c => c.startsWith("find_all")), at("heading").textContent);
+        at("go-library").click(); await wait(); note(!!one(".summary .primary"));
+        at("go-downloads").click(); await wait(); one("#actions button").click(); await wait(); note(calls.some(c => c.startsWith("stop_all")));
+    """, """fake.library = async () => [["Ana", "Uno", 2, 0, 1], ["Ana", "Dos", 1, 4, 0], ["Bob", "Tres", 0, 9, 2]]
+        .map(([artist, title, computer, phone, missing]) => ({ ...album(artist, title, computer, phone), missing, songs: 11, computer_total: 2e6, phone_size: 3e6 }));""") == [
+        "💻 On this computer1 artist  ·  2 albums  ·  3 songs  ·  4 MB | 📱 On your phone2 artists  ·  2 albums  ·  13 songs  ·  6 MB",
+        "3 songs  ·  about 1 min  ·  5 MB",
+        'find_all_missing [[["Ana","Uno"],["Bob","Tres"]]] Downloads', "false", "true"]
+
+
+def test_missing_songs_are_fixed_on_one_screen(drive):
+    assert drive("""
+        const labels = root => [...root.querySelectorAll("button:not(.row)")].map(b => b.ariaLabel ?? b.textContent).join();
+        at("go-library").click(); await wait(); one("#content .list .row").click(); await wait();
+        const entries = () => [...document.querySelectorAll("#content .entry")];
+        for (const e of entries().slice(1)) note([...e.querySelectorAll("small")].at(-1).textContent + " | " + labels(e));
+        note(labels(at("actions")));
+        entries()[1].querySelector(".side").click(); one("#actions .primary").click(); await wait();
+        document.querySelector("#actions button").click(); await wait();
+        note(calls.filter(c => /listen|pick|without/.test(c)).join(" "));
+        entries()[1].querySelector(".row").click(); await wait();
+        note([...document.querySelectorAll("#content .row b")].map(b => b.textContent).join(), labels(one("#content .list")));
+        [...document.querySelectorAll("#content .list > button")].at(-1).click(); note(document.querySelectorAll("#content .row").length, document.activeElement.textContent.slice(0, 3));
+        document.activeElement.click(); await wait(); note(calls.findLast(c => c.startsWith("pick")));
+    """, """fake.library = async () => [{ ...album("Ana", "Uno", 2, 0), missing: 2, songs: 4 }];
+        fake.songs = async () => [{ id: 1, number: 1, title: "Here", seconds: 60, state: "have" },
+          { id: 2, number: 2, title: "Good", seconds: 60, state: "missing", found: { title: "Good live", channel: "Ana", seconds: 72, number: 3 } },
+          { id: 3, number: 3, title: "Bad", seconds: 60, state: "missing", found: null },
+          { id: 4, number: 4, title: "Out", seconds: 60, state: "unwanted" }];
+        fake.videos = async () => [{ title: "Good live", channel: "Ana", seconds: 72, number: 3, likely: true }, { title: "Bah", channel: "", seconds: 9, number: 0, likely: false }];""") == [
+        "≈ Good live  ·  Ana  ·  1:12 (+0:12) | Listen in the browser,Use this one,Do without it",
+        "Nothing good found. | Do without it", "1:00 | Look for it again",
+        "Do without the rest (1),Find the missing songs,Use the suggestions (1)",
+        "listen [1,2,3] pick_video [1,2,3] do_without [1,[3],true]",
+        "Good live Listen in the browser,Show the others (1)", "2 Bah", "pick_video [1,2,0]"]

@@ -90,21 +90,6 @@ document.addEventListener("pointerover", showTip);
 document.addEventListener("focusin", showTip);
 document.documentElement.addEventListener("pointerleave", () => { tip.hidden = true; });
 
-const HINTS = {
-  home: "Type a name and press Enter",
-  artists: "Arrows to move  ·  Enter to open  ·  Esc to go back",
-  albums: "Arrows to move  ·  Space to select  ·  Enter to download  ·  ⌘/Ctrl+Enter for all  ·  Esc to go back",
-  queue: "Arrows to move  ·  Enter to fix or retry  ·  Delete to remove  ·  Esc to go back",
-  songs: "Arrows to move  ·  Enter to play or find  ·  P to pause  ·  R if it is the wrong song  ·  Esc to go back",
-  playing: "Arrows to move  ·  Enter to play  ·  P to pause  ·  Esc to go back",
-  video: "Enter to download it  ·  Esc to go back",
-  library: "Arrows to move  ·  Enter for the songs  ·  Esc to go back",
-  phone: "Arrows to move  ·  Space to select  ·  Enter for the songs  ·  Esc to go back",
-  duplicates: "Delete the extra ones in VLC. Esc to go back",
-  similar: "Pick one to see their albums. Esc to go back",
-  suspects: "Same songs under different names: download them again to check. Esc to go back",
-};
-
 // Each tab keeps its own screens, scroll and filter.
 const ROOTS = { search: () => home, library: () => library, downloads: () => queue, phone: () => phoneScreen };
 const tabs = {};  // what the tabs out of sight left behind
@@ -205,7 +190,9 @@ async function busy(message, work) {
   }
 }
 
-const pendingItems = items => items.filter(i => ["waiting", "searching", "downloading"].includes(i.state));
+const PENDING = ["waiting", "searching", "downloading"];
+const pendingItems = items => items.filter(i => PENDING.includes(i.state));
+const coming = r => PENDING.includes(listed.get(`${r.artist}|${r.album}`));  // a Library album still in the queue
 
 // one heartbeat keeps the header, the top bar and the downloads screen current
 async function heartbeat() {
@@ -330,11 +317,8 @@ async function showSheet(first = false) {
   if (first || focused) $("sheet-list").querySelector(focused ? `[data-song="${focused}"]` : ".now, .row")?.focus();
 }
 
-let underHint = "";
 function openSheet() {
   if (working || sheetOpen()) return;
-  underHint = $("hint").ariaLabel;
-  $("hint").ariaLabel = t(HINTS.playing);
   $("sheet").classList.add("open");
   document.querySelector("main").inert = true;
   $("actions").hidden = true;
@@ -346,7 +330,6 @@ function closeSheet() {
   $("sheet").classList.remove("open");
   document.querySelector("main").inert = false;
   $("actions").hidden = false;
-  $("hint").ariaLabel = underHint;
 }
 
 $("player").onclick = event => {
@@ -360,7 +343,6 @@ document.querySelector("header").addEventListener("click", closeSheet);
 
 function home() {
   $("heading").textContent = "";
-  $("hint").ariaLabel = t(HINTS.home);
   if (!ffmpeg) say(t("ffmpeg is not installed, so downloads will fail."));
   $("content").append(el("div", { className: "welcome" },
     el("strong", { textContent: t("What do you want to listen to?") }),
@@ -374,7 +356,6 @@ const fans = note => note.replace(/^Deezer, /, "").replace(/\d+/, n => Number(n)
 function artists(found, describe = fans) {
   return () => {
     $("heading").textContent = t("Which one?");
-    $("hint").ariaLabel = t(HINTS.artists);
     if (!found.length) return say(t("No artist found. Check the spelling."));
     const grid = el("div", { className: "grid artists" }, ...found.map((artist, index) =>
       el("button", { className: "card", onclick: () => openArtist(artist.index ?? index, artist.name) },
@@ -421,7 +402,6 @@ async function similar(index, name) {
   screen(function plain() {
     draw();
     $("heading").textContent = t("Like {name}", { name });
-    $("hint").ariaLabel = t(HINTS.similar);
     askCountry(plain, t("Like {name}", { name }), index, name);
     if (!found.length) say(t("No similar artists found."));
   });
@@ -457,7 +437,6 @@ function askCountry(plain, heading, index, name, chosen = "") {
     screen(() => {
       draw();
       $("heading").textContent = heading;
-      $("hint").ariaLabel = t(HINTS.similar);
       askCountry(plain, heading, index, name, found.country);
       if (!found.artists.length) say(t("No artists of this kind found there."));
     }, { replace: true });
@@ -470,7 +449,6 @@ function albums(name, found, index) {
     $("similar").hidden = false;
     $("similar").textContent = t("✦ More like {name}", { name });
     $("similar").onclick = () => similar(index, name);
-    $("hint").ariaLabel = t(HINTS.albums);
     if (!found.length) return say(t("No albums found."));
     const main = found.map((a, i) => i).filter(i => found[i].type !== "EP");
     const best = main.reduce((top, i) => found[i].fans > (found[top]?.fans || 0) ? i : top, undefined);
@@ -568,7 +546,6 @@ async function download(numbers, again) {
 
 function queue() {
   $("heading").textContent = t("Downloads");
-  $("hint").ariaLabel = t(HINTS.queue);
   showQueue();
 }
 
@@ -607,6 +584,7 @@ function showQueue() {
   const stuck = !left && count("partial") + count("failed") > 0;
   actions(
     bringBack(latest.removed, () => api().undo_remove().then(heartbeat)),
+    left > 1 ? button(t("Stop all"), () => api().stop_all().then(heartbeat)) : null,
     latest.blocked ? button(t("Try now"), () => api().resume().then(heartbeat)) : null,
     stuck ? button(t("Update downloader"), updateDownloader) : null,
     stuck ? button(t("Try all again"), () => api().retry_all().then(heartbeat)) : null,
@@ -629,18 +607,16 @@ function estimate(counts) {
 
 const length = seconds => seconds ? `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}` : "";
 
-function pickList(rows, onpick) {
-  const list = el("div", { className: "list" }, ...rows.map((row, n) =>
-    el("button", { className: "row", onclick: () => onpick(n) },
-      el("span", { className: "what" },
-        el("b", { textContent: row.text }),
-        el("small", { textContent: row.note })))));
-  $("content").append(list);
-  list.firstChild?.focus();
+// a video, and how much longer or shorter than the song it is
+function lasts(video, song) {
+  const off = Math.round(video.seconds - song.seconds);
+  const by = song.seconds && video.seconds && Math.abs(off) > 2 ? ` (${off > 0 ? "+" : "\u2212"}${length(Math.abs(off))})` : "";
+  return [video.channel, length(video.seconds) + by].filter(Boolean).join("  \u00b7  ");
 }
+const listen = (id, song, video) => iconButton("\u25b6\ufe0e", t("Listen in the browser"), () => api().listen(id, song.id, video.number));
 
 const ICONS = { have: ["\u25b6\ufe0e", "Play"], phone: ["\ud83d\udcf1", "On your phone"] };
-const SONG = { missing: "Missing: find it", waiting: "Waiting" };
+const SONG = { missing: "Missing: find it", waiting: "Waiting", unwanted: "Left out" };
 
 async function play(id) {
   try {
@@ -657,16 +633,30 @@ function songs(id, album) {
     const found = await api().songs(id);
     if (history.at(-1) !== draw) return;
     const focused = document.activeElement?.closest?.("#content [data-song]")?.dataset.song;
-    const item = latest.items.find(i => i.id === id);
+    const item = latest.items.find(i => i.id === id), pending = item && pendingItems([item]).length;
+    const without = (list, yes = true) => api().do_without(id, list.map(s => s.id), yes).then(heartbeat).then(() => history.at(-1) === draw && show());
+    const use = async list => {
+      for (const s of list) await api().pick_video(id, s.id, s.found.number);
+      await heartbeat();
+      if (history.at(-1) === draw) show();
+    };
     const rows = found.map((s, n) => {
       const row = el("button", { className: "row" },
         el("span", { className: "what" },
           el("b", { textContent: `${s.number}. ${s.title}` }),
-          el("small", { textContent: length(s.seconds) })),
+          el("small", { textContent: length(s.seconds) }),
+          s.found ? el("small", { className: "found", textContent: `\u2248 ${s.found.title}  \u00b7  ${lasts(s.found, s)}` })
+            : s.found === null ? el("small", { textContent: t("Nothing good found.") }) : null),
         s.id !== latest.playing && ICONS[s.state] ? mark(ICONS[s.state][0], t(ICONS[s.state][1]))
           : el("span", { className: `badge ${s.state === "missing" ? "failed" : ""}`, textContent: s.id === latest.playing ? t(latest.player?.paused ? "Paused" : "Playing") : t(SONG[s.state]) }));
       row.dataset.song = n;
-      row.onclick = () => s.state === "have" ? play(s.id) : s.state === "missing" ? videos(id, s) : null;
+      row.onclick = () => s.state === "have" ? play(s.id) : ["missing", "unwanted"].includes(s.state) ? videos(id, s) : null;
+      if (s.state === "unwanted") return el("div", { className: "entry" }, row,
+        iconButton("\u21b6", t("Look for it again"), () => without([s], false)));
+      if (s.state === "missing") return el("div", { className: "entry" }, row,
+        s.found ? listen(id, s, s.found) : null,
+        s.found ? iconButton("\u2713", t("Use this one"), () => use([s])) : null,
+        iconButton("\u2715", t("Do without it"), () => without([s])));
       if (s.state !== "have") return row;
       row.other_ = () => videos(id, s, true);
       return el("div", { className: "entry" }, row,
@@ -674,15 +664,18 @@ function songs(id, album) {
     });
     $("content").replaceChildren(el("div", { className: "list" }, ...rows));
     say(item?.note || (rows.length ? "" : t("Still looking for the songs.")));
-    const local = !item || item.local || item.state === "done", pending = item && pendingItems([item]).length;
-    actions(!local && ["failed", "partial"].includes(item.state) ? button(t("Try again"), () => api().retry(id).then(heartbeat), true)
-      : local && !pending && found.some(s => s.state === "missing")
-        ? button(t("Find the missing songs"), () => api().find_missing(id).then(heartbeat), true) : null);
+    const local = !item || item.local || item.state === "done";
+    const good = found.filter(s => s.found), bad = found.filter(s => s.found === null);
+    actions(
+      !pending && bad.length ? button(t("Do without the rest ({n})", { n: bad.length }), () => without(bad)) : null,
+      !local && ["failed", "partial"].includes(item.state) ? button(t("Try again"), () => api().retry(id).then(heartbeat), !good.length)
+        : local && !pending && found.some(s => s.state === "missing")
+          ? button(t("Find the missing songs"), () => api().find_missing(id).then(heartbeat), !good.length) : null,
+      !pending && good.length ? button(t("Use the suggestions ({n})", { n: good.length }), () => use(good), true) : null);
     if (first || focused) $("content").querySelector(`[data-song="${focused ?? 0}"]`)?.focus();
   };
   const draw = () => {
     $("heading").textContent = album;
-    $("hint").ariaLabel = t(HINTS.songs);
     show(true);
   };
   draw.live = show;
@@ -695,17 +688,30 @@ async function videos(id, song, replacing) {
   if (!found) return;
   screen(() => {
     $("heading").textContent = song.title;
-    $("hint").ariaLabel = t(HINTS.video);
-    say(!found.length ? t("Nothing found.") : [
+    const good = found.filter(v => v.likely), others = found.filter(v => !v.likely);
+    say(!good.length ? t("Nothing good found.") : [
       song.seconds ? t("The song on the album lasts {time}.", { time: length(song.seconds) }) : "",
       replacing ? t("The file you have is deleted once the new one has downloaded.") : ""].join(" "));
-    pickList(found.map(v => ({ text: v.title, note: [v.channel, length(v.seconds)].filter(Boolean).join("  ·  ") })), async n => {
+    const pick = async n => {
       const trail = history;  // another tab may be shown by the time this ends
       await api().pick_video(id, song.id, n);
       trail.pop();  // back to the songs
       await heartbeat();
       if (history === trail) redraw();
-    });
+    };
+    const row = v => el("div", { className: "entry" },
+      el("button", { className: "row", onclick: () => pick(v.number) },
+        el("span", { className: "what" },
+          el("b", { textContent: v.title }),
+          el("small", { textContent: lasts(v, song) }))),
+      listen(id, song, v));
+    const list = el("div", { className: "list" }, ...good.map(row));
+    if (others.length) list.append(button(t("Show the others ({n})", { n: others.length }), event => {
+      event.target.replaceWith(...others.map(row));
+      (list.querySelectorAll(".row")[good.length]).focus();
+    }));
+    $("content").append(list);
+    list.querySelector("button")?.focus();
   });
 }
 
@@ -807,7 +813,6 @@ let share = 0;  // the one chosen
 // albums that lack songs, wherever the rest of them is: to complete, or to remove
 async function incomplete() {
   $("heading").textContent = t("Incomplete albums");
-  $("hint").ariaLabel = t(HINTS.phone);
   $("filter").hidden = false;
   incomplete.live = null;  // the last visit's
   const mine = drawn;
@@ -818,7 +823,6 @@ async function incomplete() {
   if (rows.some(r => r.phone)) say(t("To remove an album from the phone, delete it in VLC and then read the phone again."));
   const within = ([, over, upTo]) => r => r.missing / r.songs > over && r.missing / r.songs <= upTo;
   const name = r => `${r.artist}|${r.album}`;
-  const coming = r => ["waiting", "searching", "downloading"].includes(listed.get(name(r)));
   let shown = [], awaited = 0;
   const update = () => {
     const chosen = selected.size ? [...selected] : shown;
@@ -889,10 +893,19 @@ async function incomplete() {
   draw();
 }
 
-// the Library is for playing what is on this computer
+// what a device holds, in one line
+function device(title, rows, place, size) {
+  const some = rows.filter(r => r[place]), total = field => some.reduce((sum, r) => sum + r[field], 0);
+  const count = (n, one, many) => t(n === 1 ? one : many, { n: n.toLocaleString(document.documentElement.lang) });
+  return el("div", { className: "device" }, el("b", { textContent: title }),
+    el("small", { textContent: [
+      count(new Set(some.map(r => r.artist)).size, "{n} artist", "{n} artists"), count(some.length, "{n} album", "{n} albums"),
+      count(total(place), "{n} song", "{n} songs"), some.length ? megabytes(total(size)) : ""].filter(Boolean).join("  \u00b7  ") }));
+}
+
+// what each device holds, and the albums on this computer to play
 async function library() {
   $("heading").textContent = t("Library");
-  $("hint").ariaLabel = t(HINTS.library);
   $("filter").hidden = false;
   $("more").hidden = false;
   $("duplicates").hidden = true;
@@ -900,11 +913,21 @@ async function library() {
   const mine = drawn;
   const all = await api().library();
   if (drawn !== mine) return;
-  const rows = all.filter(r => r.computer), lacking = all.filter(r => r.missing).length;
-  const summary = lacking ? el("div", { className: "summary" },
-    el("span", { textContent: t(lacking > 1 ? "{n} albums have songs missing" : "{n} album has songs missing", { n: lacking }) }),
-    button(t("Show them"), () => screen(incomplete))) : "";
-  $("content").replaceChildren(summary);
+  const rows = all.filter(r => r.computer), lacking = all.filter(r => r.missing), left = lacking.filter(r => !coming(r));
+  const devices = all.length ? el("div", { className: "devices" },
+    device("\ud83d\udcbb " + t("On this computer"), all, "computer", "computer_total"),
+    phoneSet || all.some(r => r.phone) ? device("\ud83d\udcf1 " + t("On your phone"), all, "phone", "phone_size") : null) : "";
+  const summary = lacking.length ? el("div", { className: "summary" },
+    el("span", {}, t(lacking.length > 1 ? "{n} albums have songs missing" : "{n} album has songs missing", { n: lacking.length }),
+      left.length ? estimate([left.reduce((sum, r) => sum + r.missing, 0)]) : null),
+    button(t("Show them"), () => screen(incomplete)),
+    left.length ? button(t("Complete all"), async event => {
+      event.target.disabled = true;  // the first press counts
+      await api().find_all_missing(left.map(pair));
+      await heartbeat();
+      if (drawn === mine) openTab("downloads");  // to follow it, or stop it
+    }, true) : null) : "";
+  $("content").replaceChildren(devices, summary);
   if (!rows.length) return say(t("Nothing here yet. Search an artist to start."));
   const row = r => {
     const picture = art(r.artist, r.album);
@@ -921,7 +944,7 @@ async function library() {
     const wanted = $("filter").value.trim().toLowerCase();
     const shown = rows.filter(r => `${r.artist} ${r.album}`.toLowerCase().includes(wanted));
     seenCovers.disconnect();
-    $("content").replaceChildren(summary, shown.length ? el("div", { className: "list" }, ...shown.map(row))
+    $("content").replaceChildren(devices, summary, shown.length ? el("div", { className: "list" }, ...shown.map(row))
       : el("p", { className: "empty", textContent: t("Nothing matches.") }));
   };
   $("filter").oninput = draw;
@@ -934,7 +957,6 @@ async function phoneScreen() {
   $("toast").hidden = true;  // this screen says it all
   $("info").hidden = false;
   $("info").ariaLabel = t("Send albums to your iPhone through VLC, a free app. Keep VLC open on the phone while sending.");
-  $("hint").ariaLabel = t(HINTS.phone);
   $("filter").hidden = false;
   $("more").hidden = false;
   $("duplicates").hidden = false;
@@ -1069,8 +1091,7 @@ $("duplicates").onclick = async () => {
   if (!lines) return;
   screen(() => {
     $("heading").textContent = t("Duplicates on the phone");
-    $("hint").ariaLabel = t(HINTS.duplicates);
-    say(lines.length ? lines.join("\n") : t("None found."));
+    say(lines.length ? [t("Delete the extra ones in VLC."), ...lines].join("\n") : t("None found."));
   });
 };
 $("suspects").onclick = async () => {
@@ -1079,8 +1100,7 @@ $("suspects").onclick = async () => {
   if (!lines) return;
   screen(() => {
     $("heading").textContent = t("Suspect albums");
-    $("hint").ariaLabel = t(HINTS.suspects);
-    say(lines.length ? lines.join("\n") : t("None found."));
+    say(lines.length ? [t("Same songs under different names: download them again to check."), ...lines].join("\n") : t("None found."));
   });
 };
 $("update").onclick = () => { $("more").open = false; updateDownloader(); };

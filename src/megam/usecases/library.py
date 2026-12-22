@@ -4,17 +4,19 @@ import os
 import re
 import unicodedata
 import shutil
+import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 
 from megam.adapters.tags import TagError, audio_info, has_cover, read_tags, write_tags
-from megam.db.store import Store
+from megam.db.store import FileRecord, Store
 from megam.domain.filenames import mac_path, unique_name
 from megam.domain.match import match_key
 from megam.domain.models import Album, Artist, Tags, Track
 from megam.domain.parsing import parse_filename, strip_copy_suffix
 from megam.domain.ports import CoverProvider
 
+ASIDE = ".removed"  # in the library: what was removed last, until the next start
 AUDIO = {".m4a", ".mp3", ".opus", ".ogg", ".flac"}
 _NUMBERED = re.compile(r"(?:(\d)-)?(\d{1,3})\s*-\s*(.+)")  # as the old program named them
 
@@ -273,8 +275,9 @@ class Holding:
     both: int = 0  # songs on the Mac that are on the phone too
     to_copy_size: int = 0  # bytes on the Mac that are not on the phone
     phone_size: int = 0
-    file: str = ""  # one of the Mac files, for its cover
+    files: list[FileRecord] = field(default_factory=list)  # those on the Mac
     missing: int = 0  # songs of the album that are in neither place
+    songs: int = 0  # that the album has; 0 when not known
 
 
 def holdings(store: Store) -> list[Holding]:
@@ -293,21 +296,74 @@ def holdings(store: Store) -> list[Holding]:
             holding = found.setdefault(key, Holding(artist, title))
             setattr(holding, location, getattr(holding, location) + 1)
             if location == "mac":
-                holding.file = record.path
+                holding.files.append(record)
             holding.both += location == "mac" and record.track_id in on_phone
             if location == "phone":
                 holding.phone_size += record.size or 0
             elif record.track_id not in on_phone:
                 holding.to_copy_size += record.size or 0
-    lacking: dict[tuple[str, str], list[int]] = {}
+    lacking: dict[tuple[str, str], list[tuple[int, int]]] = {}
     for album, ids in tracks.values():
         if have.intersection(ids):  # several records of one album: the fullest one counts
             key = match_key(album.artist.name), match_key(album.title)
-            lacking.setdefault(key, []).append(len(set(ids) - have))
+            lacking.setdefault(key, []).append((len(set(ids) - have), len(ids)))
     for key, counts in lacking.items():
         if key in found:
-            found[key].missing = min(counts)
+            found[key].missing, found[key].songs = min(counts)
     return sorted(found.values(), key=lambda h: (h.artist.casefold(), h.album.casefold()))
+
+
+def forget_removed(library: Path) -> None:
+    shutil.rmtree(library / ASIDE, ignore_errors=True)
+
+
+def remove(
+    store: Store, library: Path, albums: list[tuple[str, str]]
+) -> tuple[Path, list[FileRecord]]:
+    """Move these albums' files to a folder of their own, for `bring_back`: (folder, those moved).
+
+    A file that cannot be moved stays."""
+    if not library.is_dir() or not any(library.iterdir()):
+        raise FileNotFoundError(f"{library} is not there")  # an unplugged disk
+    wanted = {(match_key(artist), match_key(title)) for artist, title in albums}
+    aside, gone = library / ASIDE / str(time.time_ns()), []
+    for holding in holdings(store):
+        if (match_key(holding.artist), match_key(holding.album)) not in wanted:
+            continue
+        for record in holding.files:
+            here, there = library / record.path, aside / record.path
+            try:
+                # noted first: cut short here, the file is still in its place for a scan to find
+                store.mark_deleted(record.id)
+                if not here.is_file():
+                    continue  # deleted by hand: only the record was left
+                try:
+                    there.parent.mkdir(parents=True, exist_ok=True)
+                    here.replace(there)
+                except OSError:
+                    store.restore(record.id)
+                    continue
+            except Exception:
+                if not gone:
+                    raise
+                return aside, gone  # so that these can come back
+            gone.append(record)
+    return aside, gone
+
+
+def bring_back(store: Store, library: Path, aside: Path, records: list[FileRecord]) -> None:
+    """Undo `remove`, except for songs downloaded again since. After an error it can be repeated."""
+    if not aside.is_dir():
+        raise FileNotFoundError(f"{aside} is not there")
+    have = {f.track_id for f in store.files("mac")} - {None}
+    for record in records:
+        there, home = aside / record.path, library / record.path
+        if record.track_id in have or home.exists() or not there.is_file():
+            continue
+        home.parent.mkdir(parents=True, exist_ok=True)
+        there.replace(home)
+        store.restore(record.id)
+    shutil.rmtree(aside, ignore_errors=True)
 
 
 def still_missing(

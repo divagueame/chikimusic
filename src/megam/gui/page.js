@@ -566,10 +566,8 @@ function showQueue() {
 
   const ready = count("done") + count("partial") > 0;
   const stuck = !left && count("partial") + count("failed") > 0;
-  const undo = latest.removed && button(t("↶ Bring back {name}", { name: latest.removed }), () => api().undo_remove().then(heartbeat));
-  if (undo) undo.className = "undo";
   actions(
-    undo,
+    bringBack(latest.removed, () => api().undo_remove().then(heartbeat)),
     latest.blocked ? button(t("Try now"), () => api().resume().then(heartbeat)) : null,
     stuck ? button(t("Update downloader"), updateDownloader) : null,
     stuck ? button(t("Try all again"), () => api().retry_all().then(heartbeat)) : null,
@@ -637,7 +635,7 @@ function songs(id, album) {
     });
     $("content").replaceChildren(el("div", { className: "list" }, ...rows));
     say(item?.note || (rows.length ? "" : t("Still looking for the songs.")));
-    const local = !item || item.local, pending = item && pendingItems([item]).length;
+    const local = !item || item.local || item.state === "done", pending = item && pendingItems([item]).length;
     actions(!local && ["failed", "partial"].includes(item.state) ? button(t("Try again"), () => api().retry(id).then(heartbeat), true)
       : local && !pending && found.some(s => s.state === "missing")
         ? button(t("Find the missing songs"), () => api().find_missing(id).then(heartbeat), true) : null);
@@ -728,6 +726,130 @@ const onPhone = r => r.both < r.computer ? t("{n} of {all} on phone", { n: r.bot
 const about = (r, songs) => [r.artist, t(songs > 1 ? "{n} songs" : "{n} song", { n: songs }),
   r.missing ? t("{n} missing", { n: r.missing }) : ""].filter(Boolean).join("  ·  ");
 
+const pair = r => [r.artist, r.album];
+
+// taking albums off this computer, and back; both draw the screen again
+async function removeFiles(rows, sent = false) {
+  const buttons = [...$("actions").querySelectorAll("button")];
+  buttons.forEach(b => { b.disabled = true; });  // the first press counts
+  const mine = drawn;
+  let gone;
+  try {
+    gone = await api().remove_files(rows.map(pair), sent);
+  } catch (error) {
+    buttons.forEach(b => { b.disabled = false; });
+    return drawn === mine ? say(error.message) : undefined;
+  }
+  if (drawn !== mine) return heartbeat();
+  await heartbeat();
+  await redraw();
+  say(t("Removed {n} songs from this computer.", { n: gone }));
+}
+function bringBack(name, undo) {
+  if (!name) return null;
+  const node = button(t("↶ Bring back {name}", { name }), undo);
+  node.className = "undo";
+  return node;
+}
+const bringFilesBack = () => bringBack(latest.removed_files, async () => {
+  try {
+    await api().undo_remove_files();
+  } catch (error) {
+    return say(error.message);
+  }
+  await heartbeat();
+  await redraw();
+});
+
+// how much of an album is missing: over, and up to, this share
+const SHARES = [["All ({n})", 0, 1], ["Up to 25% missing ({n})", 0, .25], ["25\u201350% missing ({n})", .25, .5], ["Over 50% missing ({n})", .5, 1]];
+let share = 0;  // the one chosen
+
+// albums that lack songs, wherever the rest of them is: to complete, or to remove
+async function incomplete() {
+  $("heading").textContent = t("Incomplete albums");
+  $("hint").ariaLabel = t(HINTS.phone);
+  $("filter").hidden = false;
+  incomplete.live = null;  // the last visit's
+  const mine = drawn;
+  const load = async () => (await api().library()).filter(r => r.missing).sort((a, b) => a.missing / a.songs - b.missing / b.songs);
+  let rows = await load();
+  if (drawn !== mine) return;
+  if (!rows.length) { actions(bringFilesBack()); return say(t("No album has songs missing.")); }
+  if (rows.some(r => r.phone)) say(t("To remove an album from the phone, delete it in VLC and then read the phone again."));
+  const within = ([, over, upTo]) => r => r.missing / r.songs > over && r.missing / r.songs <= upTo;
+  const name = r => `${r.artist}|${r.album}`;
+  const coming = r => ["waiting", "searching", "downloading"].includes(listed.get(name(r)));
+  let shown = [], awaited = 0;
+  const update = () => {
+    const chosen = selected.size ? [...selected] : shown;
+    const lacking = chosen.filter(r => !coming(r));
+    const here = [...selected].filter(r => r.computer);
+    actions(
+      bringFilesBack(),
+      lacking.length ? estimate([lacking.reduce((sum, r) => sum + r.missing, 0)]) : null,
+      here.length ? button(t("Remove {n} from computer", { n: here.length }), () => removeFiles(here)) : null,
+      lacking.length ? button(t("Find missing songs ({n})", { n: lacking.length }), async event => {
+        event.target.disabled = true;  // the first press counts
+        const added = await api().find_all_missing(lacking.map(pair));
+        await heartbeat();
+        if (drawn !== mine) return;
+        draw();
+        say(t(added > 1 ? "Added {n} albums to Downloads. Keep browsing." : "Added {n} album to Downloads. Keep browsing.", { n: added }));
+      }, true) : null);
+  };
+  const row = r => {
+    const picture = art(r.artist, r.album);
+    seenCovers.observe(picture);
+    const node = el("button", { className: "row" },
+      el("span", { className: "tick" }),
+      picture,
+      el("span", { className: "what" },
+        el("b", { textContent: r.album }),
+        el("small", { textContent: [r.artist, t("{n} of {all} songs missing", { n: r.missing, all: r.songs }), `${Math.round(100 * r.missing / r.songs)}%`].join("  \u00b7  ") }),
+        el("small", { className: "queued", hidden: true })),
+      r.computer ? mark("\ud83d\udcbb", t("On this computer")) : null,
+      r.phone ? mark("\ud83d\udcf1", t("On your phone")) : null);
+    node.dataset.ref = name(r);
+    node.setAttribute("aria-pressed", selected.has(r));
+    node.open = () => openSongs(r);
+    node.onclick = () => {
+      selected.has(r) ? selected.delete(r) : selected.add(r);
+      node.setAttribute("aria-pressed", selected.has(r));
+      update();
+    };
+    return el("div", { className: "entry" }, node, iconButton("\u266b", t("Songs"), node.open));
+  };
+  const list = el("div", { className: "list" });
+  const chips = SHARES.map((range, n) => button("", () => { share = n; draw(); }));
+  const draw = (kept = new Set()) => {
+    const wanted = $("filter").value.trim().toLowerCase();
+    shown = rows.filter(within(SHARES[share])).filter(r => `${r.artist} ${r.album}`.toLowerCase().includes(wanted));
+    selected = new Set(shown.filter(r => kept.has(name(r))));  // nothing out of sight is ever removed
+    awaited = rows.filter(coming).length;
+    chips.forEach((chip, n) => { chip.textContent = t(SHARES[n][0], { n: rows.filter(within(SHARES[n])).length }); });
+    chips.forEach((chip, n) => n === share ? chip.setAttribute("aria-current", "true") : chip.removeAttribute("aria-current"));
+    seenCovers.disconnect();
+    list.replaceChildren(...(shown.length ? shown.map(row) : [el("p", { className: "empty", textContent: t("Nothing matches.") })]));
+    markQueued();
+    update();
+  };
+  incomplete.live = async () => {
+    const before = awaited;
+    awaited = rows.filter(coming).length;
+    if (awaited >= before) return update();
+    const fresh = await load();  // a download ended: it may be complete now
+    if (drawn !== mine) return;
+    rows = fresh;
+    const focused = document.activeElement?.dataset.ref;
+    draw(new Set([...selected].map(name)));
+    if (focused) [...list.querySelectorAll(".row")].find(n => n.dataset.ref === focused)?.focus();
+  };
+  $("content").replaceChildren(el("div", { className: "chips" }, ...chips), list);
+  $("filter").oninput = () => draw();
+  draw();
+}
+
 // the Library is for playing what is on this computer
 async function library() {
   $("heading").textContent = t("Library");
@@ -737,8 +859,13 @@ async function library() {
   $("duplicates").hidden = true;
   $("suspects").hidden = false;
   const mine = drawn;
-  const rows = (await api().library()).filter(r => r.computer);
+  const all = await api().library();
   if (drawn !== mine) return;
+  const rows = all.filter(r => r.computer), lacking = all.filter(r => r.missing).length;
+  const summary = lacking ? el("div", { className: "summary" },
+    el("span", { textContent: t(lacking > 1 ? "{n} albums have songs missing" : "{n} album has songs missing", { n: lacking }) }),
+    button(t("Show them"), () => screen(incomplete))) : "";
+  $("content").replaceChildren(summary);
   if (!rows.length) return say(t("Nothing here yet. Search an artist to start."));
   const row = r => {
     const picture = art(r.artist, r.album);
@@ -755,7 +882,7 @@ async function library() {
     const wanted = $("filter").value.trim().toLowerCase();
     const shown = rows.filter(r => `${r.artist} ${r.album}`.toLowerCase().includes(wanted));
     seenCovers.disconnect();
-    $("content").replaceChildren(shown.length ? el("div", { className: "list" }, ...shown.map(row))
+    $("content").replaceChildren(summary, shown.length ? el("div", { className: "list" }, ...shown.map(row))
       : el("p", { className: "empty", textContent: t("Nothing matches.") }));
   };
   $("filter").oninput = draw;
@@ -778,8 +905,6 @@ async function phoneScreen() {
   const mine = drawn;
   const rows = await api().library();
   if (drawn !== mine) return;
-  const pair = r => [r.artist, r.album];
-  const chosen = side => [...selected].filter(k => k[0] === side).map(k => pair(rows[k.slice(1)]));
   const waiting = rows.filter(r => r.computer && r.both < r.computer);
   const after = () => $("remove-sent").checked ? t("then removed from this computer") : "";
   // a button's text with how much it would move
@@ -787,14 +912,19 @@ async function phoneScreen() {
     const bytes = list.reduce((sum, r) => sum + (r[field] || 0), 0);
     return bytes ? `${text.replace(/ →$/, "")}  ·  ${megabytes(bytes)}${text.endsWith("→") ? " →" : ""}` : text;
   };
+  const matches = r => `${r.artist} ${r.album}`.toLowerCase().includes($("filter").value.trim().toLowerCase());
   const picked = side => [...selected].filter(k => k[0] === side).map(k => rows[k.slice(1)]);
   const update = () => {
-    const up = chosen("c"), down = chosen("p");
+    // what the phone has already can only leave the computer
+    const up = picked("c").filter(r => r.both < r.computer), down = picked("p");
+    const sent = picked("c").filter(r => r.both >= r.computer && matches(r));  // nothing out of sight is removed
     if (latest.copy.running) return actions(button(t("Stop copying"), cancel));
     actions(
+      bringFilesBack(),
       up.length ? el("small", { className: "estimate", textContent: after() }) : null,
-      down.length ? button(weigh(t("\u2190 Copy {n} to computer", { n: down.length }), picked("p"), "phone_size"), () => toComputer(down), !up.length) : null,
-      up.length ? button(weigh(t("Copy {n} to phone \u2192", { n: up.length }), picked("c"), "computer_size"), () => copyToPhone(up), true) : null);
+      down.length ? button(weigh(t("\u2190 Copy {n} to computer", { n: down.length }), down, "phone_size"), () => toComputer(down.map(pair)), !up.length) : null,
+      sent.length ? button(t("Remove {n} from computer", { n: sent.length }), () => removeFiles(sent, true)) : null,
+      up.length ? button(weigh(t("Copy {n} to phone \u2192", { n: up.length }), up, "computer_size"), () => copyToPhone(up.map(pair)), true) : null);
   };
   // the question this screen answers first: what has not reached the phone yet?
   const summary = () => {
@@ -842,19 +972,20 @@ async function phoneScreen() {
   const row = (side, index) => {
     const r = rows[index], key = side + index, mine = side === "c";
     const songs = mine ? r.computer : r.phone;
+    const idle = !mine && r.both >= r.phone;  // nothing to copy back
     const picture = art(r.artist, r.album);
     seenCovers.observe(picture);
     const node = el("button", { className: `row${mine && r.both < r.computer ? " waiting" : ""}` },
-      el("span", { className: "tick" }),
+      idle ? null : el("span", { className: "tick" }),
       picture,
       el("span", { className: "what" },
         el("b", { textContent: r.album }),
         el("small", { textContent: about(r, songs) })),
       mine ? r.both ? mark(r.both < r.computer ? `${r.both}/${r.computer} \ud83d\udcf1` : "\ud83d\udcf1", onPhone(r)) : null
         : r.computer ? mark("\ud83d\udcbb", t("On this computer")) : null);
-    node.setAttribute("aria-pressed", selected.has(key));
+    if (!idle) node.setAttribute("aria-pressed", selected.has(key));
     node.open = () => openSongs(r);
-    node.onclick = () => {
+    node.onclick = idle ? node.open : () => {
       if (working) return;
       selected.has(key) ? selected.delete(key) : selected.add(key);
       node.setAttribute("aria-pressed", selected.has(key));
@@ -882,7 +1013,7 @@ async function phoneScreen() {
         phoneSet ? t("Press \u21bb to read the phone.") : t("Set up your phone in \u2699 Settings."),
         phoneSet ? el("button", { className: "quiet icon tip", textContent: "\u21bb", ariaLabel: t("Read the phone again"), onclick: syncPhone }) : null))].filter(Boolean));
   };
-  $("filter").oninput = draw;
+  $("filter").oninput = () => { draw(); update(); };
   draw();
   update();
   showReady();

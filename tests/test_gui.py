@@ -69,7 +69,7 @@ def test_search_download_open_and_copy(tmp_path, make_audio, vlc):
     assert len(vlc.files) == 1 and list(opened[0].iterdir())
     row = api.library()[0]
     assert row.pop("phone_size") > 0
-    assert row == {"artist": "A", "album": "B [Deluxe]", "computer": 1, "phone": 1, "both": 1, "missing": 0, "computer_size": 0}
+    assert row == {"artist": "A", "album": "B [Deluxe]", "computer": 1, "phone": 1, "both": 1, "missing": 0, "songs": 1, "computer_size": 0}
     assert api.albums(0)[0]["have"] == ["computer", "phone"]
 
 
@@ -835,3 +835,159 @@ def test_an_album_brought_back_mid_download_is_still_copied_to_the_phone(tmp_pat
     api.download([0], False)
     finish(api)
     assert api.status()["items"][0]["state"] == "done" and len(vlc.files) == 1
+
+
+def incomplete(tmp_path, make_audio, vlc=None):
+    """One album of two songs, one of them never found; nothing left in the queue."""
+    api = make(tmp_path, make_audio, vlc, tracks=("One", "Two"))
+    api._make_source(None).videos = []
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    return api
+
+
+def test_the_missing_songs_of_several_albums_are_found_in_one_go(tmp_path, make_audio):
+    api = incomplete(tmp_path, make_audio)
+    api._queue.clear()
+    assert [(r["missing"], r["songs"]) for r in api.library()] == [(1, 2)]
+    api._make_source(None).videos = [video("Two", "A - Topic")]
+    assert api.find_all_missing([["A", "B [Deluxe]"], ["Nobody", "Nothing"]]) == 1
+    finish(api)
+    assert api.library()[0]["missing"] == 0
+
+
+def test_an_unfinished_download_is_tried_again_not_added_twice(tmp_path, make_audio):
+    api = incomplete(tmp_path, make_audio)
+    api._make_source(None).videos = [video("Two", "A - Topic")]
+    assert api.find_all_missing([["A", "B [Deluxe]"]]) == 1
+    finish(api)
+    assert [i["state"] for i in api.status()["items"]] == ["done"] and api.library()[0]["missing"] == 0
+
+
+def test_an_album_removed_from_the_computer_can_be_brought_back(tmp_path, make_audio):
+    api = incomplete(tmp_path, make_audio)
+    (song,) = (tmp_path / "music").rglob("*.m4a")
+    assert api.remove_files([["A", "B [Deluxe]"]]) == 1
+    assert not song.exists() and api.library() == [] and api.status()["removed_files"] == "B [Deluxe]"
+    api.undo_remove_files()
+    assert song.is_file() and api.library()[0]["computer"] == 1 and not api.status()["removed_files"]
+
+
+def test_what_was_removed_is_gone_for_good_at_the_next_start(tmp_path, make_audio):
+    api = incomplete(tmp_path, make_audio)
+    api.remove_files([["A", "B [Deluxe]"]])
+    reopen(api)
+    assert not [p for p in (tmp_path / "music").rglob("*") if p.is_file()]
+
+
+def test_bringing_back_does_not_double_a_song_downloaded_again(tmp_path, make_audio):
+    api = incomplete(tmp_path, make_audio)
+    api.remove_files([["A", "B [Deluxe]"]])
+    api.download([0], False)
+    finish(api)
+    api.undo_remove_files()
+    assert api.library()[0]["computer"] == 1
+
+
+def test_the_songs_of_a_removed_album_are_missing_again(tmp_path, make_audio):
+    api = incomplete(tmp_path, make_audio)
+    api._queue.clear()
+    ident = api.open_album("A", "B [Deluxe]")
+    api.remove_files([["A", "B [Deluxe]"]])
+    assert len(missing_of(api, ident)) == 2
+
+
+def test_nothing_is_removed_while_it_is_downloading_copying_or_unplugged(tmp_path, make_audio):
+    api = incomplete(tmp_path, make_audio)
+    pairs = [["A", "B [Deluxe]"]]
+    api._queue[0].state = "downloading"
+    with pytest.raises(RuntimeError):
+        api.remove_files(pairs)
+    api._queue[0].state = "partial"
+    with api._phone_busy, pytest.raises(RuntimeError):
+        api.remove_files(pairs)
+    (tmp_path / "music").rename(tmp_path / "away")
+    with pytest.raises(OSError):
+        api.remove_files(pairs)
+    assert api.library()[0]["computer"] == 1
+
+
+
+PAIRS = [["A", "B [Deluxe]"]]
+
+
+def test_removing_again_with_nothing_left_keeps_the_way_back(tmp_path, make_audio):
+    api = incomplete(tmp_path, make_audio)
+    assert (api.remove_files(PAIRS), api.remove_files(PAIRS)) == (1, 0)
+    api.undo_remove_files()
+    assert api.library()[0]["computer"] == 1
+
+
+def test_bringing_back_can_be_tried_again_after_it_failed(tmp_path, make_audio):
+    api = incomplete(tmp_path, make_audio)
+    api.remove_files(PAIRS)
+    (tmp_path / "music").rename(tmp_path / "away")
+    with pytest.raises(OSError):
+        api.undo_remove_files()
+    (tmp_path / "away").rename(tmp_path / "music")
+    with api._phone_busy, pytest.raises(RuntimeError):  # nor in the middle of a copy
+        api.undo_remove_files()
+    api.undo_remove_files()
+    assert api.library()[0]["computer"] == 1 and not api.status()["removed_files"]
+
+
+def test_a_removed_album_is_not_downloaded_by_trying_all_again(tmp_path, make_audio):
+    api = incomplete(tmp_path, make_audio)
+    ident = api.status()["items"][0]["id"]
+    api.remove_files(PAIRS)
+    api.retry_all()
+    finish(api)
+    assert api.library() == [] and api.status()["items"] == [] and reopen(api)._queue == []
+    assert len(missing_of(api, ident)) == 2  # a screen still open on it makes sense
+
+
+def test_a_song_that_cannot_be_moved_or_noted_stays(tmp_path, make_audio, monkeypatch):
+    api = incomplete(tmp_path, make_audio)
+
+    def refuse(*args):
+        raise PermissionError("in use")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "replace", refuse)
+        assert api.remove_files(PAIRS) == 0
+    with monkeypatch.context() as patch:
+        patch.setattr(gui_api.Store, "mark_deleted", refuse)
+        with pytest.raises(OSError):
+            api.remove_files(PAIRS)
+    assert api.library()[0]["computer"] == 1 and len(list((tmp_path / "music").rglob("*.m4a"))) == 1
+    assert not (tmp_path / "music" / ".removed").exists() or not list((tmp_path / "music" / ".removed").rglob("*.m4a"))
+
+
+def test_what_was_sent_is_removed_only_if_the_phone_still_has_it(tmp_path, make_audio, vlc):
+    api = incomplete(tmp_path, make_audio, vlc)
+    api.to_phone(PAIRS, True)
+    finish(api)
+    files = dict(vlc.files)
+    vlc.files.clear()  # deleted in VLC, and the phone not read again
+    with pytest.raises(RuntimeError):
+        api.remove_files(PAIRS, True)
+    assert api.library()[0]["computer"] == 1
+    vlc.files.update(files)
+    assert api.remove_files(PAIRS, True) == 1
+
+
+def test_a_finished_download_that_lost_a_song_can_be_completed(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    next((tmp_path / "music").rglob("*.m4a")).unlink()
+    api._make_source(None).videos = [video("One", "A - Topic")]
+    ident = api.status()["items"][0]["id"]
+    assert len(missing_of(api, ident)) == 1
+    assert api.find_all_missing(PAIRS) == 1
+    finish(api)
+    assert not missing_of(api, ident)

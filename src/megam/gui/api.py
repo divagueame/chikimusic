@@ -214,6 +214,7 @@ class Api:
         self._art: dict[tuple[str, str], Path] = {}  # a file of each album, for its cover
         self._queue: list[Item] = []
         self._removed: tuple[int, Item] | None = None  # the last one taken off, and its place
+        self._removed_files: tuple | None = None  # where they are, what to call them, their library, records
         self._opened: dict[int, Item] = {}  # Library albums whose songs were looked at
         self._ids = count(1)
         self._lock = threading.Lock()  # guards the queue
@@ -228,6 +229,7 @@ class Api:
         self._queue_file = config.db_path.with_suffix(".queue.json")
         self._copy_file = config.db_path.with_suffix(".copy.json")
         self._unfinished = {"to": "phone", "pairs": [], "keep": True}  # albums a copy did not get to
+        library.forget_removed(config.library_dir)
         self._load()
 
     def _load(self) -> None:
@@ -269,7 +271,9 @@ class Api:
             removed = self._removed[1].album.title if self._removed else ""
         copy = self._copy_status | {"left": len(self._unfinished["pairs"])}
         self._advance()
-        return self._status | {"items": items, "removed": removed, "copy": copy, "playing": self._playing(),
+        return self._status | {"items": items, "removed": removed, "copy": copy,
+                                "removed_files": self._removed_files[1] if self._removed_files else "",
+                                "playing": self._playing(),
                                 "player": self._now(),
                                 "blocked": self._blocked}
 
@@ -510,6 +514,7 @@ class Api:
             item = self._item(ident)
             if not item or item.pending:
                 return
+            item.local |= item.state == "done"  # a download that was over, and lost songs since
             item.state, item.note, item.error, item.got = "waiting", "", "", 0
             item.picked = []
             item.cancel.clear()
@@ -517,6 +522,20 @@ class Api:
                 self._queue.append(item)
             self._save()
         self._start_worker()
+
+    def find_all_missing(self, pairs: list) -> int:
+        """`find_missing` for several albums; how many were added to the queue."""
+        added = 0
+        for ident in self._open_albums(pairs):
+            item = self._item(ident) if ident is not None else None
+            if not item or item.pending:
+                continue
+            if item.local or item.state == "done":
+                self.find_missing(ident)
+            else:  # a download not over yet: go on with it
+                self.retry(ident)
+            added += 1
+        return added
 
     @_task
     def update_downloader(self) -> str:
@@ -721,15 +740,21 @@ class Api:
 
     def open_album(self, artist: str, title: str) -> int | None:
         """The id to ask `songs` with, for an album of the Library."""
-        keys = match_key(artist), match_key(title)
+        return self._open_albums([(artist, title)])[0]
+
+    def _open_albums(self, pairs: list) -> list[int | None]:
+        keys = [(match_key(artist), match_key(title)) for artist, title in pairs]
+        found = {key: [] for key in keys}
         with Store(self._config.db_path) as store:
             mac = {f.track_id for f in store.files("mac")}
             have = mac | {f.track_id for f in store.files("phone")}
-            found = [
-                (album, store.tracks(album.id))
-                for album in store.albums()
-                if (match_key(album.artist.name), match_key(album.title)) == keys
-            ]
+            for album in store.albums():
+                key = match_key(album.artist.name), match_key(album.title)
+                if key in found:
+                    found[key].append((album, store.tracks(album.id)))
+        return [self._open_album(found[key], mac, have) for key in keys]
+
+    def _open_album(self, found: list, mac: set, have: set) -> int | None:
         if not found:
             return None  # phone files that were never matched to an album
         album, tracks = max(
@@ -753,7 +778,9 @@ class Api:
             tracks = store.tracks(item.saved.id) if item.saved else item.tracks
             mac = {f.track_id for f in store.files("mac") if (self._config.library_dir / f.path).is_file()}
             phone_ = {f.track_id for f in store.files("phone")}
-        missing = {t.id for t in item.missing}
+        # with nothing under way, what is not here is missing: files come and go
+        settled = item.state == "done" or item.local and not item.pending
+        missing = {t.id for t in (tracks if settled else item.missing)}
 
         def state(track) -> str:
             if track.id in mac:
@@ -913,14 +940,67 @@ class Api:
         with Store(self._config.db_path) as store:
             found = library.holdings(store)
         for h in found:
-            if h.file:
-                self._art[match_key(h.artist), match_key(h.album)] = self._config.library_dir / h.file
+            if h.files:
+                self._art[match_key(h.artist), match_key(h.album)] = self._config.library_dir / h.files[-1].path
         return [
             {"artist": h.artist, "album": h.album, "computer": h.mac, "phone": h.phone,
-             "both": h.both, "missing": h.missing, "computer_size": h.to_copy_size, "phone_size": h.phone_size}
+             "both": h.both, "missing": h.missing, "songs": h.songs,
+             "computer_size": h.to_copy_size, "phone_size": h.phone_size}
             for h in found
             if h.artist and h.album
         ]
+
+    def remove_files(self, pairs: list, sent: bool = False) -> int:
+        """Take albums off this computer; how many songs went. `undo_remove_files` brings back the
+        last ones. `sent`: only if the phone is there and has every one of the songs."""
+        keys = {(match_key(artist), match_key(title)) for artist, title in pairs}
+        named = lambda album: (match_key(album.artist.name), match_key(album.title)) in keys
+        self._phone_task()  # not while they are being copied
+        try:
+            with self._lock:
+                if any(i.pending and named(i.saved or i.album) for i in self._queue):
+                    raise RuntimeError(self._t("Wait for the downloads to finish first."))
+            folder = self._config.library_dir
+            with Store(self._config.db_path) as store:
+                if sent:
+                    self._check_on_phone(store, keys)
+                if (now := self._now()) and (match_key(now["artist"]), match_key(now["album"])) in keys:
+                    self.stop()
+                aside, gone = library.remove(store, folder, pairs)
+            if not gone:
+                return 0  # what was removed before can still come back
+            if self._removed_files:
+                shutil.rmtree(self._removed_files[0], ignore_errors=True)
+            name = pairs[0][1] if len(pairs) == 1 else self._t("{n} albums", n=len(pairs))
+            self._removed_files = aside, name, folder, gone
+            with self._lock:  # or trying all again would download them
+                for item in [i for i in self._queue if not i.pending and named(i.saved or i.album)]:
+                    self._queue.remove(item)
+                    if item.saved:  # its songs may be on a screen
+                        item.local = True
+                        self._opened[item.id] = item
+                self._save()
+            return len(gone)
+        finally:
+            self._phone_busy.release()
+
+    def _check_on_phone(self, store: Store, keys: set) -> None:
+        listed = {f.path for f in self._make_device(self._config).list_files()}
+        there = {f.track_id for f in store.files("phone") if f.path in listed}
+        for h in library.holdings(store):
+            if (match_key(h.artist), match_key(h.album)) in keys and any(f.track_id not in there for f in h.files):
+                raise RuntimeError(self._t("{name} is no longer on the phone. Read the phone again.", name=h.album))
+
+    def undo_remove_files(self) -> None:
+        self._phone_task()
+        try:
+            if self._removed_files:
+                aside, _, folder, gone = self._removed_files
+                with Store(self._config.db_path) as store:
+                    library.bring_back(store, folder, aside, gone)
+                self._removed_files = None  # only now: after an error it can be tried again
+        finally:
+            self._phone_busy.release()
 
     def cover(self, artist: str, album: str) -> str:
         """The album's picture as a data URL, "" if never seen.

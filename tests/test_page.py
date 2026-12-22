@@ -221,3 +221,61 @@ def test_the_tabs_never_move_and_discover_starts_from_the_first_screen(drive):
         await wait(); note(tabs(), at("count").textContent);
     """, 'fake.discover = async () => [{ name: "New", note: "", picture: "" }];') == [
         "go-search,go-downloads,go-library,phone true", "Discover go-search", "go-search,go-downloads,go-library,phone 1"]
+
+
+def test_what_the_phone_already_has_can_be_removed_not_copied_again(drive):
+    assert drive("""
+        at("phone").click(); await wait(); const rows = document.querySelectorAll(".column .row");
+        note(one(".summary:not(.transfer)").textContent);
+        rows[0].click(); note([...document.querySelectorAll("#actions button")].map(b => b.textContent).join());
+        fake.remove_files = async () => { state.removed_files = "Uno"; return 2; };
+        one("#actions button").click(); await wait(); note(calls.find(c => c.startsWith("remove_files")), at("status").textContent);
+        one("#actions .undo").click(); await wait(); note(calls.some(c => c.startsWith("undo_remove_files")), calls.some(c => c.startsWith("to_phone")));
+        document.querySelectorAll(".column")[1].querySelector(".row").click(); await wait(); note(at("heading").textContent);
+    """, 'fake.library = async () => [album("Ana", "Uno", 2, 2)];') == [
+        "✓ Everything on this computer is on your phone too.", "Remove 1 from computer",
+        'remove_files [[["Ana","Uno"]],true] Removed 2 songs from this computer.', "true false", "Uno"]
+
+
+def test_incomplete_albums_are_listed_by_how_much_they_lack(drive):
+    assert drive("""
+        const titles = () => [...document.querySelectorAll("#content .row b")].map(b => b.textContent).join();
+        const press = n => document.querySelectorAll(".chips button")[n].click();
+        at("go-library").click(); await wait(); note(one(".summary span").textContent);
+        one(".summary button").click(); await wait();
+        note([...document.querySelectorAll(".chips button")].map(b => b.textContent).join(" | ")); note(titles());
+        note(one("#content .row small").textContent);
+        press(3); note(titles()); press(1); note(titles());
+        fake.find_all_missing = async pairs => pairs.length;
+        one("#actions .primary").click(); await wait(); note(calls.find(c => c.startsWith("find_all")));
+        press(0); document.querySelectorAll("#content .row")[1].click();
+        note([...document.querySelectorAll("#actions button")].map(b => b.textContent).join());
+        press(3); note(document.querySelectorAll("#content .row[aria-pressed=true]").length);
+    """, """fake.library = async () => [["Most", 0, 2, 8, 10], ["Whole", 3, 0, 0, 3], ["Few", 0, 9, 1, 10], ["Half", 1, 0, 1, 2]]
+        .map(([title, computer, phone, missing, songs]) => ({ ...album("Ana", title, computer, phone), missing, songs }));""") == [
+        "3 albums have songs missing", "All (3) | Up to 25% missing (1) | 25–50% missing (1) | Over 50% missing (1)",
+        "Few,Half,Most", "Ana  ·  1 of 10 songs missing  ·  10%", "Most", "Few",
+        'find_all_missing [[["Ana","Few"]]]', "Remove 1 from computer,Find missing songs (1)", "0"]
+
+
+
+def test_incomplete_albums_follow_the_downloads_and_forget_what_is_gone(drive):
+    item = '{ id: 1, artist: "Ana", title: "Few", cover: "", note: "", done: 0, total: 1, local: true, state: "%s" }'
+    assert drive(f"""
+        const titles = () => [...document.querySelectorAll("#content .row")].map(r => r.querySelector("b").textContent + (r.getAttribute("aria-pressed") === "true" ? "*" : "")).join();
+        at("go-library").click(); await wait(); one(".summary button").click(); await wait();
+        document.querySelectorAll("#content .row")[1].click();
+        state.items = [{item % "downloading"}]; await wait(); note(titles());
+        rows = rows.slice(1); state.items = [{item % "done"}]; await wait(); note(titles());
+        rows = []; fake.remove_files = async () => {{ state.removed_files = "Half"; return 1; }};
+        [...document.querySelectorAll("#actions button")].find(b => b.textContent.startsWith("Remove")).click(); await wait();
+        state.items = []; await wait(); note([...document.querySelectorAll("#actions button")].map(b => b.textContent).join());
+    """, """let rows = [["Few", 1, 10], ["Half", 1, 2]].map(([title, missing, songs]) => ({ ...album("Ana", title, 1, 0), missing, songs }));
+        fake.library = async () => rows;""") == ["Few,Half*", "Half*", "↶ Bring back Half"]
+
+
+def test_an_album_hidden_by_the_filter_is_not_removed(drive):
+    assert drive("""
+        at("phone").click(); await wait(); one(".column .row").click(); note(at("actions").textContent);
+        at("filter").value = "zzz"; at("filter").oninput(); note(at("actions").textContent);
+    """, 'fake.library = async () => [album("Ana", "Uno", 2, 2)];') == ["Remove 1 from computer", ""]

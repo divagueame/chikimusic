@@ -191,5 +191,21 @@
  "Each file goes only after its copy on the phone is checked.": "Ogni file viene rimosso solo dopo aver controllato la copia sul telefono.",
  "Downloads ready. Send them to your phone?": "Download pronti. Inviarli al telefono?",
  "↶ Bring back {name}": "↶ Ripristina {name}",
- "✦ Discover new artists": "✦ Scopri nuovi artisti"
+ "✦ Discover new artists": "✦ Scopri nuovi artisti",
+ "{n} albums": "{n} album",
+ "{n} albums have songs missing": "A {n} album mancano canzoni",
+ "{n} album has songs missing": "A {n} album mancano canzoni",
+ "Show them": "Mostra",
+ "Incomplete albums": "Album incompleti",
+ "All ({n})": "Tutti ({n})",
+ "Up to 25% missing ({n})": "Manca fino al 25% ({n})",
+ "25–50% missing ({n})": "Manca il 25–50% ({n})",
+ "Over 50% missing ({n})": "Manca oltre il 50% ({n})",
+ "{n} of {all} songs missing": "mancano {n} canzoni su {all}",
+ "Find missing songs ({n})": "Cerca le canzoni mancanti ({n})",
+ "Remove {n} from computer": "Rimuovi {n} dal computer",
+ "Removed {n} songs from this computer.": "{n} canzoni rimosse da questo computer.",
+ "No album has songs missing.": "A nessun album mancano canzoni.",
+ "To remove an album from the phone, delete it in VLC and then read the phone again.": "Per rimuovere un album dal telefono, eliminalo in VLC e poi rileggi il telefono.",
+ "{name} is no longer on the phone. Read the phone again.": "{name} non è più sul telefono. Rileggi il telefono."
 }

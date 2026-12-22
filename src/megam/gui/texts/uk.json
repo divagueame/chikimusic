@@ -191,5 +191,21 @@
  "Each file goes only after its copy on the phone is checked.": "Кожен файл видаляється лише після перевірки його копії на телефоні.",
  "Downloads ready. Send them to your phone?": "Завантаження готові. Надіслати на телефон?",
  "↶ Bring back {name}": "↶ Повернути {name}",
- "✦ Discover new artists": "✦ Відкрити нових виконавців"
+ "✦ Discover new artists": "✦ Відкрити нових виконавців",
+ "{n} albums": "{n} альб.",
+ "{n} albums have songs missing": "У {n} альбомах бракує пісень",
+ "{n} album has songs missing": "У {n} альбомі бракує пісень",
+ "Show them": "Показати",
+ "Incomplete albums": "Неповні альбоми",
+ "All ({n})": "Усі ({n})",
+ "Up to 25% missing ({n})": "Бракує до 25% ({n})",
+ "25–50% missing ({n})": "Бракує 25–50% ({n})",
+ "Over 50% missing ({n})": "Бракує понад 50% ({n})",
+ "{n} of {all} songs missing": "бракує {n} з {all} пісень",
+ "Find missing songs ({n})": "Знайти пісні, яких бракує ({n})",
+ "Remove {n} from computer": "Прибрати {n} з комп'ютера",
+ "Removed {n} songs from this computer.": "Прибрано пісень з цього комп'ютера: {n}.",
+ "No album has songs missing.": "У жодному альбомі не бракує пісень.",
+ "To remove an album from the phone, delete it in VLC and then read the phone again.": "Щоб прибрати альбом з телефону, видаліть його у VLC і прочитайте телефон знову.",
+ "{name} is no longer on the phone. Read the phone again.": "{name} більше немає на телефоні. Прочитайте телефон знову."
 }

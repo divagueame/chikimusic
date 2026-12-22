@@ -16,7 +16,7 @@ import time
 import webbrowser
 from contextlib import suppress
 from dataclasses import asdict, dataclass, field, replace
-from datetime import date
+from datetime import date, datetime
 from itertools import count
 from functools import wraps
 from pathlib import Path
@@ -114,6 +114,11 @@ def _task(method):
 
 def _album(values: dict | None) -> Album | None:
     return Album(**values | {"artist": Artist(**values["artist"])}) if values else None
+
+
+def _source(store: Store, track: Track) -> str | None:
+    """Where the file of a song on this computer came from."""
+    return next((f.source_url or "unknown" for f in store.files("mac") if f.track_id == track.id), None)
 
 
 def _write(file: Path, data) -> None:
@@ -242,6 +247,7 @@ class Api:
         self._queue_file = config.db_path.with_suffix(".queue.json")
         self._copy_file = config.db_path.with_suffix(".copy.json")
         self._unfinished = {"to": "phone", "pairs": [], "keep": True}  # albums a copy did not get to
+        self._choices_file = config.db_path.with_suffix(".choices.jsonl")
         self._new = {"date": "", "albums": [], "seen": []}  # of the artists you have
         self._new_file = config.db_path.with_suffix(".new.json")
         self._looker: threading.Thread | None = None
@@ -812,6 +818,8 @@ class Api:
             lambda matching, url: self._download_songs(item, store, tracks, matching, url),
         )
         item.found(track.id, found)
+        if got:
+            self._note("auto", item, track, _source(store, track))
         return got
 
     def _fetch_picked(self, item: Item) -> None:
@@ -922,6 +930,22 @@ class Api:
             for v in [*good, *(v for v in videos if v not in good)]
         ]
 
+    def _note(self, action: str, item: Item, track: Track, chosen: str | None = None, had: str | None = None) -> None:
+        """Write down how a missing song was resolved, to find better rules from later.
+
+        "use", "swap" (`had` was wrong), "without" and "again" are the user's; "auto" is ours."""
+        offered = self._videos(item, track.id) if item.videos.get(track.id) else []
+        for video in offered:
+            candidate, score = item.videos[track.id][video.pop("number")]
+            video |= {"url": candidate.url, "score": round(score, 2)}
+        album = item.saved
+        line = {"at": datetime.now().isoformat(timespec="milliseconds"), "action": action,
+                "artist": album.artist.name, "album": album.title, "year": album.year, "mbid": album.mbid,
+                "title": track.title, "disc": track.disc, "number": track.number, "seconds": track.duration,
+                "chosen": chosen, "had": had, "offered": offered}  # as shown: the first was the suggestion
+        with suppress(OSError), self._choices_file.open("a", encoding="utf-8") as file:
+            file.write(json.dumps(line, ensure_ascii=False) + "\n")
+
     def _tracks_of(self, item: Item) -> list[Track]:
         with Store(self._config.db_path) as store:
             return store.tracks(item.saved.id)
@@ -941,6 +965,9 @@ class Api:
             elif item.state == "partial" and not item.missing:
                 item.state, item.note = "done", ""
             self._save()
+        for track in self._tracks_of(item):
+            if track.id in track_ids:
+                self._note("without" if without else "again", item, track)
 
     # -- the play bar --
 
@@ -1068,11 +1095,14 @@ class Api:
             with Store(self._config.db_path) as store:
                 track = next(t for t in store.tracks(item.saved.id) if t.id == track_id)
                 store.set_unwanted([track_id], False)
+                had = _source(store, track)
+            chosen = item.videos[track_id][number][0]
+            self._note("swap" if had else "use", item, track, chosen.url, had)
             if item not in self._queue and item.state != "downloading":  # taken off earlier: start clean
                 item.picked = []
             if not item.pending:
                 item.cancel.clear()
-            item.picked.append((track, item.videos[track_id][number][0]))
+            item.picked.append((track, chosen))
             if item not in self._queue:
                 self._queue.append(item)
             if self._playing() == track_id:

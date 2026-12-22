@@ -1,3 +1,4 @@
+import json
 import signal
 import threading
 import time
@@ -1256,3 +1257,39 @@ def test_a_look_for_new_albums_that_fails_says_why_and_keeps_the_last(tmp_path, 
     api.look_for_new()
     api._looker.join(30)
     assert len(api.new_albums()) == 1
+
+
+def choices(tmp_path):
+    lines = (tmp_path / "m.choices.jsonl").read_text(encoding="utf-8").splitlines()
+    return [json.loads(line) for line in lines]
+
+
+def test_how_songs_are_resolved_is_written_down(tmp_path, make_audio):
+    good, bad = video("A - Two (live)", "A", 1), video("Something else", "Ї", 1)
+    api, item = fetch_two_songs(tmp_path, make_audio, [bad, good])
+    (song,) = missing_of(api, item["id"])
+    api.do_without(item["id"], [song["id"]])
+    api.do_without(item["id"], [song["id"]], False)
+    api.pick_video(item["id"], song["id"], 1)
+    finish(api)
+    api.pick_video(item["id"], song["id"], 0)  # wrong after all
+    finish(api)
+    without, again, used, swapped = choices(tmp_path)
+    assert [c["action"] for c in (without, again, used, swapped)] == ["without", "again", "use", "swap"]
+    assert (without["artist"], without["title"], without["seconds"], without["chosen"]) == ("A", "Two", 1, None)
+    assert [(v["url"], v["likely"], v["versions"]) for v in without["offered"]] == [(good.url, True, ["live"]), (bad.url, False, [])]
+    assert used["chosen"] == good.url and used["had"] is None
+    assert swapped["chosen"] == bad.url and swapped["had"]
+
+
+def test_songs_the_app_chose_itself_are_written_down_too(tmp_path, make_audio):
+    fetch_two_songs(tmp_path, make_audio, [video("A - Two", "A", 1)])
+    (auto,) = choices(tmp_path)
+    assert (auto["action"], auto["title"], auto["had"]) == ("auto", "Two", None) and auto["chosen"]
+
+
+def test_a_log_that_cannot_be_written_stops_nothing(tmp_path, make_audio):
+    api, item = fetch_two_songs(tmp_path, make_audio, [])
+    api._choices_file = tmp_path  # a folder
+    api.do_without(item["id"], [missing_of(api, item["id"])[0]["id"]])
+    assert api.library()[0]["missing"] == 0

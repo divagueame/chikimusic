@@ -38,6 +38,12 @@ THEMES = {"": "Violet", "ocean": "Ocean", "forest": "Forest", "sunset": "Sunset"
 PAUSE = 30 * 60  # seconds to leave YouTube alone once it refuses
 
 
+def signal_of(name: str):
+    """What pauses a player (`SIGSTOP`) or lets it go on; Windows has no such signals, and its
+    player is ours, so the name does as well."""
+    return getattr(signal, name, name)
+
+
 def open_in_file_manager(path: Path) -> None:
     if sys.platform == "win32":
         os.startfile(path)
@@ -54,7 +60,7 @@ def _from(path: Path, seconds: float) -> Path:
 
 
 def start_player(path: Path, start: float = 0) -> subprocess.Popen | None:
-    """The Mac plays it itself (the page's own player gets paused); elsewhere the usual app."""
+    """The Mac plays it itself; Windows gets `PagePlayer` from the window; elsewhere the usual app."""
     if sys.platform == "darwin":
         return subprocess.Popen(["afplay", _from(path, start) if start else path])
     open_in_file_manager(path)  # shortcut: no Stop button there
@@ -1014,10 +1020,10 @@ class Api:
             if not self._player:
                 return
             if self._paused_at is None:
-                self._player.send_signal(signal.SIGSTOP)
+                self._player.send_signal(signal_of("SIGSTOP"))
                 self._paused_at = time.monotonic()
             else:
-                self._player.send_signal(signal.SIGCONT)
+                self._player.send_signal(signal_of("SIGCONT"))
                 self._since += time.monotonic() - self._paused_at
                 self._paused_at = None
 

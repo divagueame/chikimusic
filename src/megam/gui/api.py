@@ -541,9 +541,10 @@ class Api:
         self, item: Item, store, tracks, matching, url, replace=frozenset()
     ) -> get.Report:
         before = item.got
+        started = count(before)  # called once before each download: the earlier ones are behind us
 
         def progress(message: str) -> None:
-            item.done, item.note = item.got, message.split(" ", 2)[-1]
+            item.done, item.note = next(started), message.split(" ", 2)[-1]
 
         def cancelled() -> bool:
             return item.cancel.is_set()

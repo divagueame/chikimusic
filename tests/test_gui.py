@@ -179,6 +179,28 @@ def test_a_playlist_with_most_of_the_album_is_taken_and_completed(tmp_path, make
     assert (item["state"], item["note"]) == ("done", "4 songs")
 
 
+def test_the_counter_moves_while_the_playlist_downloads(tmp_path, make_audio):
+    api = make(tmp_path, make_audio, tracks=("One", "Two", "Three"))
+    source = api._make_source(None)
+    source.candidates = [
+        Candidate("p", "B", tracks=tuple(SourceTrack(t, t, 1) for t in ("One", "Two", "Three")))
+    ]
+    download, seen = source.download, []
+
+    def watch(*args):
+        item = api.status()["items"][0]
+        seen.append((item["done"], item["total"]))
+        return download(*args)
+
+    source.download = watch
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    assert seen == [(0, 3), (1, 3), (2, 3)]
+    assert api.status()["items"][0]["done"] == 3
+
+
 def reopen(api):
     """The window closed and opened again."""
     return Api(api._config, api._make_metadata, api._make_source, api._make_cover,

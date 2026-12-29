@@ -1,0 +1,45 @@
+"""Sound through the window itself, where there is no `afplay`.
+
+It offers what `Api` asks of the Mac's process: `kill`, `send_signal` and `poll`.
+"""
+
+import base64
+import json
+from pathlib import Path
+
+from .api import signal_of
+
+TYPES = {".m4a": "audio/mp4", ".mp3": "audio/mpeg", ".opus": "audio/ogg", ".ogg": "audio/ogg", ".webm": "audio/webm"}
+
+
+class PagePlayer:
+    def __init__(self, window, path: Path, start: float = 0):
+        self._window = window
+        # the song travels inside the script: the page has no access to the disk, and nothing is served
+        data = base64.b64encode(path.read_bytes()).decode("ascii")
+        source = f"data:{TYPES.get(path.suffix.lower(), 'audio/mp4')};base64,{data}"
+        self._run(
+            "const audio = window.megamAudio ??= new Audio();"
+            f"audio.src = {json.dumps(source)}; audio.currentTime = {float(start)};"
+            "audio.play().catch(() => {});"
+        )
+
+    def _run(self, body: str):
+        """Run in the page; None once the window is gone, as it would never answer."""
+        if self._window.events.closed.is_set():
+            return None
+        return self._window.evaluate_js(f"(() => {{ {body} }})()")
+
+    def kill(self) -> None:
+        self._run("window.megamAudio?.pause(); window.megamAudio?.removeAttribute('src');")
+
+    def send_signal(self, number) -> None:
+        if number == signal_of("SIGSTOP"):
+            self._run("window.megamAudio?.pause();")
+        else:
+            self._run("window.megamAudio?.play().catch(() => {});")
+
+    def poll(self) -> int | None:
+        """None while there is a song to go on with, as with a process still running."""
+        over = self._run("const audio = window.megamAudio; return !audio || audio.ended || !!audio.error;")
+        return None if over is False else 0

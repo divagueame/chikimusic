@@ -88,7 +88,7 @@ or the one chosen in Settings. A new one is a file in `gui/texts/` and a line in
 
 Library shows the computer on one side and the phone on the other, with covers, and says
 first what has not reached the phone yet. A play bar at the bottom plays an album (P pauses;
-on the Mac only, elsewhere your usual player opens). Click the progress line to jump, or the
+on the Mac and Windows, elsewhere your usual player opens). Click the progress line to jump, or the
 rest of the bar for the song list, which slides up over the screen (Esc closes it). Covers
 come from the music files; a copy is kept next to the database for after they move.
 
@@ -133,5 +133,5 @@ Check a build: `"packaging/dist/ChikiMusic.app/Contents/MacOS/ChikiMusic" --self
 
 For Windows, run `packaging/build-windows.ps1` on a Windows computer, or on GitHub: Actions,
 Windows, Run workflow, then download the artifact. It gives a zip: unpack it and open
-`ChikiMusic.exe`. It is not signed either, so Windows asks: "More info", "Run anyway". There,
-songs open in the usual player (no play bar), and the log is in `%LOCALAPPDATA%\ChikiMusic`.
+`ChikiMusic.exe`. It is not signed either, so Windows asks: "More info", "Run anyway". There
+the log is in `%LOCALAPPDATA%\ChikiMusic`.

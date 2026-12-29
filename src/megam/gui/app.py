@@ -2,6 +2,7 @@
 
 import os
 import sys
+from functools import partial
 from pathlib import Path
 
 import webview
@@ -10,6 +11,7 @@ from megam.config import Config
 
 from .api import Api, notify_desktop
 from .i18n import Translator
+from .page_player import PagePlayer
 
 
 NAME = "ChikiMusic"
@@ -79,7 +81,10 @@ def run(config: Config) -> None:
         print("ChikiMusic is already open")
         return
     api = Api(config)
-    create(api).events.closed += api.stop
+    window = create(api)
+    if sys.platform == "win32":
+        api._start_player = partial(PagePlayer, window)
+    window.events.closed += api.stop
     if sys.platform != "darwin":  # elsewhere the packaged app carries its icon
         webview.start()
     else:

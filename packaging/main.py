@@ -48,7 +48,7 @@ def selftest() -> int:
         print(tool, "ok")
     assert DeezerCatalog().search_artists("Radiohead"), "no artists"
     print("catalogue ok")
-    with tempfile.TemporaryDirectory() as folder:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:  # the window may still be writing
         config = Config(Path(folder) / "music", Path(folder) / "m.db", quality="small")
         if "--no-download" not in sys.argv:
             video = SourceTrack("https://www.youtube.com/watch?v=jNQXAC9IVRw", "test", 19)

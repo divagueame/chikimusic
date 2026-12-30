@@ -1,6 +1,7 @@
 import threading
 
-from megam.gui.page_player import PagePlayer
+from megam.gui.page_player import TYPES, PagePlayer
+from megam.usecases.library import AUDIO
 from tests.test_gui import fetch_two_songs, video
 
 
@@ -40,6 +41,10 @@ def test_the_play_bar_drives_the_page(tmp_path, make_audio):
 
     api.stop()
     assert api.status()["player"] is None
+
+
+def test_every_format_of_the_library_has_its_type():
+    assert AUDIO <= TYPES.keys()
 
 
 def test_nothing_is_asked_of_a_closed_window(make_audio):

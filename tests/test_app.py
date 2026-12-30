@@ -46,3 +46,15 @@ def test_closing_the_window_ends_the_process(tmp_path, monkeypatch):
     monkeypatch.setattr(app.os, "_exit", ended.append)
     app.run(Config(tmp_path / "music", tmp_path / "m.db"))
     assert ended == [0]
+
+
+@pytest.mark.parametrize("platform, stops", [("linux", 1), ("win32", 0)])
+def test_the_player_is_stopped_on_close_only_where_it_outlives_the_window(tmp_path, monkeypatch, platform, stops):
+    window = MagicMock()
+    closed = window.events.closed
+    monkeypatch.setattr(app, "create", lambda api: window)
+    monkeypatch.setattr(app.webview, "start", lambda *a: None)
+    monkeypatch.setattr(app.sys, "platform", platform)
+    monkeypatch.setattr(app.os, "_exit", lambda code: None)
+    app.run(Config(tmp_path / "music", tmp_path / "m.db"))
+    assert closed.__iadd__.call_count == stops

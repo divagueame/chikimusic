@@ -14,14 +14,14 @@ TYPES = {".m4a": "audio/mp4", ".mp3": "audio/mpeg", ".opus": "audio/ogg", ".ogg"
 
 
 class PagePlayer:
-    def __init__(self, window, path: Path, start: float = 0):
+    def __init__(self, window, path: Path, start: float = 0, volume: float = 1):
         self._window = window
         # the song travels inside the script: the page has no access to the disk, and nothing is served
         data = base64.b64encode(path.read_bytes()).decode("ascii")
         source = f"data:{TYPES.get(path.suffix.lower(), 'audio/mp4')};base64,{data}"
         self._run(
             "const audio = window.megamAudio ??= new Audio();"
-            f"audio.src = {json.dumps(source)}; audio.currentTime = {float(start)};"
+            f"audio.src = {json.dumps(source)}; audio.currentTime = {float(start)}; audio.volume = {float(volume)};"
             "audio.play().catch(() => {});"
         )
 
@@ -40,7 +40,10 @@ class PagePlayer:
         else:
             self._run("window.megamAudio?.play().catch(() => {});")
 
+    def set_volume(self, volume: float) -> None:
+        self._run(f"if (window.megamAudio) window.megamAudio.volume = {float(volume)};")
+
     def poll(self) -> int | None:
-        """None while there is a song to go on with, as with a process still running."""
-        over = self._run("const audio = window.megamAudio; return !audio || audio.ended || !!audio.error;")
-        return None if over is False else 0
+        """None while there is a song to go on with, as with a process still running; 1 if it failed."""
+        over = self._run("const audio = window.megamAudio; return audio?.error ? 'failed' : !audio || audio.ended;")
+        return None if over is False else 1 if over == "failed" else 0

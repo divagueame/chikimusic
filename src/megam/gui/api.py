@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 import os
+import random
 import re
 import shutil
 import signal
@@ -25,7 +26,7 @@ from megam import __version__
 from megam import config as settings
 from megam.adapters import releases
 from megam.adapters.deezer import DeezerCatalog
-from megam.adapters.tags import TagError, read_cover
+from megam.adapters.tags import TagError, audio_length, read_cover
 from megam.cli import common
 from megam.config import Config
 from megam.db.store import Store
@@ -38,6 +39,7 @@ from .i18n import LANGUAGES, Translator
 log = logging.getLogger(__name__)
 THEMES = {"": "Violet", "ocean": "Ocean", "forest": "Forest", "sunset": "Sunset", "paper": "Paper"}
 PAUSE = 30 * 60  # seconds to leave YouTube alone once it refuses
+MODES = ("all", "one", "shuffle")  # what the play bar does after a song, in the order of its button
 
 
 def signal_of(name: str):
@@ -61,10 +63,29 @@ def _from(path: Path, seconds: float) -> Path:
     return cut
 
 
-def start_player(path: Path, start: float = 0) -> subprocess.Popen | None:
+def _sound_end(path: Path) -> float | None:
+    """Where to leave a file that ends in a long silence, as videos often do; None to play it all."""
+    if not (length := audio_length(path)):
+        return None
+    skipped = max(length - 60, 0)  # only the end is read, so the song is not kept waiting
+    command = ["ffmpeg", "-hide_banner", "-nostats", "-ss", str(skipped), "-i", path,
+               "-vn", "-af", "silencedetect=noise=-50dB:d=2", "-f", "null", "-"]
+    try:
+        said = subprocess.run(command, capture_output=True, encoding="utf-8", errors="replace", timeout=30,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stderr  # no console on Windows
+    except (OSError, subprocess.SubprocessError):
+        return None
+    marks = re.findall(r"silence_(start|end): (-?[\d.]+)", said)
+    if len(marks) < 2 or marks[-1][0] != "end" or float(marks[-1][1]) < length - skipped - 0.5:
+        return None  # no silence, or one with more music after it
+    start = skipped + float(marks[-2][1])
+    return start + 1 if start > 1 else None  # a file that is all silence is left alone
+
+
+def start_player(path: Path, start: float = 0, volume: float = 1) -> subprocess.Popen | None:
     """The Mac plays it itself; Windows gets `PagePlayer` from the window; elsewhere the usual app."""
     if sys.platform == "darwin":
-        return subprocess.Popen(["afplay", _from(path, start) if start else path])
+        return subprocess.Popen(["afplay", "-v", str(volume), _from(path, start) if start else path])
     open_in_file_manager(path)  # shortcut: no Stop button there
     return None
 
@@ -233,6 +254,10 @@ class Api:
         self._start_player, self._player = player, None  # the process making sound
         self._songs, self._at, self._album = [], 0, ""  # (id, title, artist, seconds, path) of what plays
         self._since, self._paused_at = 0.0, None
+        self._order, self._failed = [], 0  # of `_songs`, as they play; songs in a row that would not
+        self._quiet_from = None  # where the song playing has nothing more to say
+        self._mode, self._volume = MODES[0], 100
+        self._player_file = config.db_path.with_suffix(".player.json")
         self._player_lock = threading.RLock()
         self._busy, self._cancel = threading.Lock(), threading.Event()
         self._metadata = None
@@ -275,6 +300,10 @@ class Api:
             values = json.loads(self._copy_file.read_text(encoding="utf-8"))
             self._unfinished = {key: values[key] for key in self._unfinished}
             self._copy_status["to"] = self._unfinished["to"]
+        with suppress(OSError, ValueError, KeyError, TypeError):
+            values = json.loads(self._player_file.read_text(encoding="utf-8"))
+            self._mode = values["mode"] if values["mode"] in MODES else MODES[0]
+            self._volume = min(max(int(values["volume"]), 0), 100)
         with suppress(OSError, ValueError, KeyError, TypeError):
             values = json.loads(self._new_file.read_text(encoding="utf-8"))
             [_album(a) for a in values["albums"]]  # all readable, or none
@@ -1009,7 +1038,7 @@ class Api:
     # -- the play bar --
 
     def play(self, track_id: int) -> None:
-        """Play a song and then the rest of its album; on the one playing, pause or go on."""
+        """Play a song and go on through its album; on the one playing, pause or go on."""
         with self._player_lock:
             if self._playing() == track_id:
                 return self.pause()
@@ -1018,7 +1047,8 @@ class Api:
                 paths = {f.track_id: self._config.library_dir / f.path for f in store.files("mac")}
                 tracks = store.tracks(album.id) if album else []
             songs = [
-                (t.id, t.title, album.artist.name, t.duration, paths[t.id])
+                # the file's own length: the catalogue's can be shorter, and `scan` and `import` record none
+                (t.id, t.title, album.artist.name, audio_length(paths[t.id]) or t.duration, paths[t.id])
                 for t in tracks
                 if t.id in paths and paths[t.id].is_file()
             ]
@@ -1027,13 +1057,34 @@ class Api:
                 raise RuntimeError(self._t("that song is not on this computer"))
             self._songs, self._album = songs, album.title
             self._art[match_key(album.artist.name), match_key(album.title)] = songs[at][4]
+            self._failed = 0
+            self._reorder(at)
             self._start(at)
 
     def _start(self, at: int, start: float = 0) -> None:
         self._silence()
         self._at, self._since, self._paused_at = at, time.monotonic() - start, None
         path = self._songs[at][4]  # no player back: another app plays it
-        self._player = self._start_player(path, start) if start else self._start_player(path)
+        self._quiet_from = _sound_end(path)
+        self._player = self._start_player(path, start, self._volume / 100)
+
+    def _reorder(self, at: int) -> None:
+        """The album's order; shuffled, the song at `at` comes first and the others by chance."""
+        self._order = list(range(len(self._songs)))
+        if self._mode == "shuffle":
+            self._order.remove(at)
+            random.shuffle(self._order)
+            self._order.insert(0, at)
+
+    def _following(self, step: int) -> int | None:
+        """The song `step` places on, round and round; files gone meanwhile are passed over."""
+        if step > 0 and self._mode == "shuffle" and self._at == self._order[-1]:
+            self._order.remove(self._at)  # all heard: another round, in another order
+            random.shuffle(self._order)
+            self._order.append(self._at)  # so it does not come twice in a row
+        here = self._order.index(self._at)
+        turn = (self._order[(here + step * n) % len(self._order)] for n in range(1, len(self._order) + 1))
+        return next((i for i in turn if self._songs[i][4].is_file()), None)
 
     def _silence(self) -> None:
         if self._player:
@@ -1068,8 +1119,34 @@ class Api:
             if paused:
                 self.pause()
 
+    def change_mode(self) -> None:
+        """On to the next of: repeat all, repeat one, shuffle."""
+        with self._player_lock:
+            self._mode = MODES[(MODES.index(self._mode) + 1) % len(MODES)]
+            if self._songs:
+                self._reorder(self._at)
+            self._keep_player()
+
+    def set_volume(self, volume: float, done: bool = True) -> None:
+        """From 0 to 100; `done` is false while the slider is still being moved."""
+        with self._player_lock:
+            self._volume = min(max(round(volume), 0), 100)
+            if done:
+                self._keep_player()
+            if live := getattr(self._player, "set_volume", None):
+                live(self._volume / 100)
+            elif done and self._playing() is not None:  # `afplay` takes it only at the start
+                paused = self._paused_at is not None
+                elapsed = (self._paused_at or time.monotonic()) - self._since
+                self._start(self._at, round(elapsed, 1))
+                if paused:
+                    self.pause()
+
+    def _keep_player(self) -> None:
+        _write(self._player_file, {"mode": self._mode, "volume": self._volume})
+
     def playlist(self) -> dict:
-        """What is playing and what comes after: the songs of the album."""
+        """The songs of the album playing."""
         with self._player_lock:
             return {
                 "album": self._album if self._songs else "",
@@ -1078,17 +1155,23 @@ class Api:
 
     def skip(self, step: int) -> None:
         with self._player_lock:
-            if self._player and 0 <= self._at + step < len(self._songs):
-                self._start(self._at + step)
+            if self._player and (at := self._following(step)) is not None:
+                self._start(at)
 
     def _advance(self) -> None:
-        """When a song has finished, the next one; after the last, nothing."""
+        """When a song has finished, what the mode says comes next."""
         with self._player_lock:
-            if not self._player or self._player.poll() is None:
+            if not self._player:
                 return
-            following = range(self._at + 1, len(self._songs))
-            at = next((i for i in following if self._songs[i][4].is_file()), None)
-            if at is None:
+            if (code := self._player.poll()) is None:
+                quiet = self._paused_at is None and self._quiet_from is not None
+                if not quiet or time.monotonic() - self._since < self._quiet_from:
+                    return
+                code = 0  # only silence is left: as good as over
+            self._failed = self._failed + 1 if code else 0
+            again = self._mode == "one" and not code and self._songs[self._at][4].is_file()
+            at = self._at if again else self._following(1)
+            if at is None or self._failed >= len(self._songs):  # nothing left that plays
                 self.stop()
             else:
                 self._start(at)
@@ -1112,8 +1195,8 @@ class Api:
                 "seconds": seconds,
                 "elapsed": int(until - self._since),
                 "paused": self._paused_at is not None,
-                "first": self._at == 0,
-                "last": self._at == len(self._songs) - 1,
+                "mode": self._mode,
+                "volume": self._volume,
             }
 
     def videos(self, ident: int, track_id: int) -> list[dict]:

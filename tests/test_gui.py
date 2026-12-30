@@ -1,7 +1,10 @@
 import json
 import signal
+import sqlite3
+import subprocess
 import threading
 import time
+from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -287,11 +290,12 @@ def test_more_like_an_artist_keeps_the_search_behind_it_working(tmp_path, make_a
 class Process:
     """Stands in for the sound: runs until killed or `over` is set."""
 
-    def __init__(self, path, start=0):
-        self.name, self.start, self.over, self.signals = path.name, start, False, []
+    def __init__(self, path, start=0, volume=1):
+        self.name, self.start, self.volume = path.name, start, volume
+        self.over, self.failed, self.signals = False, False, []
 
     def poll(self):
-        return 0 if self.over else None
+        return int(self.failed) if self.over else None
 
     def kill(self):
         self.over = True
@@ -316,8 +320,11 @@ def test_an_album_shows_its_songs_and_plays_them(tmp_path, make_audio, monkeypat
     assert not api.status()["player"]["paused"]
     played[0].over = True  # the song ends
     assert api.status()["playing"] == second and played[1].name == "02 - Two.m4a"
-    api.skip(1)  # nothing after the last
+    api.skip(1)  # after the last, the first again
+    assert api.status()["playing"] == first
     api.skip(-1)
+    assert api.status()["playing"] == second
+    played[-1].over = True  # so does a song that ends
     assert api.status()["playing"] == first
     listed = api.playlist()
     assert listed["album"] and [s["id"] for s in listed["songs"]] == [first, second]
@@ -329,6 +336,120 @@ def test_an_album_shows_its_songs_and_plays_them(tmp_path, make_audio, monkeypat
     assert played[-1].start == 20 and api.status()["player"]["paused"]
     api.stop()
     assert api.status()["player"] is None and all(p.over for p in played)
+
+
+def playing_two_songs(tmp_path, make_audio):
+    api, item = fetch_two_songs(tmp_path, make_audio, [video("Two", "A - Topic")])
+    first, second = (s["id"] for s in api.songs(item["id"]))
+    played = []
+    api._start_player = lambda *a: played.append(Process(*a)) or played[-1]
+    api.play(first)
+    return api, played, first, second
+
+
+def test_the_mode_button_repeats_all_or_one_or_shuffles(tmp_path, make_audio):
+    api, played, first, second = playing_two_songs(tmp_path, make_audio)
+    assert api.status()["player"]["mode"] == "all"
+
+    api.change_mode()
+    assert api.status()["player"]["mode"] == "one"
+    played[-1].over = True
+    assert api.status()["playing"] == first
+    api.skip(1)  # asked for, the next one still comes
+    assert api.status()["playing"] == second
+
+    api.change_mode()
+    assert api.status()["player"]["mode"] == "shuffle"
+    heard = []
+    for _ in range(6):
+        played[-1].over = True
+        heard.append(api.status()["playing"])
+    assert heard == [first, second] * 3  # two songs: never the same twice in a row
+    api.change_mode()
+    assert api.status()["player"]["mode"] == "all"
+
+
+def test_songs_that_will_not_play_are_not_tried_for_ever(tmp_path, make_audio):
+    api, played, _, _ = playing_two_songs(tmp_path, make_audio)
+    for _ in range(2):
+        played[-1].over = played[-1].failed = True
+        api.status()
+    assert api.status()["player"] is None and len(played) == 2
+
+
+def test_the_volume_and_the_mode_are_remembered(tmp_path, make_audio):
+    api, played, _, _ = playing_two_songs(tmp_path, make_audio)
+    api.change_mode()
+    api.set_volume(40, False)  # still moving: the Mac's player is left alone
+    assert len(played) == 1
+    api.set_volume(30)  # let go: it starts again from there, at that volume
+    assert len(played) == 2 and played[-1].volume == 0.3
+    api.pause()
+    api.set_volume(250)
+    assert api.status()["player"]["volume"] == 100 and api.status()["player"]["paused"]
+    api.set_volume(20)
+
+    again = Api(api._config)
+    assert (again._mode, again._volume) == ("one", 20)
+
+
+def sound(path, tone, silence):
+    """A file with `tone` seconds of sound and `silence` seconds of nothing after it."""
+    source = f"sine=frequency=440:duration={tone}" if tone else "anullsrc"
+    command = ["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", source, "-af", f"apad=pad_dur={silence}"]
+    subprocess.run([*command, "-t", str(tone + silence), path], check=True)
+    return path
+
+
+def test_only_a_long_silence_at_the_end_is_found(tmp_path, make_audio):
+    make_audio("needs-ffmpeg.m4a")
+    assert 3.5 < gui_api._sound_end(sound(tmp_path / "tail.m4a", 3, 5)) < 4.5  # a second after the sound
+    assert 63.5 < gui_api._sound_end(sound(tmp_path / "long.m4a", 63, 5)) < 64.5  # only the end is read
+    assert gui_api._sound_end(sound(tmp_path / "short.m4a", 3, 1)) is None
+    assert gui_api._sound_end(sound(tmp_path / "silent.m4a", 0, 5)) is None
+
+
+def test_looking_for_the_silence_opens_no_console(tmp_path, make_audio, monkeypatch):
+    path, seen = make_audio("a.m4a"), {}
+    monkeypatch.setattr(gui_api.subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)  # Windows only
+    monkeypatch.setattr(gui_api.subprocess, "run", lambda *a, **k: seen.update(k) or SimpleNamespace(stderr=""))
+    gui_api._sound_end(path)
+    assert seen["creationflags"] == 0x08000000
+
+
+def test_the_next_song_does_not_wait_for_a_silent_end(tmp_path, make_audio):
+    api, played, first, second = playing_two_songs(tmp_path, make_audio)
+    sound(api._songs[0][4], 3, 5)
+    api.play(second)
+    api.play(first)  # the file is read as the song starts
+    assert api.status()["playing"] == first
+    api.pause()
+    api._since -= 6
+    api._paused_at -= 6  # paused in the silence, it stays there
+    assert api.status()["playing"] == first
+    api._quiet_from, api._paused_at = 4, None
+    assert api.status()["playing"] == second
+
+
+def test_the_length_of_a_song_is_the_one_of_its_file(tmp_path, make_audio):
+    api, _, first, _ = playing_two_songs(tmp_path, make_audio)
+    sound(api._songs[0][4], 3, 0)  # the catalogue said 1 second
+    api.stop()
+    api.play(first)
+    assert 2.5 < api.status()["player"]["seconds"] < 3.5
+
+
+def test_a_song_with_no_recorded_length_still_has_a_progress_line(tmp_path, make_audio):
+    """`scan` and `import` record no length, so it comes from the file."""
+    api, item = fetch_two_songs(tmp_path, make_audio, [video("Two", "A - Topic")])
+    with closing(sqlite3.connect(tmp_path / "m.db")) as db, db:
+        db.execute("UPDATE track SET duration = NULL")
+    played = []
+    api._start_player = lambda *a: played.append(Process(*a)) or played[-1]
+    api.play(api.songs(item["id"])[0]["id"])
+    assert api.status()["player"]["seconds"] > 0
+    api.seek(0.5)
+    assert played[-1].start > 0
 
 
 def test_the_cover_of_a_song_outlives_the_file(tmp_path, make_audio):

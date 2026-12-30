@@ -54,6 +54,9 @@
 </div>
 
 <div id="player" hidden>
+  <button id="mode" class="quiet tip" data-live aria-label="Repeat all">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path id="mode-icon"/></svg>
+  </button>
   <button id="previous" class="quiet" aria-label="Previous song">&#9198;&#65038;</button>
   <button id="pause" aria-label="Pause or play"></button>
   <button id="next" class="quiet" aria-label="Next song">&#9197;&#65038;</button>
@@ -61,6 +64,10 @@
   <span class="what" id="now-what" role="button" tabindex="0"><b id="now-title"></b><small id="now-artist"></small></span>
   <progress id="now-bar" max="1" value="0" aria-label="Position in the song"></progress>
   <small id="now-time"></small>
+  <button id="mute" class="quiet tip" data-live aria-label="Mute">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path id="waves" d="M16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/></svg>
+  </button>
+  <input id="volume" type="range" min="0" max="100" aria-label="Volume">
   <button id="close-player" class="quiet" aria-label="Stop playing">&#10005;</button>
 </div>
 

@@ -113,6 +113,14 @@ def read_cover(path: Path) -> bytes | None:
     return None
 
 
+def audio_length(path: Path) -> float | None:
+    """Seconds, or None if the file cannot say."""
+    try:
+        return getattr(_open(path, easy=False).info, "length", None) or None
+    except TagError:
+        return None
+
+
 def audio_info(path: Path) -> tuple[str, int | None]:
     """(codec, kbps). Opus does not say its bitrate, so it is worked out from the size."""
     audio = _open(path, easy=False)

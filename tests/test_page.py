@@ -386,3 +386,18 @@ def test_new_albums_of_your_artists_are_one_click_from_the_start(drive):
         "New from your artists true ",
         "Uno / Ana / Sep 18, 2026  ·  3 songs / New | Ep / Bob / Sep 18, 2026  ·  3 songs",
         "3 songs  ·  about 1 min  ·  5 MBDownload 1 selected", "download [[5],true]", "true,false"]
+
+
+def test_the_play_bar_has_a_mode_button_and_a_volume(drive):
+    assert drive("""
+        await wait(); note(at("mode").ariaLabel, at("volume").value, at("mute").ariaLabel);
+        at("mode").click(); await wait(); note(at("mode").ariaLabel);
+        at("mute").click(); await wait(); note(at("volume").value, at("mute").ariaLabel, at("waves").hasAttribute("hidden"));
+        at("mute").click(); await wait(); note(at("volume").value);
+        at("volume").focus(); press("ArrowDown"); note(document.activeElement.id);
+        at("volume").click(); note(at("sheet").classList.contains("open"));
+    """, """state.player = { title: "One", artist: "Ana", album: "Uno", seconds: 60, elapsed: 5, paused: false, mode: "all", volume: 70 };
+        fake.cover = async () => "";
+        fake.change_mode = async () => { state.player.mode = "one"; };
+        fake.set_volume = async volume => { state.player.volume = volume; };""") == [
+        "Repeat all 70 Mute", "Repeat one", "0 Unmute true", "70", "volume", "false"]

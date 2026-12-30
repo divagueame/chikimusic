@@ -67,7 +67,7 @@ def drive(tmp_path):
             shown = subprocess.run(
                 [CHROME, "--headless=new", "--disable-gpu", f"--user-data-dir={tmp_path / 'chrome'}",
                  "--virtual-time-budget=30000", "--dump-dom", file.as_uri()],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, encoding="utf-8", timeout=30,  # not the Windows code page
             ).stdout
             if found := re.search(r"<title>RESULT(.*?)END</title>", shown, re.S):
                 break

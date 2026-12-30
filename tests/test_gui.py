@@ -1,7 +1,9 @@
 import json
 import signal
+import sqlite3
 import threading
 import time
+from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -329,6 +331,19 @@ def test_an_album_shows_its_songs_and_plays_them(tmp_path, make_audio, monkeypat
     assert played[-1].start == 20 and api.status()["player"]["paused"]
     api.stop()
     assert api.status()["player"] is None and all(p.over for p in played)
+
+
+def test_a_song_with_no_recorded_length_still_has_a_progress_line(tmp_path, make_audio):
+    """`scan` and `import` record no length, so it comes from the file."""
+    api, item = fetch_two_songs(tmp_path, make_audio, [video("Two", "A - Topic")])
+    with closing(sqlite3.connect(tmp_path / "m.db")) as db, db:
+        db.execute("UPDATE track SET duration = NULL")
+    played = []
+    api._start_player = lambda *a: played.append(Process(*a)) or played[-1]
+    api.play(api.songs(item["id"])[0]["id"])
+    assert api.status()["player"]["seconds"] > 0
+    api.seek(0.5)
+    assert played[-1].start > 0
 
 
 def test_the_cover_of_a_song_outlives_the_file(tmp_path, make_audio):

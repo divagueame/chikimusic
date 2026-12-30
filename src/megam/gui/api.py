@@ -23,7 +23,7 @@ from pathlib import Path
 
 from megam import config as settings
 from megam.adapters.deezer import DeezerCatalog
-from megam.adapters.tags import TagError, read_cover
+from megam.adapters.tags import TagError, audio_length, read_cover
 from megam.cli import common
 from megam.config import Config
 from megam.db.store import Store
@@ -987,7 +987,8 @@ class Api:
                 paths = {f.track_id: self._config.library_dir / f.path for f in store.files("mac")}
                 tracks = store.tracks(album.id) if album else []
             songs = [
-                (t.id, t.title, album.artist.name, t.duration, paths[t.id])
+                # `scan` and `import` record no length: without one the progress line stays still
+                (t.id, t.title, album.artist.name, t.duration or audio_length(paths[t.id]), paths[t.id])
                 for t in tracks
                 if t.id in paths and paths[t.id].is_file()
             ]

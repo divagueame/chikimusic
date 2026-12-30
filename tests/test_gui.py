@@ -1,7 +1,10 @@
 import json
 import signal
+import sqlite3
+import subprocess
 import threading
 import time
+from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -388,6 +391,57 @@ def test_the_volume_and_the_mode_are_remembered(tmp_path, make_audio):
 
     again = Api(api._config)
     assert (again._mode, again._volume) == ("one", 20)
+
+
+def sound(path, tone, silence):
+    """A file with `tone` seconds of sound and `silence` seconds of nothing after it."""
+    source = f"sine=frequency=440:duration={tone}" if tone else "anullsrc"
+    command = ["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", source, "-af", f"apad=pad_dur={silence}"]
+    subprocess.run([*command, "-t", str(tone + silence), path], check=True)
+    return path
+
+
+def test_only_a_long_silence_at_the_end_is_found(tmp_path, make_audio):
+    make_audio("needs-ffmpeg.m4a")
+    assert 3.5 < gui_api._sound_end(sound(tmp_path / "tail.m4a", 3, 5)) < 4.5  # a second after the sound
+    assert 63.5 < gui_api._sound_end(sound(tmp_path / "long.m4a", 63, 5)) < 64.5  # only the end is read
+    assert gui_api._sound_end(sound(tmp_path / "short.m4a", 3, 1)) is None
+    assert gui_api._sound_end(sound(tmp_path / "silent.m4a", 0, 5)) is None
+
+
+def test_the_next_song_does_not_wait_for_a_silent_end(tmp_path, make_audio):
+    api, played, first, second = playing_two_songs(tmp_path, make_audio)
+    sound(api._songs[0][4], 3, 5)
+    api.play(second)
+    api.play(first)  # the file is read as the song starts
+    assert api.status()["playing"] == first
+    api.pause()
+    api._since -= 6
+    api._paused_at -= 6  # paused in the silence, it stays there
+    assert api.status()["playing"] == first
+    api._quiet_from, api._paused_at = 4, None
+    assert api.status()["playing"] == second
+
+
+def test_the_length_of_a_song_is_the_one_of_its_file(tmp_path, make_audio):
+    api, _, first, _ = playing_two_songs(tmp_path, make_audio)
+    sound(api._songs[0][4], 3, 0)  # the catalogue said 1 second
+    api.stop()
+    api.play(first)
+    assert 2.5 < api.status()["player"]["seconds"] < 3.5
+
+
+def test_a_song_with_no_recorded_length_still_has_a_progress_line(tmp_path, make_audio):
+    """`scan` and `import` record no length, so it comes from the file."""
+    api, item = fetch_two_songs(tmp_path, make_audio, [video("Two", "A - Topic")])
+    with closing(sqlite3.connect(tmp_path / "m.db")) as db, db:
+        db.execute("UPDATE track SET duration = NULL")
+    played = []
+    api._start_player = lambda *a: played.append(Process(*a)) or played[-1]
+    api.play(api.songs(item["id"])[0]["id"])
+    assert api.status()["player"]["seconds"] > 0
+    api.seek(0.5)
+    assert played[-1].start > 0
 
 
 def test_the_cover_of_a_song_outlives_the_file(tmp_path, make_audio):

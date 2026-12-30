@@ -92,7 +92,7 @@ says first what has not reached the phone yet. Sent files leave this computer, e
 checked (a setting), so Library then holds only what was not sent. A play bar at the bottom plays an album (P pauses;
 on the Mac and Windows, elsewhere your usual player opens). Its first button switches between
 repeat all, repeat one and shuffle, and there is a volume slider (on the Mac the song restarts from the same
-point when you let go of it). Click the progress line to jump, or the
+point when you let go of it). A long silence at the end of a file is skipped. Click the progress line to jump, or the
 rest of the bar for the song list, which slides up over the screen (Esc closes it). Covers
 come from the music files; a copy is kept next to the database for after they move.
 

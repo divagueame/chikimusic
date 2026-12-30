@@ -24,7 +24,7 @@ from pathlib import Path
 
 from megam import config as settings
 from megam.adapters.deezer import DeezerCatalog
-from megam.adapters.tags import TagError, read_cover
+from megam.adapters.tags import TagError, audio_length, read_cover
 from megam.cli import common
 from megam.config import Config
 from megam.db.store import Store
@@ -59,6 +59,24 @@ def _from(path: Path, seconds: float) -> Path:
     command = ["ffmpeg", "-v", "error", "-y", "-ss", str(seconds), "-i", path, "-map", "0:a", "-c", "copy", cut]
     subprocess.run(command, check=True, capture_output=True, timeout=30)
     return cut
+
+
+def _sound_end(path: Path) -> float | None:
+    """Where to leave a file that ends in a long silence, as videos often do; None to play it all."""
+    if not (length := audio_length(path)):
+        return None
+    skipped = max(length - 60, 0)  # only the end is read, so the song is not kept waiting
+    command = ["ffmpeg", "-hide_banner", "-nostats", "-ss", str(skipped), "-i", path,
+               "-vn", "-af", "silencedetect=noise=-50dB:d=2", "-f", "null", "-"]
+    try:
+        said = subprocess.run(command, capture_output=True, encoding="utf-8", errors="replace", timeout=30).stderr
+    except (OSError, subprocess.SubprocessError):
+        return None
+    marks = re.findall(r"silence_(start|end): (-?[\d.]+)", said)
+    if len(marks) < 2 or marks[-1][0] != "end" or float(marks[-1][1]) < length - skipped - 0.5:
+        return None  # no silence, or one with more music after it
+    start = skipped + float(marks[-2][1])
+    return start + 1 if start > 1 else None  # a file that is all silence is left alone
 
 
 def start_player(path: Path, start: float = 0, volume: float = 1) -> subprocess.Popen | None:
@@ -234,6 +252,7 @@ class Api:
         self._songs, self._at, self._album = [], 0, ""  # (id, title, artist, seconds, path) of what plays
         self._since, self._paused_at = 0.0, None
         self._order, self._failed = [], 0  # of `_songs`, as they play; songs in a row that would not
+        self._quiet_from = None  # where the song playing has nothing more to say
         self._mode, self._volume = MODES[0], 100
         self._player_file = config.db_path.with_suffix(".player.json")
         self._player_lock = threading.RLock()
@@ -996,7 +1015,8 @@ class Api:
                 paths = {f.track_id: self._config.library_dir / f.path for f in store.files("mac")}
                 tracks = store.tracks(album.id) if album else []
             songs = [
-                (t.id, t.title, album.artist.name, t.duration, paths[t.id])
+                # the file's own length: the catalogue's can be shorter, and `scan` and `import` record none
+                (t.id, t.title, album.artist.name, audio_length(paths[t.id]) or t.duration, paths[t.id])
                 for t in tracks
                 if t.id in paths and paths[t.id].is_file()
             ]
@@ -1013,6 +1033,7 @@ class Api:
         self._silence()
         self._at, self._since, self._paused_at = at, time.monotonic() - start, None
         path = self._songs[at][4]  # no player back: another app plays it
+        self._quiet_from = _sound_end(path)
         self._player = self._start_player(path, start, self._volume / 100)
 
     def _reorder(self, at: int) -> None:
@@ -1108,8 +1129,13 @@ class Api:
     def _advance(self) -> None:
         """When a song has finished, what the mode says comes next."""
         with self._player_lock:
-            if not self._player or (code := self._player.poll()) is None:
+            if not self._player:
                 return
+            if (code := self._player.poll()) is None:
+                quiet = self._paused_at is None and self._quiet_from is not None
+                if not quiet or time.monotonic() - self._since < self._quiet_from:
+                    return
+                code = 0  # only silence is left: as good as over
             self._failed = self._failed + 1 if code else 0
             again = self._mode == "one" and not code and self._songs[self._at][4].is_file()
             at = self._at if again else self._following(1)

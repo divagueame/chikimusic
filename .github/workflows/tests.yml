@@ -1,0 +1,26 @@
+# Runs the tests on every pull request, on both systems ChikiMusic is made for.
+name: Tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false # a failure on one system says nothing about the other
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      # without ffmpeg most tests that need audio are skipped, not failed
+      - if: runner.os == 'macOS'
+        run: brew install uv ffmpeg
+      - if: runner.os == 'Windows'
+        run: |
+          pip install uv
+          choco install ffmpeg -y --no-progress
+      - run: uv run --locked pytest -q -rs

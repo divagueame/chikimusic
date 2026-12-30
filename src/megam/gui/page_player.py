@@ -9,7 +9,8 @@ from pathlib import Path
 
 from .api import signal_of
 
-TYPES = {".m4a": "audio/mp4", ".mp3": "audio/mpeg", ".opus": "audio/ogg", ".ogg": "audio/ogg", ".webm": "audio/webm"}
+TYPES = {".m4a": "audio/mp4", ".mp3": "audio/mpeg", ".opus": "audio/ogg", ".ogg": "audio/ogg", ".webm": "audio/webm",
+         ".flac": "audio/flac"}
 
 
 class PagePlayer:

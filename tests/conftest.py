@@ -14,7 +14,8 @@ def make_audio(tmp_path):
         path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(
-            ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=48000", "-t", "0.2", path],
+            # -y: a test may write the same file twice, which newer ffmpeg reports as an error
+            ["ffmpeg", "-y", "-v", "error", "-f", "lavfi","-i", "anullsrc=r=48000", "-t", "0.2", path],
             check=True,
         )
         return path

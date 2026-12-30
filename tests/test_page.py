@@ -67,7 +67,7 @@ def drive(tmp_path):
             shown = subprocess.run(
                 [CHROME, "--headless=new", "--disable-gpu", f"--user-data-dir={tmp_path / 'chrome'}",
                  "--virtual-time-budget=30000", "--dump-dom", file.as_uri()],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, encoding="utf-8", timeout=30,  # not the Windows code page
             ).stdout
             if found := re.search(r"<title>RESULT(.*?)END</title>", shown, re.S):
                 break
@@ -357,6 +357,15 @@ def test_the_music_folder_is_opened_from_settings_only(drive):
         at("go-settings").click(); await wait(); at("folder").click(); await wait();
         note(calls.at(-1).startsWith("open_folder") || calls.some(c => c.startsWith("open_folder")), at("settings").open);
     """) == ["Clear finished", "true true"]
+
+
+def test_a_newer_version_is_told_on_the_first_screen(drive):
+    assert drive("""
+        note(calls.includes("look_for_update []"), at("update-notice").hidden);
+        state.version = "0.1.1"; state.update = "0.1.2"; await wait();
+        note(at("update-notice").hidden, one("#update-notice span").firstChild.textContent);
+        one("#update-notice button").click(); note(calls.includes("open_update []"));
+    """) == ["true true", "false ChikiMusic 0.1.2 is available", "true"]
 
 
 def test_new_albums_of_your_artists_are_one_click_from_the_start(drive):

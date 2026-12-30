@@ -229,5 +229,8 @@
  "Same length": "Gleiche Länge",
  "{time} longer": "{time} länger",
  "{time} shorter": "{time} kürzer",
- "Another version: {name}": "Andere Version: {name}"
+ "Another version: {name}": "Andere Version: {name}",
+ "Download": "Herunterladen",
+ "ChikiMusic {version} is available": "ChikiMusic {version} ist verfügbar",
+ "You have {version}. The download page opens in your browser.": "Du hast {version}. Die Download-Seite öffnet sich im Browser."
 }

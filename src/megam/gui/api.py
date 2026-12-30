@@ -69,7 +69,8 @@ def _sound_end(path: Path) -> float | None:
     command = ["ffmpeg", "-hide_banner", "-nostats", "-ss", str(skipped), "-i", path,
                "-vn", "-af", "silencedetect=noise=-50dB:d=2", "-f", "null", "-"]
     try:
-        said = subprocess.run(command, capture_output=True, encoding="utf-8", errors="replace", timeout=30).stderr
+        said = subprocess.run(command, capture_output=True, encoding="utf-8", errors="replace", timeout=30,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stderr  # no console on Windows
     except (OSError, subprocess.SubprocessError):
         return None
     marks = re.findall(r"silence_(start|end): (-?[\d.]+)", said)

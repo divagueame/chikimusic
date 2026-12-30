@@ -409,6 +409,14 @@ def test_only_a_long_silence_at_the_end_is_found(tmp_path, make_audio):
     assert gui_api._sound_end(sound(tmp_path / "silent.m4a", 0, 5)) is None
 
 
+def test_looking_for_the_silence_opens_no_console(tmp_path, make_audio, monkeypatch):
+    path, seen = make_audio("a.m4a"), {}
+    monkeypatch.setattr(gui_api.subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)  # Windows only
+    monkeypatch.setattr(gui_api.subprocess, "run", lambda *a, **k: seen.update(k) or SimpleNamespace(stderr=""))
+    gui_api._sound_end(path)
+    assert seen["creationflags"] == 0x08000000
+
+
 def test_the_next_song_does_not_wait_for_a_silent_end(tmp_path, make_audio):
     api, played, first, second = playing_two_songs(tmp_path, make_audio)
     sound(api._songs[0][4], 3, 5)

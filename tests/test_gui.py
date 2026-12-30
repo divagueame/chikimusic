@@ -1293,3 +1293,32 @@ def test_a_log_that_cannot_be_written_stops_nothing(tmp_path, make_audio):
     api._choices_file = tmp_path  # a folder
     api.do_without(item["id"], [missing_of(api, item["id"])[0]["id"]])
     assert api.library()[0]["missing"] == 0
+
+
+def test_a_newer_release_is_told_and_leads_to_its_page(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    asked, opened = [], []
+    api._latest_release = lambda: asked.append(1) or "99.0.0"
+    api._open_web = opened.append
+    api._look_for_update()
+    api.look_for_update()  # not twice the same day
+    assert asked == [1] and api.status()["update"] == "99.0.0"
+    api.open_update()
+    assert opened == ["https://github.com/divagueame/chikimusic/releases/tag/v99.0.0"]
+    assert reopen(api).status()["update"] == "99.0.0"  # remembered
+
+
+def test_nothing_is_said_when_the_release_is_not_newer_or_cannot_be_read(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    opened = []
+    api._open_web = opened.append
+
+    def offline():
+        raise OSError("no network")
+
+    api._latest_release = offline
+    api._look_for_update()
+    api._latest_release = lambda: "0.0.1"
+    api._look_for_update()
+    api.open_update()
+    assert api.status()["update"] == "" and not opened

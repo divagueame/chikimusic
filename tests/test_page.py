@@ -359,6 +359,15 @@ def test_the_music_folder_is_opened_from_settings_only(drive):
     """) == ["Clear finished", "true true"]
 
 
+def test_a_newer_version_is_told_on_the_first_screen(drive):
+    assert drive("""
+        note(calls.includes("look_for_update []"), at("update-notice").hidden);
+        state.version = "0.1.1"; state.update = "0.1.2"; await wait();
+        note(at("update-notice").hidden, one("#update-notice span").firstChild.textContent);
+        one("#update-notice button").click(); note(calls.includes("open_update []"));
+    """) == ["true true", "false ChikiMusic 0.1.2 is available", "true"]
+
+
 def test_new_albums_of_your_artists_are_one_click_from_the_start(drive):
     assert drive("""
         note(calls.includes("look_for_new []"), at("new-albums").textContent);

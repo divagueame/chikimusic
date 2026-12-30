@@ -344,6 +344,8 @@ document.querySelector("header").addEventListener("click", closeSheet);
 function home() {
   $("heading").textContent = "";
   if (!ffmpeg) say(t("ffmpeg is not installed, so downloads will fail."));
+  $("content").append(el("div", { id: "update-notice", className: "summary todo", hidden: true },
+    el("span", {}), button(t("Download"), () => api().open_update(), true)));
   $("content").append(el("div", { className: "welcome" },
     el("strong", { textContent: t("What do you want to listen to?") }),
     t("Search an artist, pick the albums, take them with you."),
@@ -354,6 +356,10 @@ function home() {
 }
 
 home.live = () => {
+  const notice = $("update-notice");
+  notice.hidden = !latest.update;
+  notice.firstChild.replaceChildren(t("ChikiMusic {version} is available", { version: latest.update }),
+    el("small", { textContent: t("You have {version}. The download page opens in your browser.", { version: latest.version }) }));
   $("new-albums").textContent = `\u2726 ${t("New from your artists")}${latest.new ? ` (${latest.new})` : ""}`;
 };
 
@@ -1265,6 +1271,7 @@ window.addEventListener("pywebviewready", async () => {
   screen(home, { reset: true });
   setInterval(heartbeat, 500);
   api().look_for_new();
+  api().look_for_update();
   checkPhone();
   setInterval(checkPhone, 10000);
 });

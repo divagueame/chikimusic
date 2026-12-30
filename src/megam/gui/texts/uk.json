@@ -223,5 +223,8 @@
  "Same length": "Така сама тривалість",
  "{time} longer": "Довше на {time}",
  "{time} shorter": "Коротше на {time}",
- "Another version: {name}": "Інша версія: {name}"
+ "Another version: {name}": "Інша версія: {name}",
+ "Download": "Завантажити",
+ "ChikiMusic {version} is available": "Доступна ChikiMusic {version}",
+ "You have {version}. The download page opens in your browser.": "У вас версія {version}. Сторінка завантаження відкриється в браузері."
 }

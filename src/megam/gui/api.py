@@ -21,7 +21,9 @@ from itertools import count
 from functools import wraps
 from pathlib import Path
 
+from megam import __version__
 from megam import config as settings
+from megam.adapters import releases
 from megam.adapters.deezer import DeezerCatalog
 from megam.adapters.tags import TagError, read_cover
 from megam.cli import common
@@ -258,6 +260,9 @@ class Api:
         self._new_file = config.db_path.with_suffix(".new.json")
         self._looker: threading.Thread | None = None
         self._looked, self._look_error = (0, 0), None
+        self._update = {"date": "", "version": ""}  # the newest release seen
+        self._update_file = config.db_path.with_suffix(".update.json")
+        self._latest_release = releases.latest
         library.forget_removed(config.library_dir)
         self._tidy()
         self._load()
@@ -274,6 +279,9 @@ class Api:
             values = json.loads(self._new_file.read_text(encoding="utf-8"))
             [_album(a) for a in values["albums"]]  # all readable, or none
             self._new = {key: values[key] for key in self._new}
+        with suppress(OSError, ValueError, KeyError, TypeError):
+            values = json.loads(self._update_file.read_text(encoding="utf-8"))
+            self._update = {key: str(values[key]) for key in self._update}
         try:
             for values in json.loads(self._queue_file.read_text(encoding="utf-8")):
                 values["album"], values["saved"] = _album(values["album"]), _album(values["saved"])
@@ -311,7 +319,9 @@ class Api:
                                 "removed_files": self._removed_files[1] if self._removed_files else "",
                                 "playing": self._playing(),
                                 "player": self._now(),
-                                "blocked": self._blocked}
+                                "blocked": self._blocked,
+                                "version": __version__,
+                                "update": self._newer_release()}
 
     def cancel(self) -> None:
         """Stop the copy after its current song; downloads are removed one by one."""
@@ -447,6 +457,27 @@ class Api:
             }
             for n, a in enumerate(found)
         ]
+
+    # -- a newer ChikiMusic, asked for once a day; the page only says so --
+
+    def look_for_update(self) -> None:
+        if self._update["date"] != str(date.today()):
+            threading.Thread(target=self._look_for_update, daemon=True).start()
+
+    def _look_for_update(self) -> None:
+        try:
+            self._update = {"date": str(date.today()), "version": self._latest_release()}
+            _write(self._update_file, self._update)
+        except Exception as error:  # no network, say: the next start asks again
+            log.warning("cannot look for a new version: %s", error)
+
+    def _newer_release(self) -> str:
+        version = self._update["version"]
+        return version if releases.newer(version, __version__) else ""
+
+    def open_update(self) -> None:
+        if version := self._newer_release():
+            self._open_web(releases.page(version))
 
     # What the artists of the Library released is looked up once a day, on a thread of its own.
 

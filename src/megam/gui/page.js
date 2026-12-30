@@ -265,6 +265,21 @@ function markQueued() {
 // -- the play bar --
 
 let playingAlbum;  // whose cover the bar shows
+let loud = 100;  // the volume to come back to after muting
+const LOOP = "M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4";
+const MODES = {
+  all: () => [t("Repeat all"), LOOP],
+  one: () => [t("Repeat one"), `${LOOP}M11 10.500l1.500-1v5`],
+  shuffle: () => [t("Shuffle"), "M3 7h4l10 10h4M3 17h4l3-3m4-4 3-3h4M18 4l3 3-3 3M18 14l3 3-3 3"],
+};
+
+function showVolume(volume) {
+  if (volume) loud = volume;
+  if (!$("volume").matches(":active")) $("volume").value = volume;  // not under the finger
+  $("waves").toggleAttribute("hidden", !volume);
+  $("mute").ariaLabel = volume ? t("Mute") : t("Unmute");
+}
+
 function showPlayer(now) {
   $("player").hidden = !now;
   if (!now) { playingAlbum = null; closeSheet(); return; }
@@ -281,13 +296,21 @@ function showPlayer(now) {
   $("now-title").textContent = now.title;
   $("now-artist").textContent = now.artist;
   $("pause").textContent = now.paused ? "\u25b6\ufe0e" : "\u23f8\ufe0e";
-  $("previous").disabled = now.first;
-  $("next").disabled = now.last;
+  const [mode, icon] = MODES[now.mode]();
+  $("mode").ariaLabel = mode;
+  $("mode-icon").setAttribute("d", icon);
+  showVolume(now.volume);
   $("now-bar").value = now.seconds ? Math.min(1, now.elapsed / now.seconds) : 0;
   $("now-time").textContent = [length(now.elapsed) || "0:00", length(now.seconds)].filter(Boolean).join(" / ");
 }
 
 const playerDoes = action => action().then(heartbeat);
+// the words shown over the button change with it
+const pressed = (event, action) => playerDoes(action).then(() => { if (!tip.hidden) showTip(event); });
+$("mode").onclick = event => pressed(event, () => api().change_mode());
+$("mute").onclick = event => pressed(event, () => api().set_volume(+$("volume").value ? 0 : loud));
+$("volume").oninput = () => { const volume = +$("volume").value; showVolume(volume); api().set_volume(volume, false); };
+$("volume").onchange = () => playerDoes(() => api().set_volume(+$("volume").value));
 $("pause").onclick = () => playerDoes(() => api().pause());
 $("previous").onclick = () => playerDoes(() => api().skip(-1));
 $("next").onclick = () => playerDoes(() => api().skip(1));
@@ -333,7 +356,7 @@ function closeSheet() {
 }
 
 $("player").onclick = event => {
-  if (!event.target.closest("button, progress")) sheetOpen() ? closeSheet() : openSheet();
+  if (!event.target.closest("button, progress, input")) sheetOpen() ? closeSheet() : openSheet();
 };
 $("now-what").onkeydown = event => { if (event.key === "Enter") { event.preventDefault(); openSheet(); } };
 $("sheet-close").onclick = closeSheet;
@@ -1219,6 +1242,7 @@ function move(key) {
 document.addEventListener("keydown", event => {
   if (document.querySelector("dialog[open]")) return;  // dialogs handle Enter and Esc
   if (document.activeElement.tagName === "SELECT" && event.key !== "Escape") return;  // it has its own keys
+  if (document.activeElement.type === "range" && event.key.startsWith("Arrow")) return;  // so does a slider
   const typing = document.activeElement.tagName === "INPUT";
   const card = document.activeElement.closest?.("#content button, #sheet-list button");
   if (event.key === "Escape") {

@@ -33,6 +33,9 @@ def test_the_play_bar_drives_the_page(tmp_path, make_audio):
     assert any("megamAudio?.play()" in s for s in window.scripts)
     assert not api.status()["player"]["paused"]
 
+    api.set_volume(30)  # the page changes it while the song goes on
+    assert window.scripts[-1].endswith("window.megamAudio.volume = 0.3; })()")
+
     window.over = True  # the song ran out: the next one starts
     api._advance()
     window.over = False

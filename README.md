@@ -90,7 +90,9 @@ Library is for listening: the albums on this computer, with covers; click one fo
 Phone is for moving music: it shows the computer on one side and the phone on the other and
 says first what has not reached the phone yet. Sent files leave this computer, each after its copy is
 checked (a setting), so Library then holds only what was not sent. A play bar at the bottom plays an album (P pauses;
-on the Mac and Windows, elsewhere your usual player opens). Click the progress line to jump, or the
+on the Mac and Windows, elsewhere your usual player opens). Its first button switches between
+repeat all, repeat one and shuffle, and there is a volume slider (on the Mac the song restarts from the same
+point when you let go of it). Click the progress line to jump, or the
 rest of the bar for the song list, which slides up over the screen (Esc closes it). Covers
 come from the music files; a copy is kept next to the database for after they move.
 

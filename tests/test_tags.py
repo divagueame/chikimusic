@@ -1,7 +1,10 @@
+import base64
+
 import mutagen
 import pytest
+from mutagen.flac import FLAC, Picture
 
-from megam.adapters.tags import TagError, audio_info, has_cover, read_tags, write_tags
+from megam.adapters.tags import TagError, audio_info, audio_length, has_cover, read_cover, read_tags, write_tags
 from megam.domain.models import Tags
 
 JPEG = b"\xff\xd8\xff\xe0" + b"0" * 200
@@ -30,3 +33,34 @@ def test_not_audio(tmp_path):
     with pytest.raises(TagError):
         read_tags(path)
     assert mutagen  # the library under test
+
+
+def test_a_flac_keeps_its_cover_where_players_look_for_it(make_audio):
+    path = make_audio("a.flac")
+    picture = Picture()
+    picture.data, picture.mime, picture.type = b"\xff\xd8\xffown", "image/jpeg", 3
+    audio = FLAC(path)
+    audio.add_picture(picture)
+    audio.save()
+    assert has_cover(path) and read_cover(path) == b"\xff\xd8\xffown"
+    write_tags(path, Tags("A", "B", "T", 1, 1), b"\xff\xd8\xffnew")
+    assert [p.data for p in FLAC(path).pictures] == [b"\xff\xd8\xffnew"] and read_cover(path) == b"\xff\xd8\xffnew"
+
+
+@pytest.mark.parametrize("text", ["???", "ñ", base64.b64encode(b"\0\0\0\3\0\0\0\xffx").decode()])
+def test_a_damaged_cover_is_a_tag_error(make_audio, text):
+    path = make_audio("a.opus")
+    audio = mutagen.File(path)
+    audio["metadata_block_picture"] = [text]
+    audio.save()
+    with pytest.raises(TagError):
+        read_cover(path)
+
+
+def test_a_file_the_reader_stumbles_on_is_a_tag_error(make_audio, monkeypatch):
+    def stumbles(*args, **options):
+        raise IndexError("list index out of range")
+
+    path = make_audio("a.m4a")
+    monkeypatch.setattr("megam.adapters.tags.mutagen.File", stumbles)
+    assert audio_length(path) is None

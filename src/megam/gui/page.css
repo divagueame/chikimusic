@@ -7,7 +7,7 @@
   --dim: light-dark(#6b6b7b, #9a9aab);
   --accent: #8b5cf6;
   --accent2: #ec4899;
-  --good: #22c55e;
+  --good: light-dark(#1a7f37, #22c55e);
   --on-accent: #fff;  /* text on an accent; the custom theme may need it dark */
 }
 /* the other themes; each follows the computer's light or dark, but Paper is always light */

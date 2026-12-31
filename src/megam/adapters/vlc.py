@@ -15,6 +15,7 @@ from megam.domain.models import RemoteFile
 _MEDIA = re.compile(r"<Media\s[^>]*>", re.IGNORECASE)
 _PATH = re.compile(r'pathfile="([^"]*)"', re.IGNORECASE)
 BLOCK = 64 * 1024
+_FAILS = (OSError, HTTPException, ValueError)  # no answer, one cut short, or an address that cannot be one
 
 
 class DeviceError(Exception):
@@ -30,10 +31,11 @@ class Vlc:
         try:
             request = urllib.request.Request(f"http://{self._host}{path}", **options)
             return urllib.request.urlopen(request, timeout=timeout)
-        except OSError as error:
-            raise DeviceError(
-                f"phone at {self._host}: {error}. Is VLC open with WiFi sharing on?"
-            ) from error
+        except _FAILS as error:
+            raise self._gone(error) from error
+
+    def _gone(self, error: Exception) -> DeviceError:
+        return DeviceError(f"phone at {self._host}: {error}. Is VLC open with WiFi sharing on?")
 
     def _file_url(self, file: RemoteFile) -> str:
         return f"/download/{quote(file.path, safe='')}"
@@ -44,12 +46,15 @@ class Vlc:
         try:
             with self._request("/main.js", timeout=2) as response:
                 return b"upload.json" in response.read(BLOCK)
-        except (DeviceError, HTTPException, OSError):
+        except (DeviceError, *_FAILS):
             return False
 
     def list_files(self) -> list[RemoteFile]:
-        with self._request("/libMediaVLC.xml") as response:
-            listing = response.read().decode("utf-8", errors="replace")
+        try:
+            with self._request("/libMediaVLC.xml") as response:
+                listing = response.read().decode("utf-8", errors="replace")
+        except _FAILS as error:
+            raise self._gone(error) from error
         files = []
         for tag in _MEDIA.findall(listing):
             found = _PATH.search(tag)
@@ -117,7 +122,7 @@ class RemoteReader(io.RawIOBase):
         try:
             with self._phone._request(self._url, headers=headers) as response:
                 return response.read()
-        except OSError as error:
+        except _FAILS as error:
             raise DeviceError(f"reading {self.name}: {error}") from error
 
     def read(self, size=-1):

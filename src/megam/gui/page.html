@@ -82,6 +82,7 @@
     <h2 data-t>Settings</h2>
     <label>&#127760; <span data-t>Language</span> <select id="language"></select></label>
     <label>&#127912; <span data-t>Theme</span> <select id="theme"></select></label>
+    <button type="button" id="customize" data-t hidden>Customize…</button>
     <button type="button" id="folder" class="quiet" data-t>Open folder</button>
     <label><span data-t>Music folder</span> <input id="library-dir"></label>
     <label><span data-t>Phone address</span> <span class="tip" tabindex="0" role="img" aria-label="Leave the address empty if you copy files yourself.">&#9432;</span> <input id="host" placeholder="my-iphone.local"></label>
@@ -103,5 +104,20 @@
     <div><button value="cancel" data-t>Cancel</button><button value="save" data-t class="primary">Save</button></div>
   </form>
 </dialog>
+
+<aside id="look" aria-labelledby="look-title" hidden>
+  <h2 id="look-title" data-t>Custom theme</h2>
+  <label><span data-t>Main colour</span> <input type="color" id="look-accent"></label>
+  <label><span data-t>Second colour</span> <input type="color" id="look-accent2"></label>
+  <label><span data-t>Appearance</span>
+    <select id="look-appearance">
+      <option value="" data-t>Automatic</option>
+      <option value="light" data-t>Light</option>
+      <option value="dark" data-t>Dark</option>
+    </select>
+  </label>
+  <small id="look-adjusted" data-t hidden>Colours adjusted a little so text stays readable.</small>
+  <div><button id="look-cancel" data-t>Cancel</button><button id="look-save" class="primary" data-t>Save</button></div>
+</aside>
 
 <script>//JS</script>

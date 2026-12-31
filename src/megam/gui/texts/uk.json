@@ -232,5 +232,14 @@
  "Another version: {name}": "Інша версія: {name}",
  "Download": "Завантажити",
  "ChikiMusic {version} is available": "Доступна ChikiMusic {version}",
- "You have {version}. The download page opens in your browser.": "У вас версія {version}. Сторінка завантаження відкриється в браузері."
+ "You have {version}. The download page opens in your browser.": "У вас версія {version}. Сторінка завантаження відкриється в браузері.",
+ "Custom": "Власна",
+ "Customize…": "Налаштувати…",
+ "Custom theme": "Власна тема",
+ "Main colour": "Основний колір",
+ "Second colour": "Другий колір",
+ "Appearance": "Вигляд",
+ "Light": "Світлий",
+ "Dark": "Темний",
+ "Colours adjusted a little so text stays readable.": "Кольори трохи змінено, щоб текст лишався читабельним."
 }

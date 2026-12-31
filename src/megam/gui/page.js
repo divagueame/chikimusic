@@ -1183,29 +1183,99 @@ function fill(s) {
   $("language").value = s.language;
   $("theme").replaceChildren(...Object.entries(s.themes).map(([value, textContent]) => el("option", { value, textContent })));
   $("theme").value = theme = s.theme;
+  look = { accent: s.look?.accent || "#8b5cf6", accent2: s.look?.accent2 || "#ec4899", appearance: s.look?.appearance ?? "" };
   paint(theme);
   translatePage();
   ffmpeg = s.ffmpeg;
 }
 
 let theme = "";  // the saved one: the dialog shows others while choosing
-const paint = name => { document.documentElement.dataset.theme = name; };
+let look;        // the saved colours of the custom theme
+const paint = (name, colours = look) => {
+  document.documentElement.dataset.theme = name;
+  $("customize").hidden = name !== "custom";
+  colour(name === "custom" ? colours : null);
+};
 $("theme").onchange = () => paint($("theme").value);
+$("customize").onclick = () => $("settings").close("customize");
+
+// -- the custom theme: two colours and light or dark are chosen, the rest follows from them --
+
+const rgb = hex => [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16));
+const mix = (hex, other, part) => "#" + rgb(hex).map((v, i) => Math.round(v + (rgb(other)[i] - v) * part).toString(16).padStart(2, "0")).join("");
+const light = hex => rgb(hex).map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
+  .reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
+const contrast = (a, b) => (Math.max(light(a), light(b)) + .05) / (Math.min(light(a), light(b)) + .05);
+const darkComputer = matchMedia("(prefers-color-scheme: dark)");
+
+// towards black or white until it can be read on the background
+function readable(hex, background) {
+  const towards = light(background) > .5 ? "#000000" : "#ffffff";
+  let part = 0;
+  while (part < 1 && contrast(mix(hex, towards, part), background) < 3) part = Math.min(part + .05, 1);
+  return mix(hex, towards, part);
+}
+
+const COLOURED = ["color-scheme", "--bg", "--card", "--line", "--accent", "--accent2", "--on-accent"];
+
+// with no colours, the page's own are back; with them, says whether they had to be adjusted
+function colour(chosen) {
+  const style = document.documentElement.style;
+  if (!chosen) return COLOURED.forEach(name => style.removeProperty(name));
+  const dark = chosen.appearance === "dark" || (!chosen.appearance && darkComputer.matches);
+  const background = mix(dark ? "#101016" : "#f7f7fa", chosen.accent, .05);
+  const first = readable(chosen.accent, background), second = readable(chosen.accent2, background);
+  const worst = text => Math.min(contrast(text, first), contrast(text, second));
+  const values = [chosen.appearance || "light dark", background,
+    mix(dark ? "#1a1a23" : "#ffffff", first, dark ? .06 : .02), mix(dark ? "#2a2a36" : "#e6e6ee", first, .12),
+    first, second, worst("#ffffff") >= 3 ? "#ffffff" : "#17171f"];  // white, as in the other themes, while it reads
+  COLOURED.forEach((name, i) => style.setProperty(name, values[i]));
+  return first !== chosen.accent.toLowerCase() || second !== chosen.accent2.toLowerCase();
+}
+darkComputer.onchange = () => $("look").hidden ? paint(theme) : preview();
+
+const chosenLook = () => ({ accent: $("look-accent").value, accent2: $("look-accent2").value, appearance: $("look-appearance").value });
+const preview = () => { $("look-adjusted").hidden = !colour(chosenLook()); };
+$("look-accent").oninput = $("look-accent2").oninput = $("look-appearance").onchange = preview;
+
+function openLook() {
+  $("look-accent").value = look.accent;
+  $("look-accent2").value = look.accent2;
+  $("look-appearance").value = look.appearance;
+  $("look").hidden = false;
+  preview();
+  $("look-accent").focus();
+}
+
+function closeLook() {
+  $("look").hidden = true;
+  paint(theme);
+  $("go-settings").focus();
+}
+$("look-cancel").onclick = closeLook;
+$("look-save").onclick = async () => {
+  const { accent, accent2, appearance } = chosenLook();
+  const s = await busy(t("Saving..."), () => api().save_look(accent, accent2, appearance));
+  if (s) { fill(s); closeLook(); say(t("Saved.")); }
+};
 
 async function openSettings() {
   if (working) return;
+  if (!$("look").hidden) closeLook();
   fill(await api().settings());
   $("settings").returnValue = "";
   $("settings").showModal();
 }
 
 $("settings").onclose = async () => {
-  if ($("settings").returnValue !== "save") {
+  const chosen = $("settings").returnValue;  // customize saves too, then opens the colours
+  if (chosen !== "save" && chosen !== "customize") {
     paint(theme);
     return fill(await api().settings());  // other parts read the boxes
   }
   const s = await busy(t("Saving..."), () => api().save_settings($("library-dir").value, $("host").value, $("small").checked, $("auto-copy").checked, $("language").value, $("theme").value, $("remove-sent").checked));
   if (s) { fill(s); redraw(); say(t("Saved.")); checkPhone(); }
+  if (s && chosen === "customize") openLook();
 };
 
 // -- phone --
@@ -1280,7 +1350,8 @@ document.addEventListener("keydown", event => {
   const card = document.activeElement.closest?.("#content button, #sheet-list button");
   if (event.key === "Escape") {
     event.preventDefault();
-    if (sheetOpen()) closeSheet();
+    if (!$("look").hidden) closeLook();
+    else if (sheetOpen()) closeSheet();
     else if ($("more").open) $("more").open = false;
     else if (working) return;
     else if (!$("filter").hidden && $("filter").value) { $("filter").value = ""; $("filter").oninput?.(); }

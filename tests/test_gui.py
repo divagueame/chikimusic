@@ -414,6 +414,29 @@ def test_a_song_whose_file_has_left_for_the_phone_plays_on(tmp_path, make_audio)
     assert played[-1].volume == 0.5  # the next one takes it
 
 
+def test_songs_are_back_with_the_music_folder_they_are_in(tmp_path, make_audio, monkeypatch):
+    monkeypatch.setenv("MEGAM_CONFIG", str(tmp_path / "config.toml"))
+    api = make(tmp_path, make_audio)
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    other = tmp_path / "other"
+    other.mkdir()
+
+    api.save_settings(str(other), "", False)
+    assert not any(row["computer"] for row in api.library())
+    api.download([0], False)  # the same album, here too
+    finish(api)
+    assert len(list(other.rglob("*.m4a"))) == 1
+
+    for folder in (tmp_path / "music", other, tmp_path / "music"):
+        api.save_settings(str(folder), "", False)
+        assert [row["computer"] for row in api.library()] == [1]
+    with Store(api._config.db_path) as store:
+        assert len(store.files("mac")) == 1
+
+
 def test_songs_of_no_known_album_are_told_apart(tmp_path, make_audio):
     api = make(tmp_path, make_audio)
     assert api.strays() == {"songs": 0, "folders": []}

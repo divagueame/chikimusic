@@ -20,6 +20,7 @@ _BLOCKED = re.compile(
     r"|content isn.{1,3}t available, try again later",
     re.I,
 )
+_NOT_FOR_US = re.compile(r"Video unavailable|Private video|confirm your age", re.I)  # nor will it be in a moment
 _GONE = ("[Private video]", "[Deleted video]")
 ATTEMPTS = 3
 # as YouTube offers it, never re-encoded: about 128 kbps, or about 48 kbps at a third the size
@@ -113,7 +114,7 @@ class YouTube:
                 raise InterruptedError("cancelled") from error
             except yt_dlp.utils.YoutubeDLError as error:
                 failure = _failure(error)
-                if attempt == ATTEMPTS or isinstance(failure, SourceBlocked):
+                if attempt == ATTEMPTS or isinstance(failure, SourceBlocked) or _NOT_FOR_US.search(str(error)):
                     raise failure from error
         result = info["requested_downloads"][0]
         finished = Path(result["filepath"])

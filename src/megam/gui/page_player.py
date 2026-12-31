@@ -20,8 +20,12 @@ class PagePlayer:
         data = base64.b64encode(path.read_bytes()).decode("ascii")
         source = f"data:{TYPES.get(path.suffix.lower(), 'audio/mp4')};base64,{data}"
         self._run(
-            "const audio = window.megamAudio ??= new Audio();"
+            # a new element for each song, and the old one let go only when the new one is sounding:
+            # loading into the same one leaves a moment with nothing, and the system then gives
+            # the media keys to another app
+            "const old = window.megamAudio, audio = window.megamAudio = new Audio();"
             f"audio.src = {json.dumps(source)}; audio.currentTime = {float(start)}; audio.volume = {float(volume)};"
+            "audio.addEventListener('playing', () => { old?.removeAttribute('src'); old?.load(); }, { once: true });"
             "audio.play().catch(() => {});"
         )
 
@@ -32,8 +36,7 @@ class PagePlayer:
         return self._window.evaluate_js(f"(() => {{ {body} }})()")
 
     def kill(self) -> None:
-        # the song stays loaded: with nothing in the element, even for the moment it takes to send
-        # the next one, the system gives the media keys to another app
+        # the song stays loaded until the next one sounds, or `release`
         self._run("window.megamAudio?.pause();")
 
     def release(self) -> None:

@@ -1711,7 +1711,10 @@ function move(key) {
   return true;
 }
 
+let spacePauses = false;  // the Space now held down was taken for the music
+
 document.addEventListener("keydown", event => {
+  spacePauses = false;
   if (document.querySelector("dialog[open]")) return;  // dialogs handle Enter and Esc
   if (document.activeElement.tagName === "SELECT" && event.key !== "Escape") return;  // it has its own keys
   if (document.activeElement.type === "range" && event.key.startsWith("Arrow")) return;  // so does a slider
@@ -1744,17 +1747,19 @@ document.addEventListener("keydown", event => {
   } else if (event.key === " " && card?.hasAttribute("aria-pressed")) {
     event.preventDefault();
     card.click();
-  } else if (event.key.toLowerCase() === "p" && !typing && !event.metaKey && !event.ctrlKey && latest.player) {
+  } else if ((event.key.toLowerCase() === "p" && !typing || event.key === " " && (!typing || document.activeElement.type === "range"))
+      && !event.metaKey && !event.ctrlKey && latest.player) {
     event.preventDefault();
-    playerDoes(() => api().pause());
+    spacePauses = event.key === " ";
+    if (!event.repeat) playerDoes(() => api().pause());  // held down, it still counts once
   } else if (event.key === "/" && !typing) {
     event.preventDefault();
     $("artist").select();
   }
 });
-// a button also clicks when Space is released, which would undo the selection
+// a button also clicks when Space is released, which would undo the selection, or press it besides pausing
 document.addEventListener("keyup", event => {
-  if (event.key === " " && document.activeElement.hasAttribute("aria-pressed")) event.preventDefault();
+  if (event.key === " " && (spacePauses || document.activeElement.hasAttribute("aria-pressed"))) event.preventDefault();
 });
 
 window.addEventListener("pywebviewready", async () => {

@@ -33,6 +33,12 @@ def vlc():
 
 
 @pytest.fixture(autouse=True)
+def own_config(monkeypatch, tmp_path):
+    """Never the settings of whoever runs the tests: they could fail on them, or write over them."""
+    monkeypatch.setattr("megam.config.DEFAULT_PATH", str(tmp_path / "config.toml"))
+
+
+@pytest.fixture(autouse=True)
 def english(monkeypatch):
     """Tests read the window's messages; the computer running them may speak anything."""
     monkeypatch.setattr("megam.gui.i18n.system_language", lambda: "en")

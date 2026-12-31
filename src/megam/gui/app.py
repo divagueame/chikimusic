@@ -1,6 +1,7 @@
 """The window. All it does is show the page with the `Api` behind it."""
 
 import os
+import subprocess
 import sys
 from functools import partial
 from pathlib import Path
@@ -77,15 +78,24 @@ def quit_now(code: int = 0) -> None:
     os._exit(code)
 
 
+def alert(text: str) -> None:
+    """A box to read and close: there is no window to say it in."""
+    if sys.platform == "win32":
+        import ctypes
+
+        ctypes.windll.user32.MessageBoxW(None, text, NAME, 0x40)
+    elif sys.platform == "darwin":
+        script = f'display alert "{NAME}" message (item 1 of argv)'  # the text as an argument, never in the script
+        subprocess.run(["osascript", "-e", "on run argv", "-e", script, "-e", "end run", text], check=False, capture_output=True)
+
+
 def run(config: Config) -> None:
     held = only_one(config.db_path)
     if not held:
         said = Translator(config.language)("It is already open.")
         notify_desktop(said)
         if sys.platform == "win32":  # which has no such notification yet
-            import ctypes
-
-            ctypes.windll.user32.MessageBoxW(None, said, NAME, 0x40)
+            alert(said)
         print("ChikiMusic is already open")
         return
     api = Api(config)

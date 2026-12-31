@@ -79,3 +79,13 @@ def test_settings_saved_at_the_same_time_are_all_kept(tmp_path):
         for n in range(20):
             list(pool.map(lambda name: save({name: str(n)}, env), names))
             assert {getattr(load(env), name) for name in names} == {str(n)}
+
+
+def test_a_setting_of_a_newer_version_does_not_keep_the_window_from_opening(tmp_path):
+    env = {"MEGAM_CONFIG": str(tmp_path / "c.toml")}
+    (tmp_path / "c.toml").write_text('quality = "small"\nfrom_the_future = "yes"\n')
+    assert load(env, must_exist=False).quality == "small"
+    save({"quality": "best"}, env)
+    assert "from_the_future" in (tmp_path / "c.toml").read_text()  # kept for that version
+    with pytest.raises(ConfigError, match="from_the_future"):  # on the command line it is a typo
+        load(env)

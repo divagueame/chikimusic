@@ -1,8 +1,11 @@
 from unittest.mock import MagicMock
 from megam.gui import app
 from megam.config import Config
+import os
 import plistlib
+import runpy
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -57,3 +60,26 @@ def test_the_player_is_stopped_on_close_only_where_it_outlives_the_window(tmp_pa
     monkeypatch.setattr(app.os, "_exit", lambda code: None)
     app.run(Config(tmp_path / "music", tmp_path / "m.db"))
     assert closed.__iadd__.call_count == stops
+
+
+@pytest.mark.parametrize("wrong, said", [("quality = 'best", "config.toml"), ("", "the database is locked")])
+def test_what_keeps_the_packaged_app_from_opening_is_shown(tmp_path, monkeypatch, wrong, said):
+    from megam.gui import app
+
+    settings, shown = tmp_path / "config.toml", []
+    settings.write_text(wrong, encoding="utf-8")
+    for name, value in {"MEGAM_CONFIG": settings, "HOME": tmp_path, "LOCALAPPDATA": tmp_path}.items():
+        monkeypatch.setenv(name, str(value))
+    monkeypatch.setenv("PATH", os.environ["PATH"])  # the app puts its own before it
+    monkeypatch.setattr(sys, "argv", ["ChikiMusic"])
+    for stream in ("stdout", "stderr"):
+        monkeypatch.setattr(sys, stream, getattr(sys, stream))  # they go to the log
+
+    def locked(config):
+        raise OSError("the database is locked")
+
+    monkeypatch.setattr(app, "run", locked)
+    monkeypatch.setattr(app, "alert", shown.append)
+    with pytest.raises(SystemExit) as ended:
+        runpy.run_path(str(Path(__file__).parents[1] / "packaging" / "main.py"))
+    assert ended.value.code == 1 and len(shown) == 1 and said in shown[0]

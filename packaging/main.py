@@ -4,6 +4,7 @@ import os
 import shutil
 import sys
 import tempfile
+import traceback
 from pathlib import Path
 
 BUNDLE = Path(getattr(sys, "_MEIPASS", "."))
@@ -12,8 +13,7 @@ os.environ["PATH"] = f"{BUNDLE / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"
 
 from megam import __version__  # noqa: E402
 from megam import config as settings  # noqa: E402
-from megam.gui.api import notify_desktop  # noqa: E402
-from megam.gui.app import create, quit_now, run  # noqa: E402
+from megam.gui.app import alert, create, quit_now, run  # noqa: E402
 
 
 def log_file() -> Path:
@@ -84,8 +84,9 @@ def main() -> int:
         return selftest()
     try:
         run(settings.load(must_exist=False))
-    except settings.ConfigError as error:
-        notify_desktop(str(error))
+    except Exception as error:  # without a console nor a window, it would just not open
+        traceback.print_exc()
+        alert(str(error) or type(error).__name__)
         return 1
     return 0
 

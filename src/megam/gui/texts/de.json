@@ -87,6 +87,8 @@
  "Settings": "Einstellungen",
  "Language": "Sprache",
  "Music folder": "Musikordner",
+ "Choose…": "Auswählen…",
+ "This folder cannot be used: {folder}": "Dieser Ordner kann nicht verwendet werden: {folder}",
  "Phone address": "Adresse des Handys",
  "Where do I find this?": "Wo finde ich das?",
  "Put your iPhone and this computer on the same Wi-Fi.": "iPhone und Computer ins selbe WLAN bringen.",

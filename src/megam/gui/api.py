@@ -33,6 +33,7 @@ from megam.adapters.awake import awake
 from megam.adapters.deezer import DeezerCatalog, artist_photo
 from megam.adapters.musicbrainz import MetadataError
 from megam.adapters.tags import TagError, audio_length, read_cover
+from megam.adapters.vlc import DeviceError
 from megam.cli import common
 from megam.config import Config
 from megam.db.store import Store
@@ -49,6 +50,7 @@ _COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
 _JPEG = "data:image/jpeg;base64,"  # how the page hands over a background picture, and gets it back
 BLUR, VEIL = (0, 20, 3), (30, 95, 70)  # of the picture: least, most, and at first
 PAUSE = 30 * 60  # seconds to leave YouTube alone once it refuses
+PHONE_GONE = "Phone not reachable: open VLC and turn on WiFi Sharing"
 RESUMES = 3  # times a copy cut short goes on by itself without an album getting there
 SETTLED = 8  # seconds the phone answers before that: VLC has just been opened
 SOON = 2 * 60  # seconds until looking whether there is internet or room again
@@ -123,6 +125,17 @@ def notify_desktop(text: str) -> None:
         subprocess.run(command, check=False, capture_output=True)
 
 
+def _usable(folder: Path) -> bool:
+    if not folder.is_absolute():
+        return False
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryFile(dir=folder):
+            return True
+    except OSError:
+        return False
+
+
 class _Halted(SourceBlocked):
     """Nothing can be downloaded for now, whatever the song. Says why, to be translated."""
 
@@ -177,6 +190,8 @@ def _task(method):
             if not isinstance(error.__cause__, OSError) or _online():  # it answered, so there is internet
                 raise
             raise RuntimeError(self._t("There is no internet connection.")) from error
+        except DeviceError as error:
+            raise RuntimeError(self._why(error)) from error
         finally:
             self._busy.release()
 
@@ -359,7 +374,8 @@ class Api:
         self._update_file = config.db_path.with_suffix(".update.json")
         self._picture_file = config.db_path.with_suffix(".background.jpg")  # a copy, not the user's file
         self._latest_release = releases.latest
-        self._updater, self._close = updater, lambda: None  # `run` tells how to close the window
+        # `run` tells how to close the window, and how to ask for a folder over it
+        self._updater, self._close, self._ask_folder = updater, lambda: None, lambda start: None
         self._updating = None  # {"done", "total" in bytes, "ready", "error"} once asked for
         library.forget_removed(config.library_dir)
         self._tidy()
@@ -587,6 +603,12 @@ class Api:
         return self.settings()
 
     @_task
+    def choose_folder(self) -> str:
+        """A folder chosen in the system's own window; "" if it was closed."""
+        found = self._ask_folder(str(self._config.library_dir))
+        return found[0] if found else ""
+
+    @_task
     def save_settings(
         self,
         library_dir: str,
@@ -610,11 +632,13 @@ class Api:
             "language": language if language in LANGUAGES else "",
             "theme": theme if theme in THEMES else "",
         }
+        before, folder = self._config.library_dir, Path(values["library_dir"] or Config.library_dir).expanduser()
+        if folder != before and not _usable(folder):  # the one there may be on a disk not plugged in now
+            raise RuntimeError(self._t("This folder cannot be used: {folder}", folder=folder))
         settings.save(values)
-        before = self._config.library_dir
         self._config = replace(
             self._config,
-            library_dir=Path(values["library_dir"] or Config.library_dir).expanduser(),
+            library_dir=folder,
             phone_host=values["phone_host"] or None,
             quality=values["quality"],
             auto_copy=values["auto_copy"] or "no",
@@ -1783,7 +1807,10 @@ class Api:
             raise RuntimeError(self._t("Wait for the downloads to finish first."))
 
     def _check_on_phone(self, store: Store, keys: set) -> None:
-        listed = {f.path for f in self._make_device(self._config).list_files()}
+        try:
+            listed = {f.path for f in self._make_device(self._config).list_files()}
+        except DeviceError as error:
+            raise RuntimeError(self._why(error)) from error
         there = {f.track_id for f in store.files("phone") if f.path in listed}
         for h in library.holdings(store):
             if (match_key(h.artist), match_key(h.album)) in keys and any(f.track_id not in there for f in h.files):
@@ -1833,6 +1860,12 @@ class Api:
             _write_bytes(kept, data)  # empty too: an artist with no photo is not asked about again
         return _picture_url(data) if data else ""
 
+    def _why(self, error: Exception) -> str:
+        """What went wrong with the phone, for the user; the details go to the log."""
+        log.warning("phone: %s", error)
+        gone = isinstance(error, DeviceError) and error.__cause__ and not isinstance(error.__cause__, urllib.error.HTTPError)
+        return self._t(PHONE_GONE) if gone else str(error)
+
     def _copy(self, pairs: list, one) -> dict:
         """Run `one(store, device, artist, album, progress)` for each album."""
         device = self._make_device(self._config)
@@ -1851,12 +1884,14 @@ class Api:
                 try:
                     report = one(store, device, artist, album, progress)
                 except Exception as error:  # the phone is gone: the next albums would only wait for it
-                    failed.append(str(error))
+                    failed.append(self._why(error))
                     break
                 copied += len(report.verified)
-                failed += [f"{name}: {reason}" for name, reason in report.kept]
                 if report.kept and not device.is_online():
+                    log.warning("phone: %s", report.kept)
+                    failed.append(self._t(PHONE_GONE))  # its songs are tried again, so not one by one
                     break
+                failed += [f"{name}: {reason}" for name, reason in report.kept]
                 self._done_with([pairs[number - 1]])
                 self._resumes = 0
         return {"copied": copied, "failed": failed}
@@ -1923,7 +1958,7 @@ class Api:
             if self._cancel.is_set():  # stopped on purpose, so nothing is to start again by itself
                 self.forget_copy()
         except Exception as error:
-            result = {"copied": 0, "failed": [str(error)]}
+            result = {"copied": 0, "failed": [self._why(error)]}
         if not result["copied"] and not result["failed"]:
             result = None  # there was nothing to copy, so nothing to say
         self._copy_status = {"running": False, "to": to, "text": "", "done": 0, "total": 0, "result": result}

@@ -1551,6 +1551,10 @@ $("suspects").onclick = async () => {
 };
 $("update").onclick = () => { $("more").open = false; updateDownloader(); };
 $("folder").onclick = () => api().open_folder();
+$("choose-folder").onclick = async () => {
+  const chosen = await api().choose_folder();
+  if (chosen) $("library-dir").value = chosen;  // kept by Save, like the rest
+};
 
 // -- settings --
 

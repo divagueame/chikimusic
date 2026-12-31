@@ -23,10 +23,10 @@ def _id(ref: str) -> str:
 def _artist(a: dict) -> Artist:
     return Artist(
         a["name"],
-        disambiguation=f"Deezer, {a.get('nb_fan', 0)} fans",
+        disambiguation=f"Deezer, {a.get('nb_fan') or 0} fans",
         ref=f"dz:{a['id']}",
-        picture=a.get("picture_medium", ""),
-        fans=a.get("nb_fan", 0),
+        picture=a.get("picture_medium") or "",
+        fans=a.get("nb_fan") or 0,
     )
 
 
@@ -80,7 +80,7 @@ class DeezerCatalog:
     def search_artists(self, query: str) -> list[Artist]:
         body = self._get(f"{API}search/artist?{urlencode({'q': query, 'limit': 10})}")
         # empty namesakes would only make a choice ambiguous
-        return [_artist(a) for a in body.get("data", []) if a.get("nb_album", 1)]
+        return [_artist(a) for a in body.get("data", []) if a.get("nb_album", 1) and a["name"]]
 
     def artists_of_album(self, text: str) -> list[Artist]:
         """Those with an album whose artist and title have every word of `text`; the title is the note."""
@@ -106,22 +106,34 @@ class DeezerCatalog:
             Album(
                 artist,
                 a["title"],
-                int(a["release_date"][:4]) if a.get("release_date") else None,
+                int((a.get("release_date") or "0")[:4]) or None,
                 "EP" if a["record_type"] == "ep" else "Album",
                 ref=f"dz:{a['id']}",
-                picture=a.get("cover_medium", ""),
-                fans=a.get("fans", 0),
+                picture=a.get("cover_medium") or "",
+                fans=a.get("fans") or 0,
                 released=a.get("release_date") or "",
             )
             for a in found
-            if a.get("record_type") in kinds
+            if a.get("record_type") in kinds and a.get("title")
         ]
         # the same one is sometimes listed twice: the better known stays
         once = {(match_key(a.title), a.year, a.type): a for a in sorted(albums, key=lambda a: a.fans)}
         return sorted(once.values(), key=lambda a: (a.year is None, a.year, a.title))
 
     def tracks(self, album: Album) -> list[Track]:
-        return [
-            Track(t["title"], t["track_position"], t.get("disk_number", 1), t.get("duration"))
-            for t in self._list(f"album/{_id(album.ref)}/tracks")
+        listed = [
+            Track(t["title"], t.get("track_position") or n, t.get("disk_number") or 1, t.get("duration") or None)
+            for n, t in enumerate(self._list(f"album/{_id(album.ref)}/tracks"), 1)
         ]
+        # some albums list each song twice; it would then be missing once
+        once: dict[tuple, Track] = {}
+        for track in listed:
+            once.setdefault((track.disc, track.number, match_key(track.title)), track)
+        listed = list(once.values())
+        found: dict[tuple[int, int], Track] = {}
+        for track in listed:
+            if (track.disc, track.number) in found:
+                last = max(t.number for t in listed if t.disc == track.disc)
+                track = replace(track, number=max(last, *(n for d, n in found if d == track.disc)) + 1)
+            found[track.disc, track.number] = track
+        return list(found.values())

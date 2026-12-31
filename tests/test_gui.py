@@ -21,6 +21,7 @@ from megam.domain.models import Album, Artist, Candidate, SourceBlocked, SourceT
 from megam.gui import api as gui_api
 from megam.gui.api import Api
 from megam.gui.app import page
+from megam.gui.i18n import Translator
 from megam.usecases import phone
 from tests.fakes import FakeCover, FakeDevice, FakeMetadata
 from tests.test_tui import ALBUM, ARTIST, Source, Track
@@ -47,6 +48,12 @@ def make(tmp_path, make_audio, vlc=None, opened=None, tracks=("One",), told=None
 
 def missing_of(api, ident):
     return [s for s in api.songs(ident) if s["state"] == "missing"]
+
+
+@pytest.fixture(autouse=True)
+def home(tmp_path, monkeypatch):
+    """Saving the settings tries the music folder, which is in the home folder unless said."""
+    monkeypatch.setenv("USERPROFILE" if sys.platform == "win32" else "HOME", str(tmp_path / "home"))
 
 
 def finish(api):
@@ -112,6 +119,8 @@ def test_only_one_lookup_at_a_time(tmp_path, make_audio):
     api._busy.acquire()
     with pytest.raises(RuntimeError, match="wait"):
         api.artists("A")
+    with pytest.raises(RuntimeError, match="wait"):
+        api.save_settings("", "", False)
 
 
 def test_settings_are_saved_beside_the_others(tmp_path, make_audio, monkeypatch):
@@ -119,11 +128,12 @@ def test_settings_are_saved_beside_the_others(tmp_path, make_audio, monkeypatch)
     path.write_text('contact = "me"\nphone_host = "old"\n')
     monkeypatch.setenv("MEGAM_CONFIG", str(path))
     api = make(tmp_path, make_audio)
-    shown = api.save_settings('~/My "music"', "", True)
+    folder = "My music" if sys.platform == "win32" else 'My "music"'
+    shown = api.save_settings(f"~/{folder}", "", True)
     assert shown["small"] and shown["phone_host"] == ""
     saved = settings.load({"MEGAM_CONFIG": str(path)})
     assert saved.contact == "me" and saved.phone_host is None
-    assert saved.library_dir == Path.home() / 'My "music"'
+    assert saved.library_dir == tmp_path / "home" / folder
 
 
 def test_the_theme_is_kept_and_an_unknown_one_ignored(tmp_path, make_audio, monkeypatch):
@@ -1113,6 +1123,8 @@ def test_an_album_the_phone_left_in_the_middle_of_is_continued_too(tmp_path, mak
     api._phone_busy.acquire()
     api._run_copy("phone", [["A", "One"], ["A", "Two"]], True, one)
     assert tried == ["One"] and api.status()["copy"]["left"] == 2
+    assert api.status()["copy"]["result"] == {
+        "copied": 1, "failed": ["Phone not reachable: open VLC and turn on WiFi Sharing"]}  # not song by song
 
 
 def test_an_automatic_copy_does_not_forget_the_unfinished_one(tmp_path, make_audio, monkeypatch):
@@ -2588,3 +2600,34 @@ def test_a_copy_that_cannot_be_written_down_lets_go_of_the_phone(tmp_path, make_
     api.to_phone([["A", "One"]], True)
     finish(api)
     assert not api._phone_busy.locked() and "No space" in api.status()["copy"]["result"]["failed"][0]
+
+
+def test_the_music_folder_is_chosen_from_the_disk_and_must_be_usable(tmp_path, make_audio, monkeypatch):
+    monkeypatch.setenv("MEGAM_CONFIG", str(tmp_path / "c.toml"))
+    api = make(tmp_path, make_audio)
+    asked = []
+    api._ask_folder = lambda start: asked.append(start) or ("/chosen",)
+    assert api.choose_folder() == "/chosen" and asked == [str(api._config.library_dir)]
+    api._ask_folder = lambda start: None  # closed without choosing
+    assert api.choose_folder() == ""
+    before = api._config.library_dir
+    (tmp_path / "file").write_text("")
+    for unusable in ("music", str(tmp_path / "file" / "music")):
+        with pytest.raises(RuntimeError, match="cannot be used"):
+            api.save_settings(unusable, "", False)
+        assert api._config.library_dir == before and not (tmp_path / "c.toml").exists()
+    assert api.save_settings(str(tmp_path / "new" / "music"), "", False)["library_dir"].endswith("music")
+
+
+def test_a_phone_that_does_not_answer_is_said_in_the_language_of_the_window(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    api._config = replace(api._config, phone_host="127.0.0.1:9", language="es")
+    api._make_device = lambda config: Vlc(config.phone_host)
+    api._t = Translator("es")
+    api.to_phone([["A", "One"]], True)
+    finish(api)
+    assert api.status()["copy"]["result"]["failed"] == ["Teléfono no disponible: abre VLC y activa Compartir por WiFi"]
+    for task in (api.sync, lambda: api.remove_files([["A", "One"]], True)):
+        with pytest.raises(RuntimeError, match="Teléfono no disponible"):
+            task()
+    assert not api._phone_busy.locked()

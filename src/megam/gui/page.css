@@ -7,7 +7,7 @@
   --dim: light-dark(#6b6b7b, #9a9aab);
   --accent: #8b5cf6;
   --accent2: #ec4899;
-  --good: #22c55e;
+  --good: light-dark(#1a7f37, #22c55e);
   --on-accent: #fff;  /* text on an accent; the custom theme may need it dark */
 }
 /* the other themes; each follows the computer's light or dark, but Paper is always light */
@@ -188,7 +188,7 @@ dialog div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18p
   border-radius: 12px; background: var(--card); }
 .entry.todo > .row { border: 0; background: none; outline-offset: -4px; }
 .choices { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 14px 12px; }
-#settings #folder { float: right; padding: 0 4px; }
+#settings #folder, #settings #choose-folder { float: right; padding: 0 4px; }
 .compare { display: grid; grid-template-columns: max-content 1fr max-content; gap: 10px 14px; align-items: baseline; }
 .compare .label { min-width: 74px; color: var(--accent); font-weight: 600; }
 .compare .what { display: flex; flex-direction: column; min-width: 0; }

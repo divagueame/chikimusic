@@ -102,6 +102,7 @@ def run(config: Config) -> None:
     window = create(api)
     window.events.closing += api.note_player  # the song and the point, for next time
     api._close = window.destroy
+    api._ask_folder = lambda start: window.create_file_dialog(webview.FileDialog.FOLDER, directory=start)
     if sys.platform == "win32":
         api._start_player = partial(PagePlayer, window)
     else:  # on Windows the sound goes with the window, and stopping would call into it as it closes

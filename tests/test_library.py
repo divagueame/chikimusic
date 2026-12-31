@@ -181,10 +181,12 @@ def test_old_half_downloads_are_removed_and_recent_ones_kept(env):
         (parts / name).mkdir(parents=True)
         (parts / name / "x.m4a.part").write_bytes(b"half")
     (parts / "empty").mkdir()
+    importing = env.library / ".tmp" / "9-song.m4a"  # keeps the date of the song it is a copy of
+    importing.write_bytes(b"song")
     long_ago = (time.time() - 8 * 86400,) * 2
-    for path in (parts / "old" / "x.m4a.part", parts / "old", parts / "empty"):
+    for path in (parts / "old" / "x.m4a.part", parts / "old", parts / "empty", importing):
         os.utime(path, long_ago)
     library.tidy(env.store, env.library)
     library.tidy(env.store, env.library / "unplugged")
     left = {str(p.relative_to(parts)) for p in parts.rglob("*") if p.is_file()}
-    assert left == {str(Path("new") / "x.m4a.part")} and not (parts / "empty").exists()
+    assert left == {str(Path("new") / "x.m4a.part")} and not (parts / "empty").exists() and importing.exists()

@@ -343,7 +343,7 @@ def tidy(store: Store, library: Path) -> None:
                 break
             folder = folder.parent
     before = time.time() - 7 * 86400  # half downloads nobody went on with
-    for path in sorted((library / ".tmp").rglob("*"), reverse=True):  # what a folder has, before it
+    for path in sorted((library / ".tmp" / ".part").rglob("*"), reverse=True):  # what a folder has, before it
         try:
             if path.stat().st_mtime < before:
                 path.rmdir() if path.is_dir() else path.unlink()

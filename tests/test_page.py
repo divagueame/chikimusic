@@ -860,3 +860,11 @@ def test_the_album_searched_for_comes_first(drive):
         note([...document.querySelectorAll("#content .card b")].map(b => b.textContent).join());
     """
     assert drive(steps) == ["Z,X,Y"]
+
+
+def test_nothing_fails_in_silence(drive):
+    steps = """
+        fake.open_folder = async () => { throw new Error("no such folder"); };
+        at("go-settings").click(); await wait(); at("folder").click(); await wait(); note(at("status").textContent);
+    """
+    assert drive(steps)[-1] == "Something went wrong: no such folder"

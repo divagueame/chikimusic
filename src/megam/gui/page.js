@@ -43,6 +43,8 @@ const image = (url, cls) => url
   : el("span", { className: cls });
 
 const say = text => { $("status").textContent = text; };
+// what no one expected to fail is still said
+addEventListener("unhandledrejection", ({ reason }) => say(t("Something went wrong: {error}", { error: reason?.message ?? reason })));
 
 // a square with the album's initial until its cover arrives; asked for once
 const covers = new Map();

@@ -1674,6 +1674,9 @@ class Api:
             if not self._player:
                 return
             if (code := self._player.poll()) is None:
+                at = getattr(self._player, "at", None)  # the page knows; our clock runs on while Windows sleeps
+                if at is not None and self._paused_at is None:
+                    self._since = time.monotonic() - at
                 quiet = self._paused_at is None and self._quiet_from is not None
                 if not quiet or time.monotonic() - self._since < self._quiet_from:
                     if abs(self._elapsed() - self._kept_at) >= KEEP_EVERY:  # should the app be killed

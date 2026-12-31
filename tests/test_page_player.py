@@ -9,12 +9,12 @@ class Window:
     """Keeps the scripts it is given; `over` is what the page says when asked if the song ended."""
 
     def __init__(self):
-        self.scripts, self.over = [], False
+        self.scripts, self.over, self.at = [], False, 0
         self.events = type("Events", (), {"closed": threading.Event()})()
 
     def evaluate_js(self, script):
         self.scripts.append(script)
-        return self.over if "audio.ended" in script else None
+        return [self.over, self.at] if "audio.ended" in script else None
 
 
 def test_the_play_bar_drives_the_page(tmp_path, make_audio):
@@ -47,6 +47,24 @@ def test_the_play_bar_drives_the_page(tmp_path, make_audio):
     api.stop()
     assert "removeAttribute('src')" in window.scripts[-1]
     assert api.status()["player"] is None
+
+
+def test_after_the_computer_slept_the_song_goes_on_where_it_is(tmp_path, make_audio, monkeypatch):
+    api, _ = fetch_two_songs(tmp_path, make_audio, [video("Two", "A - Topic")])
+    window, clock = Window(), [1000.0]
+    api._start_player = lambda *a: PagePlayer(window, *a)
+    monkeypatch.setattr("megam.gui.api.time.monotonic", lambda: clock[0])
+    monkeypatch.setattr("megam.gui.api._sound_end", lambda path: 180)  # silence from there on
+    first = api.songs(api.status()["items"][0]["id"])[0]["id"]
+    api.play(first)
+    window.at = 42.0
+    clock[0] += 3600  # Windows counts the sleep, the song does not
+    api._advance()
+    assert api._playing() == first and api._elapsed() == 42
+    window.at = 181.0
+    api._advance()
+    assert api._playing() != first
+    api.stop()
 
 
 def test_every_format_of_the_library_has_its_type():

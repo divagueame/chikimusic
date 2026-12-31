@@ -15,7 +15,7 @@ TYPES = {".m4a": "audio/mp4", ".mp3": "audio/mpeg", ".opus": "audio/ogg", ".ogg"
 
 class PagePlayer:
     def __init__(self, window, path: Path, start: float = 0, volume: float = 1):
-        self._window = window
+        self._window, self.at = window, None  # seconds into the song, as the page said last
         # the song travels inside the script: the page has no access to the disk, and nothing is served
         data = base64.b64encode(path.read_bytes()).decode("ascii")
         source = f"data:{TYPES.get(path.suffix.lower(), 'audio/mp4')};base64,{data}"
@@ -54,5 +54,8 @@ class PagePlayer:
 
     def poll(self) -> int | None:
         """None while there is a song to go on with, as with a process still running; 1 if it failed."""
-        over = self._run("const audio = window.megamAudio; return audio?.error ? 'failed' : !audio || audio.ended;")
+        over, self.at = self._run(
+            "const audio = window.megamAudio;"
+            "return [audio?.error ? 'failed' : !audio || audio.ended, audio?.currentTime ?? null];"
+        ) or (True, None)
         return None if over is False else 1 if over == "failed" else 0

@@ -16,13 +16,13 @@ NOISE |= set(same_alphabet(" ".join(NOISE))[0].split())  # as compared with othe
 # a different recording, unless the track or album says so itself
 _VERSIONS = set("live remix instrumental karaoke cover acoustic demo".split())
 _ELSEWHERE = {
-    "live": r"\b(наживо|вживу|живьем|живьём|концерт)\b|(?<!ド)ライブ(?!ラ)", "remix": r"\bremixes\b|\bрем[іи]кс\b|リミックス",
+    "live": r"\b(наживо|вживу|живьем|живьём|концерт)\b|(?<!ド)ライブ(?!ラ)", "remix": r"\b(remixes|rmx)\b|\bрем[іи]кс\b|リミックス",
     "karaoke": r"\bкараоке\b|カラオケ", "cover": r"\bкавер\b|カバー", "instrumental": r"\binstrumentals\b|\b[іи]нструментал\b",
     "acoustic": r"\b(acoustique|acustic[oa]|akustik|akustisch|акустик\w*|акустичн\w*)\b",
     "sped up": r"\b(sped up|speed up|nightcore)\b", "slowed": r"\bslowed\b",
 }
 _LIVE = re.compile(  # as `match_key` writes it
-    r"\b(live|unplugged|tour|(en|dal|ao|al) vivo|en direct[oe]?|en concierto|en concert|in concerto)\b"
+    r"\b(live|unplugged|tour|directo(?! al?\b)|(en|dal|ao|al) vivo|en direct[oe]?|en concierto|en concert|in concerto)\b"
 )
 MAX_SECONDS_OFF = 30
 SAME_LENGTH = 2.5  # seconds: hardly two recordings of a song are this alike
@@ -31,6 +31,8 @@ CLOSE = 0.8  # title and length near enough to take without asking
 _ASIDE = re.compile(
     r"\s*[\(\[](feat|ft|featuring|with)\b[^\)\]]*[\)\]]"
     r"|\s*[\(\[][^\)\]]*remaster[^\)\]]*[\)\]]"
+    r"|\s*[\(\[]((album|studio) version|version (album|studio)|explicit)\b(?![^\)\]]*(edited|clean))[^\)\]]*[\)\]]"
+    r"|\s*[\(\[]from\s[^\)\]]*(soundtrack|motion picture)[^\)\]]*[\)\]]"
     r"|\s-\s(\d{4}\s)?remaster(ed)?(\s\d{4})?$"
     r"|\s(feat|ft)\.\s.*$",
     re.I,

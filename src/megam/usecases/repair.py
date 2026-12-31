@@ -16,6 +16,7 @@ _ABOUT = {"tutorial", "lesson", "reaction", "reaccion"}  # videos about a song
 # what a video often leaves out of its title; the rest (part 2, instrumental) is another recording
 _UNSAID = {"live", "vivo", "directo", "demo", "unplugged", "bonus", "edit"}
 _TELLING = {"instrumental", "karaoke", "version", "part", "remix", "cover", "acoustic"}
+_NO_SUBTITLE = _UNSAID | _TELLING | {"mix", "reprise", "radio", "extended", "intro", "outro", "interlude"}
 
 
 def _asides(title: str) -> list[set[str]]:
@@ -31,6 +32,11 @@ def _same_asides(title: str, video: str) -> bool:
     return all(any(a <= b for a in said) or b <= NOISE for b in theirs) and all(
         a & _UNSAID and not a & _TELLING for a in unsaid
     )
+
+
+def _subtitled(title: str) -> bool:
+    """Its brackets are more of the title, not which recording it is: (à ton étoile), (The Tale Part 2)."""
+    return not any(a & _NO_SUBTITLE - ({"part"} if len(a) > 2 else set()) for a in _asides(title))
 
 
 def _score(album: Album, track: Track, video: Candidate) -> float:
@@ -109,7 +115,13 @@ def _surely(album: Album, track: Track, video: Candidate) -> bool:
         return not said & _TELLING - {"cover"} and not other_versions(album, track, video) - {"cover"}
     # the album says "(live)" or "(demo)" and the video does not; never the other way round
     bare = without_brackets(track.title)
-    if off > SAME_LENGTH or bare == track.title or not _same_asides(track.title, video.title):
+    if off > SAME_LENGTH or bare == track.title:
+        return False
+    if own(album, video) and _subtitled(track.title) and not versions(track.title):
+        said = match_key(video.title)
+        if match_key(bare) in (said, re.sub(r"^\d\d? ", "", said)):  # "09 Song", as on the record
+            return True
+    if not _same_asides(track.title, video.title):
         return False
     trusted = _named(album, video) or match_key(video.channel).endswith(" topic")
     return trusted and _score(album, replace(track, title=bare), plain) >= SURE  # the very title

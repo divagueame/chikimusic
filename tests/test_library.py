@@ -130,3 +130,42 @@ def test_quality_is_shown_as_a_range():
 
     assert _quality_range(["mp3 80k", "mp3 48k", "aac"]) == "aac, mp3 48-80k"
     assert _quality_range(["aac 128k"]) == "aac 128k"
+
+
+def test_a_good_copy_takes_the_place_of_a_damaged_one(env, monkeypatch):
+    env.audio("old/a/1.mp3", Tags("A", "B", "One", 1))
+    env.audio("old/b/1.mp3", Tags("A", "B", "One", 1))
+    real, seen = library.write_tags, []
+
+    def write(path, tags, art):
+        seen.append(path)
+        if len(seen) == 1:
+            raise TagError("damaged")
+        real(path, tags, art)
+
+    monkeypatch.setattr(library, "write_tags", write)
+    report = import_folder(env.store, env.library, env.old, apply=True)
+    assert (len(report.copies), len(report.skipped), report.owned) == (1, 1, [])
+
+
+def test_a_file_that_may_not_be_written_is_imported_all_the_same(env):
+    env.audio("old/1.mp3", Tags("A", "B", "One", 1)).chmod(0o444)  # from a CD, say
+    report = import_folder(env.store, env.library, env.old, apply=True)
+    assert len(report.copies) == 1 and not report.skipped
+
+
+@pytest.mark.parametrize("breaks", ["copy", "record"])
+def test_a_failed_copy_leaves_nothing_behind(env, monkeypatch, breaks):
+    env.audio("old/1.mp3", Tags("A", "B", "One", 1))
+
+    def cut_short(source, target):
+        target.write_bytes(b"half")
+        raise OSError("No space left on device")
+
+    def fails(path):
+        raise TagError("unreadable")
+
+    monkeypatch.setattr(library.shutil, "copy2", cut_short) if breaks == "copy" else monkeypatch.setattr(library, "audio_info", fails)
+    report = import_folder(env.store, env.library, env.old, apply=True)
+    assert len(report.skipped) == 1 and not report.copies
+    assert not [p for p in env.library.rglob("*") if p.is_file()]

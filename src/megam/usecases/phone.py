@@ -64,13 +64,24 @@ _APP_FOLDER = re.compile(r"(?<=/Application/)[0-9A-Fa-f-]{36}(?=/)")
 
 
 def _list(store: Store, device: Device) -> list[RemoteFile]:
-    """The phone's files. iOS can move an updated VLC to a folder with another id: the records follow."""
+    """The phone's files. iOS can move an updated VLC to a folder with another id: the records follow.
+
+    The sizes are compared, as it can also be another phone."""
     listed = device.list_files()
     paths, known = {f.path for f in listed}, {f.path: f for f in store.files("phone")}
-    moved = {_APP_FOLDER.sub("", path): path for path in paths - known.keys()}
-    for path in known.keys() - paths:
-        if now := moved.pop(_APP_FOLDER.sub("", path), None):
-            store.set_file_path(known[path].id, now)
+    new = {_APP_FOLDER.sub("", f.path): f for f in listed if f.path not in known}
+    pairs = [(known[path], new[place]) for path in known.keys() - paths if (place := _APP_FOLDER.sub("", path)) in new]
+
+    def same(pair) -> bool:
+        try:
+            return device.size(pair[1]) == pair[0].size
+        except Exception:  # it does not answer: `refresh` reads it again, or says so
+            return False
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for (record, file), is_same in zip(pairs, pool.map(same, pairs), strict=True):
+            if is_same:
+                store.set_file_path(record.id, file.path)
     return listed
 
 

@@ -253,5 +253,8 @@
  "Artists": "Виконавці",
  "Player": "Програвач",
  "Album details": "Про альбом",
- "Missing": "Бракує"
+ "Missing": "Бракує",
+ "Favourites": "Улюблене",
+ "Add to favourites": "Додати в улюблене",
+ "Remove from favourites": "Прибрати з улюбленого"
 }

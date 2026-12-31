@@ -76,7 +76,7 @@ def test_search_download_open_and_copy(tmp_path, make_audio, vlc):
     assert len(vlc.files) == 1 and list(opened[0].iterdir())
     row = api.library()[0]
     assert row.pop("phone_size") > 0
-    assert row == {"artist": "A", "album": "B [Deluxe]", "computer": 1, "phone": 1, "both": 1, "missing": 0, "songs": 1, "computer_size": 0,
+    assert row == {"artist": "A", "album": "B [Deluxe]", "liked": False, "computer": 1, "phone": 1, "both": 1, "missing": 0, "songs": 1, "computer_size": 0,
                    "computer_total": opened[0].joinpath("01 - One.m4a").stat().st_size}
     assert api.albums(0)[0]["have"] == ["computer", "phone"]
 
@@ -499,6 +499,35 @@ def test_with_no_last_song_one_by_chance_is_ready(tmp_path, make_audio, monkeypa
     assert Api(api._config).status()["playing"] == second
     api._songs[1][4].unlink()  # and no music at all
     assert Api(api._config).status()["player"] is None
+
+
+def test_favourite_songs_and_albums_are_kept_and_play_as_a_list(tmp_path, make_audio, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+    api, played, first, second = playing_two_songs(tmp_path, make_audio)
+    assert api.favourite_songs() == [] and not api.status()["player"]["liked"]
+    api.like_song(first)
+    api.like_song(second)
+    assert [s["id"] for s in api.favourite_songs()] == [second, first]  # the last liked first
+    assert api.status()["player"]["liked"] and all(s["liked"] for s in api.playlist()["songs"])
+
+    api.play(first, True)  # playing already: it goes on, and the favourites follow it
+    assert len(played) == 1 and api.status()["player"]["favourites"] and not api.status()["player"]["paused"]
+    assert [s["id"] for s in api.playlist()["songs"]] == [second, first]
+    assert api.status()["player"]["album"] != api.playlist()["album"] == "Favourites"  # its own album, for the cover
+    api.skip(1)
+    assert api.status()["playing"] == second
+
+    row = api.library()[0]
+    assert not row["liked"] and api.like_album(row["artist"], row["album"])
+    api.quit_player()
+    again = Api(api._config)  # the window opens again
+    again._start_player = lambda *a: Process(*a)
+    assert again.library()[0]["liked"] and again.status()["player"]["favourites"]
+    assert [s["id"] for s in again.favourite_songs()] == [second, first]
+    again.like_song(second)
+    assert not again.like_album(row["artist"], row["album"]) and not again.library()[0]["liked"]
+    api._songs[1][4].unlink()  # gone from the computer: not listed
+    assert again.favourite_songs() == []
 
 
 def sound(path, tone, silence):

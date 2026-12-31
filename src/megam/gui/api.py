@@ -283,7 +283,7 @@ class Api:
         self._make_cover, self._make_device = cover, device
         self._open, self._notify = open_folder, notify
         self._start_player, self._player = player, None  # the process making sound
-        self._songs, self._at, self._album = [], 0, ""  # (id, title, artist, seconds, path) of what plays
+        self._songs, self._at = [], 0  # (id, title, artist, seconds, path) of what plays
         self._since, self._paused_at = 0.0, None
         self._waiting, self._kept_at = None, 0  # where last time's song waits for Play; last point written
         self._order, self._failed = [], 0  # of `_songs`, as they play; songs in a row that would not
@@ -291,6 +291,10 @@ class Api:
         self._mode, self._volume = MODES[0], 100
         self._player_file = config.db_path.with_suffix(".player.json")
         self._player_lock = threading.RLock()
+        # apart from the database, which an older ChikiMusic could not open if it had a new table
+        self._favourites_file = config.db_path.with_suffix(".favourites.json")
+        self._favourites = {"songs": [], "albums": []}  # track ids, the last liked first; (artist, album)
+        self._from_favourites, self._album_names = False, {}  # what plays is that list; each song's album
         self._busy, self._cancel = threading.Lock(), threading.Event()
         self._metadata = None
         self._artists, self._albums = [], []  # the lists on screen
@@ -333,6 +337,10 @@ class Api:
             values = json.loads(self._copy_file.read_text(encoding="utf-8"))
             self._unfinished = {key: values[key] for key in self._unfinished}
             self._copy_status["to"] = self._unfinished["to"]
+        with suppress(OSError, ValueError, KeyError, TypeError):
+            values = json.loads(self._favourites_file.read_text(encoding="utf-8"))
+            self._favourites = {"songs": [int(i) for i in values["songs"]],
+                                "albums": [[str(artist), str(album)] for artist, album in values["albums"]]}
         last = None
         with suppress(OSError, ValueError, KeyError, TypeError):
             values = json.loads(self._player_file.read_text(encoding="utf-8"))
@@ -378,7 +386,10 @@ class Api:
                 track, point = last["track"], max(float(last["at"]), 0)
             else:
                 track, point = random.choice(here), 0
-            self._take_album(track)
+            if last and last.get("favourites") and track in self._favourites["songs"]:
+                self._take_favourites(track)
+            else:
+                self._take_album(track)
         except Exception:  # a database that will not open, a damaged note: an empty bar will do
             logging.getLogger(__name__).info("no song to put in the play bar", exc_info=True)
             return
@@ -1090,8 +1101,10 @@ class Api:
                 return "unwanted"
             return "missing" if track.id in missing else "waiting"
 
+        liked = set(self._favourites["songs"])
         rows = [
-            {"id": t.id, "number": t.number, "title": t.title, "seconds": t.duration, "state": state(t)}
+            {"id": t.id, "number": t.number, "title": t.title, "seconds": t.duration, "state": state(t),
+             "liked": t.id in liked}
             for t in tracks
         ]
         for row in rows:  # what the search found for it, if there was one: None when nothing good
@@ -1152,13 +1165,78 @@ class Api:
 
     # -- the play bar --
 
-    def play(self, track_id: int) -> None:
-        """Play a song and go on through its album; on the one playing, pause or go on."""
+    def like_song(self, track_id: int) -> None:
+        """Put the song among the favourites, or take it out."""
         with self._player_lock:
-            if self._playing() == track_id:
+            songs = self._favourites["songs"]
+            if track_id in songs:
+                songs.remove(track_id)
+            else:
+                songs.insert(0, track_id)
+            _write(self._favourites_file, self._favourites)
+
+    def like_album(self, artist: str, album: str) -> bool:
+        """Keep the album at the top of the Library, or let it go; whether it is kept now."""
+        key = match_key(artist), match_key(album)
+        with self._player_lock:
+            albums = self._favourites["albums"]
+            kept = [pair for pair in albums if (match_key(pair[0]), match_key(pair[1])) != key]
+            if liked := len(kept) == len(albums):
+                kept.append([artist, album])
+            self._favourites["albums"] = kept
+            _write(self._favourites_file, self._favourites)
+        return liked
+
+    def _favourite_tracks(self) -> list[tuple]:
+        """(track, its album, its file) of the favourite songs on this computer, the last liked first."""
+        with self._player_lock:
+            liked = list(self._favourites["songs"])
+        if not liked:
+            return []
+        found = []
+        with Store(self._config.db_path) as store:
+            paths = {f.track_id: self._config.library_dir / f.path for f in store.files("mac")}
+            for ident in liked:
+                if ident in paths and paths[ident].is_file() and (album := store.album_of(ident)):
+                    track = next(t for t in store.tracks(album.id) if t.id == ident)
+                    found.append((track, album, paths[ident]))
+        return found
+
+    def favourite_songs(self) -> list[dict]:
+        return [
+            {"id": track.id, "number": number, "title": track.title, "artist": album.artist.name,
+             "seconds": track.duration, "state": "have", "liked": True}
+            for number, (track, album, _) in enumerate(self._favourite_tracks(), 1)
+        ]
+
+    def play(self, track_id: int, favourites: bool = False) -> None:
+        """Play a song and go on through its album, or through the favourites; on the one playing,
+        pause or go on."""
+        take = self._take_favourites if favourites else self._take_album
+        with self._player_lock:
+            if self._playing() != track_id:
+                self._start(take(track_id))
+            elif favourites == self._from_favourites:
                 return self.pause()
-            self._start(self._take_album(track_id))
+            else:
+                take(track_id)  # the same song goes on, and another list follows it
             self._keep_player()
+
+    def _take_favourites(self, track_id: int) -> int:
+        """Put the favourites in the play bar; where the song is among them."""
+        found = self._favourite_tracks()
+        at = next((i for i, (track, _, _) in enumerate(found) if track.id == track_id), None)
+        if at is None:
+            raise RuntimeError(self._t("that song is not on this computer"))
+        for track, album, path in found:  # for the covers
+            self._art[match_key(album.artist.name), match_key(album.title)] = path
+        self._songs = [(track.id, track.title, album.artist.name, audio_length(path) or track.duration, path)
+                       for track, album, path in found]
+        self._album_names = {track.id: album.title for track, album, _ in found}
+        self._from_favourites = True
+        self._at, self._failed = at, 0
+        self._reorder(at)
+        return at
 
     def _take_album(self, track_id: int) -> int:
         """Put the song's album in the play bar; where the song is in it."""
@@ -1175,7 +1253,8 @@ class Api:
         at = next((i for i, song in enumerate(songs) if song[0] == track_id), None)
         if at is None:
             raise RuntimeError(self._t("that song is not on this computer"))
-        self._songs, self._album = songs, album.title
+        self._songs, self._from_favourites = songs, False
+        self._album_names = {song[0]: album.title for song in songs}
         self._art[match_key(album.artist.name), match_key(album.title)] = songs[at][4]
         self._at, self._failed = at, 0
         self._reorder(at)
@@ -1297,6 +1376,8 @@ class Api:
             if self._songs and (self._player or self._waiting is not None):
                 last = {"track": self._songs[self._at][0], "at": round(self._elapsed(), 1)}
             self._kept_at = last["at"] if last else 0
+            if last and self._from_favourites:
+                last["favourites"] = True
             _write(self._player_file, {"mode": self._mode, "volume": self._volume, "last": last})
 
     def note_player(self) -> None:
@@ -1311,11 +1392,15 @@ class Api:
                 self._player_lock.release()
 
     def playlist(self) -> dict:
-        """The songs of the album playing."""
+        """The songs of the list playing: an album, or the favourites."""
         with self._player_lock:
+            liked = set(self._favourites["songs"])
+            album = self._album_names[self._songs[0][0]] if self._songs else ""
             return {
-                "album": self._album if self._songs else "",
-                "songs": [{"id": i, "title": title, "seconds": s} for i, title, _, s, _ in self._songs],
+                "album": self._t("Favourites") if self._songs and self._from_favourites else album,
+                "favourites": self._from_favourites,
+                "songs": [{"id": i, "title": title, "artist": artist, "seconds": s, "liked": i in liked}
+                          for i, title, artist, s, _ in self._songs],
             }
 
     def skip(self, step: int) -> None:
@@ -1355,11 +1440,14 @@ class Api:
         with self._player_lock:
             if self._playing() is None:
                 return None
-            _, title, artist, seconds, _path = self._songs[self._at]
+            ident, title, artist, seconds, _path = self._songs[self._at]
             return {
+                "id": ident,
+                "liked": ident in self._favourites["songs"],
+                "favourites": self._from_favourites,
                 "title": title,
                 "artist": artist,
-                "album": self._album,
+                "album": self._album_names[ident],
                 "seconds": seconds,
                 "elapsed": int(self._elapsed()),
                 "paused": self._paused_at is not None or self._waiting is not None,
@@ -1407,8 +1495,11 @@ class Api:
         for h in found:
             if h.files:
                 self._art[match_key(h.artist), match_key(h.album)] = self._config.library_dir / h.files[-1].path
+        with self._player_lock:
+            liked = {(match_key(artist), match_key(album)) for artist, album in self._favourites["albums"]}
         return [
             {"artist": h.artist, "album": h.album, "computer": h.mac, "phone": h.phone,
+             "liked": (match_key(h.artist), match_key(h.album)) in liked,
              "both": h.both, "missing": h.missing, "songs": h.songs,
              "computer_size": h.to_copy_size, "phone_size": h.phone_size,
              "computer_total": sum(f.size or 0 for f in h.files)}

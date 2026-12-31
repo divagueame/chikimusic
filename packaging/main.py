@@ -42,7 +42,7 @@ def selftest() -> int:
 
     # a step that hangs must say where, not wait for ever
     sys.stdout.reconfigure(line_buffering=True)
-    faulthandler.dump_traceback_later(180, exit=True)
+    faulthandler.dump_traceback_later(240, exit=True)
     for tool in ("ffmpeg", "deno"):
         found = shutil.which(tool)
         assert found and Path(found).is_relative_to(BUNDLE), f"{tool}: {found}"
@@ -60,12 +60,15 @@ def selftest() -> int:
         def look():
             import time
 
-            for _ in range(50):
-                time.sleep(0.2)
-                if text := window.evaluate_js("document.getElementById('content').innerText"):
-                    seen.append(text)
-                    break
-            window.destroy()
+            try:
+                window.events.loaded.wait(120)  # the first one of a busy build server can take long
+                for _ in range(50):
+                    time.sleep(0.2)
+                    if text := window.evaluate_js("document.getElementById('content').innerText"):
+                        seen.append(text)
+                        break
+            finally:
+                window.destroy()
 
         webview.start(look)
     assert seen, "the window stayed empty"

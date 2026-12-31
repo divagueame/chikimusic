@@ -403,6 +403,25 @@ def test_the_play_bar_has_a_mode_button_and_a_volume(drive):
         "Repeat all 70 Mute", "Repeat one", "0 Unmute true", "70", "volume", "false"]
 
 
+def test_the_cover_in_the_bar_opens_now_playing_and_esc_leaves_it(drive):
+    assert drive("""
+        const full = () => document.body.classList.contains("full"), rows = () => [...at("sheet-list").children];
+        await wait(); at("now-art").click(); await wait();
+        note(full(), at("full").hidden, one("header").inert, rows().length, at("sheet-title").textContent);
+        note(rows()[1].className, rows()[1].querySelector(".state").ariaLabel, rows()[0].querySelector(".state"));
+        note(document.activeElement === rows()[1]);
+        const first = rows()[0]; state.player.elapsed = 9; await wait(); note(rows()[0] === first);
+        state.player.paused = true; await wait(); note(rows()[1].className, rows()[1].querySelector(".state").ariaLabel);
+        at("player").click(); note(full());
+        press("Escape"); note(full(), at("full").hidden, one("header").inert, at("sheet").classList.contains("open"),
+            document.activeElement.id, at("sheet-list").style.gridTemplateRows + "|");
+    """, """state.playing = 2; state.player = { title: "Two", artist: "Ana", album: "Uno", seconds: 60, elapsed: 5, paused: false, mode: "all", volume: 70 };
+        fake.cover = async () => "";
+        fake.playlist = async () => ({ album: "Uno", songs: [1, 2, 3].map(id => ({ id, title: "Song " + id, seconds: 60 })) });""") == [
+        "true false true 3 Uno", "row now playing Playing ", "true", "true", "row now Paused", "true",
+        "false true false false now-art |"]
+
+
 def test_the_custom_theme_is_shown_while_chosen_and_dropped_on_cancel(drive):
     assert drive("""
         const style = document.documentElement.style, shown = name => style.getPropertyValue(name);

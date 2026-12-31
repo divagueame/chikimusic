@@ -41,7 +41,7 @@ def test_closing_the_window_ends_the_process(tmp_path, monkeypatch):
     """A reply on its way to the closed window would otherwise keep it, and its lock, for ever."""
     ended = []
     monkeypatch.setattr(app, "create", lambda api: MagicMock())
-    monkeypatch.setattr(app.webview, "start", lambda *a: None)
+    monkeypatch.setattr(app.webview, "start", lambda *a, **kw: None)
     monkeypatch.setattr(app.sys, "platform", "linux")
     monkeypatch.setattr(app.os, "_exit", ended.append)
     app.run(Config(tmp_path / "music", tmp_path / "m.db"))
@@ -53,7 +53,7 @@ def test_the_player_is_stopped_on_close_only_where_it_outlives_the_window(tmp_pa
     window = MagicMock()
     closed = window.events.closed
     monkeypatch.setattr(app, "create", lambda api: window)
-    monkeypatch.setattr(app.webview, "start", lambda *a: None)
+    monkeypatch.setattr(app.webview, "start", lambda *a, **kw: None)
     monkeypatch.setattr(app.sys, "platform", platform)
     monkeypatch.setattr(app.os, "_exit", lambda code: None)
     app.run(Config(tmp_path / "music", tmp_path / "m.db"))

@@ -1,6 +1,6 @@
 import pytest
 
-from megam.adapters.deezer import DeezerCatalog
+from megam.adapters.deezer import DeezerCatalog, artist_photo
 from megam.adapters.fallback import Fallback
 from megam.adapters.musicbrainz import MetadataError
 from megam.domain.models import Album, Artist, ArtistNotResolved, Track
@@ -127,3 +127,12 @@ def test_a_deezer_id_goes_straight_to_deezer():
 
     both = Fallback(FakeMetadata([MB_ARTIST]), second())
     assert resolve_artist(both, "Radiohead", "dz:399") == DZ_ARTIST
+
+
+def test_the_photo_is_the_one_of_the_artist_called_exactly_that():
+    named = lambda name, picture: {"id": 1, "name": name, "nb_album": 1, "picture_medium": picture}
+    silhouette = "https://img/images/artist//250.jpg"
+    found = {"data": [named("Ana Maria", "https://img/other"), named("Aná", "https://img/ana")]}
+    assert artist_photo("Ana", catalog(found)[0], download=str.encode) == b"https://img/ana"
+    assert artist_photo("Bob", catalog(found)[0], download=str.encode) == b""
+    assert artist_photo("Ana", catalog({"data": [named("Ana", silhouette)]})[0], download=str.encode) == b""

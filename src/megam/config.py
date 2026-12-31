@@ -24,7 +24,12 @@ class Config:
     auto_copy: str = "no"  # yes: the window copies each album to the phone as it finishes
     remove_sent: str = "yes"  # no: the window keeps the files it has copied to the phone
     language: str = ""  # of the window: en, es, de, fr, it; empty follows the computer
-    theme: str = ""  # colours of the window: ocean, forest, sunset, paper; empty is violet
+    theme: str = ""  # colours of the window: ocean, forest, sunset, paper, cover, custom; empty is violet
+    accent: str = ""  # of the custom theme: "#rrggbb"; empty is violet's
+    accent2: str = ""  # its second colour
+    appearance: str = ""  # of the window, but Paper: light or dark; empty follows the computer
+    blur: str = ""  # of its background picture, 0 to 20; empty is 3
+    veil: str = ""  # how much the theme covers the picture, 30 to 95 percent; empty is 70
 
     def require(self, name: str) -> str:
         value = getattr(self, name)

@@ -5,6 +5,10 @@
 <title>ChikiMusic</title>
 <style>/*CSS*/</style>
 
+<!-- the background picture of the custom theme, and the theme's colour over it -->
+<div id="wallpaper" hidden></div>
+<div id="veil" hidden></div>
+
 <header>
   <button id="home" class="brand" title="Start">
     <!--LOGO-->
@@ -16,11 +20,20 @@
     <button id="go-downloads" class="quiet" data-live><span data-t>Downloads</span> <b id="count" hidden></b></button>
     <button id="go-library" data-t class="quiet">Library</button>
     <button id="phone" class="quiet" data-live><i></i><span data-t>Phone</span></button>
-    <button id="go-settings" class="quiet icon tip" aria-label="Settings">&#9881;</button>
+    <button id="look-switch" class="quiet icon tip" data-live aria-label="Dark">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path id="look-switch-icon"/></svg>
+    </button>
+    <button id="go-settings"class="quiet icon tip" aria-label="Settings">&#9881;</button>
   </nav>
 </header>
 
 <div id="progress" hidden><div></div></div>
+
+<!-- Now playing on the whole window: the play bar and the songs sheet, laid out over this -->
+<div id="full" hidden>
+  <div id="full-wash"></div>
+  <button id="full-close" class="quiet icon" title="Close" aria-label="Close">&#10005;</button>
+</div>
 
 <div id="stage">
 <main>
@@ -43,11 +56,25 @@
   <div id="content"></div>
 </main>
 
+<!-- Library on a wide window: what plays, and the songs of the album chosen. The play bar moves in here -->
+<aside id="side" aria-label="Player" hidden>
+  <div id="side-idle">
+    <span id="side-art"></span>
+    <span class="what"><b id="side-album"></b><small id="side-artist"></small></span>
+    <button id="side-play" class="primary" data-t>Play</button>
+  </div>
+  <div id="side-player"></div>
+  <div id="side-of">
+    <div id="side-head"><h2 id="side-title"></h2><button id="side-details" class="quiet" data-t>Album details</button></div>
+    <div id="side-songs" class="list"></div>
+  </div>
+</aside>
+
 <section id="sheet" aria-labelledby="sheet-title">
   <div id="sheet-head">
     <span id="sheet-art"></span>
     <span class="what"><h2 id="sheet-title"></h2><small id="sheet-artist"></small></span>
-    <button id="sheet-close" class="quiet icon" title="Close" aria-label="Close">&#8964;</button>
+    <button id="sheet-close" class="quiet icon" title="Close" aria-label="Close">&#10005;</button>
   </div>
   <div id="sheet-list" class="list"></div>
 </section>
@@ -57,11 +84,17 @@
   <button id="mode" class="quiet tip" data-live aria-label="Repeat all">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path id="mode-icon"/></svg>
   </button>
-  <button id="previous" class="quiet" aria-label="Previous song">&#9198;&#65038;</button>
-  <button id="pause" aria-label="Pause or play"></button>
-  <button id="next" class="quiet" aria-label="Next song">&#9197;&#65038;</button>
-  <span id="now-art"></span>
-  <span class="what" id="now-what" role="button" tabindex="0"><b id="now-title"></b><small id="now-artist"></small></span>
+  <button id="previous" class="quiet" aria-label="Previous song">
+    <svg class="solid" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h2.5v14H5zM19 5v14L8.5 12z"/></svg>
+  </button>
+  <button id="pause" aria-label="Pause or play">
+    <svg class="solid" viewBox="0 0 24 24" aria-hidden="true"><path id="pause-icon"/></svg>
+  </button>
+  <button id="next" class="quiet" aria-label="Next song">
+    <svg class="solid" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.5 5H19v14h-2.5zM5 5l10.5 7L5 19z"/></svg>
+  </button>
+  <button id="now-art" class="tip" aria-label="Now playing"></button>
+  <span class="what" id="now-what" role="button" tabindex="0"><b id="now-title"></b><small><span id="now-artist"></span><span id="now-album"></span></small></span>
   <progress id="now-bar" max="1" value="0" aria-label="Position in the song"></progress>
   <small id="now-time"></small>
   <button id="mute" class="quiet tip" data-live aria-label="Mute">
@@ -82,6 +115,7 @@
     <h2 data-t>Settings</h2>
     <label>&#127760; <span data-t>Language</span> <select id="language"></select></label>
     <label>&#127912; <span data-t>Theme</span> <select id="theme"></select></label>
+    <button type="button" id="customize" data-t hidden>Customize…</button>
     <button type="button" id="folder" class="quiet" data-t>Open folder</button>
     <label><span data-t>Music folder</span> <input id="library-dir"></label>
     <label><span data-t>Phone address</span> <span class="tip" tabindex="0" role="img" aria-label="Leave the address empty if you copy files yourself.">&#9432;</span> <input id="host" placeholder="my-iphone.local"></label>
@@ -103,5 +137,19 @@
     <div><button value="cancel" data-t>Cancel</button><button value="save" data-t class="primary">Save</button></div>
   </form>
 </dialog>
+
+<aside id="look" aria-labelledby="look-title" hidden>
+  <h2 id="look-title" data-t>Custom theme</h2>
+  <label><span data-t>Main colour</span> <input type="color" id="look-accent"></label>
+  <label><span data-t>Second colour</span> <input type="color" id="look-accent2"></label>
+  <small id="look-adjusted" data-t hidden>Colours adjusted a little so text stays readable.</small>
+  <h3 data-t>Background picture</h3>
+  <div class="buttons"><button id="look-choose" data-t>Choose picture…</button><button id="look-remove" class="quiet" data-t>Remove</button></div>
+  <input type="file" id="look-file" accept="image/*" hidden>
+  <small id="look-unreadable" data-t hidden>This picture could not be opened.</small>
+  <label><span data-t>Blur</span> <input type="range" id="look-blur" min="0" max="20"></label>
+  <label><span data-t>Veil</span> <input type="range" id="look-veil" min="30" max="95"></label>
+  <div class="end"><button id="look-cancel" data-t>Cancel</button><button id="look-save" class="primary" data-t>Save</button></div>
+</aside>
 
 <script>//JS</script>

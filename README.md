@@ -81,19 +81,28 @@ uv run megam phone duplicates
 uv run pytest -q
 ```
 
-Settings also has five colour themes: Violet, Ocean, Forest, Sunset and Paper (always light).
+Settings also has five colour themes: Violet, Ocean, Forest, Sunset and Paper (always light); one
+whose colours come from the cover of what is playing; and a custom one: two colours of your choice
+and a picture of yours in the background, blurred and veiled as much as you like. The sun or moon
+beside the gear switches light and dark, whatever the theme (Paper stays light).
 
 The window speaks English, Spanish, German, French, Italian and Ukrainian: the computer's language,
 or the one chosen in Settings. A new one is a file in `gui/texts/` and a line in `gui/i18n.py`.
 
-Library is for listening: the albums on this computer, with covers; click one for its songs, ▶ to play it.
+Library is for listening: the albums on this computer, with covers, and above them a line of artists to show
+only one's albums. On a wide window a column beside them holds the player and the songs of the album you click
+("Album details" opens its full list, where songs can be fixed); on a narrow one a click opens that list.
+▶ plays an album. The artists' photos are asked of Deezer once and kept next to the database; without one, a
+cover of theirs is shown.
 Phone is for moving music: it shows the computer on one side and the phone on the other and
 says first what has not reached the phone yet. Sent files leave this computer, each after its copy is
 checked (a setting), so Library then holds only what was not sent. A play bar at the bottom plays an album (Space or P pauses;
 on the Mac and Windows, elsewhere your usual player opens). Its first button switches between
 repeat all, repeat one and shuffle, and there is a volume slider (on the Mac the song restarts from the same
 point when you let go of it). A long silence at the end of a file is skipped. Click the progress line to jump, or the
-rest of the bar for the song list, which slides up over the screen (Esc closes it). Covers
+rest of the bar for the song list, which slides up over the screen (Esc closes it). The small cover in the bar
+gives what is playing the whole window: a large cover and the controls, with the album's songs beside them,
+in two columns when there is room (Esc closes it). Covers
 come from the music files; a copy is kept next to the database for after they move.
 
 "New from your artists", on the first screen, lists what the artists you have released in the last year

@@ -59,14 +59,14 @@ addEventListener("load", async () => {
 def drive(tmp_path):
     """Run JavaScript steps on the page; what they `note` comes back, page errors included."""
 
-    def run(steps: str, before: str = "") -> list[str]:
+    def run(steps: str, before: str = "", size: str = "800,600") -> list[str]:
         script = FAKE.replace("/*BEFORE*/", before).replace("/*STEPS*/", steps)
         file = tmp_path / "page.html"
         file.write_text(page().replace("<style>", script + "<style>", 1), encoding="utf-8")
         for _ in range(2):  # now and then Chrome starts and says nothing at all
             shown = subprocess.run(
                 [CHROME, "--headless=new", "--disable-gpu", f"--user-data-dir={tmp_path / 'chrome'}",
-                 "--virtual-time-budget=30000", "--dump-dom", file.as_uri()],
+                 f"--window-size={size}", "--virtual-time-budget=30000", "--dump-dom", file.as_uri()],
                 capture_output=True, encoding="utf-8", timeout=30,  # not the Windows code page
             ).stdout
             if found := re.search(r"<title>RESULT(.*?)END</title>", shown, re.S):
@@ -113,7 +113,7 @@ def test_the_phone_screen_notices_the_phone_coming_and_going(drive):
 
 def test_progress_does_not_take_the_keyboard_from_the_search_box(drive):
     assert drive("""
-        at("go-library").click(); await wait(); one("#content .row").click(); await wait();
+        at("go-library").click(); await wait(); one("#content .album .card").click(); await wait();
         note(document.activeElement.dataset.song);
         at("artist").focus();
         state.copy = { running: true, to: "phone", text: "A", album: 1, albums: 1, done: 1, total: 2 }; await wait();
@@ -140,8 +140,8 @@ def test_a_missing_ffmpeg_is_said_at_the_start(drive):
 def test_escape_empties_the_filter_first(drive):
     assert drive("""
         at("go-library").click(); await wait(); at("filter").focus(); at("filter").value = "zzz"; at("filter").oninput();
-        note(document.querySelectorAll("#content .row").length); press("Escape");
-        note(document.querySelectorAll("#content .row").length, "filter:" + at("filter").value);
+        note(document.querySelectorAll("#content .album:not([hidden])").length); press("Escape");
+        note(document.querySelectorAll("#content .album:not([hidden])").length, "filter:" + at("filter").value);
     """) == ["0", "1 filter:"]
 
 
@@ -156,15 +156,15 @@ def test_an_unfinished_copy_is_offered_at_the_start(drive):
 
 def test_missing_songs_are_shown_warned_about_and_found_together(drive):
     assert drive("""
-        at("go-library").click(); await wait(); note(one("#content .row small").textContent);
-        one("#content .row").click(); await wait(); note(one("#actions button").textContent);
+        at("go-library").click(); await wait(); note(one("#content .card small:last-child").textContent);
+        one("#content .album .card").click(); await wait(); note(one("#actions button").textContent);
         one("#actions button").click(); await wait(); note(calls.findLast(c => c.startsWith("find_missing")));
         at("phone").click(); await wait(); note(one(".summary.todo small").textContent);
     """, """
         const all = fake.library, songs = fake.songs;
         fake.library = async () => (await all()).map(a => ({ ...a, missing: 1 }));
         fake.songs = async () => [...await songs(), { id: 3, number: 3, title: "Lost", seconds: 1, state: "missing" }];
-    """) == ["Ana  ·  2 songs  ·  1 missing", "Find the missing songs", "find_missing [1]",
+    """) == ["1 missing", "Find the missing songs", "find_missing [1]",
              "1 MB  ·  1 with songs missing  ·  then removed from this computer"]
 
 
@@ -299,7 +299,7 @@ def test_the_library_sums_up_each_device_and_completes_all_albums_at_once(drive)
 def test_missing_songs_are_fixed_on_one_screen(drive):
     assert drive("""
         const labels = root => [...root.querySelectorAll("button:not(.row)")].map(b => b.ariaLabel ?? b.textContent).join();
-        at("go-library").click(); await wait(); one("#content .list .row").click(); await wait();
+        at("go-library").click(); await wait(); one("#content .album .card").click(); await wait();
         const entries = () => [...document.querySelectorAll("#content .entry")];
         note(at("status").textContent);
         for (const e of entries()) note([...e.querySelectorAll(".row b, .row small, .time")].map(n => n.textContent).filter(Boolean).join(" / ") + " | " + labels(e));
@@ -388,6 +388,22 @@ def test_new_albums_of_your_artists_are_one_click_from_the_start(drive):
         "3 songs  ·  about 1 min  ·  5 MBDownload 1 selected", "download [[5],true]", "true,false"]
 
 
+def test_the_media_keys_do_what_the_buttons_do(drive):
+    assert drive("""
+        const media = navigator.mediaSession, pauses = () => calls.filter(c => c.startsWith("pause")).length;
+        await wait(); note(media.playbackState, media.metadata.title, media.metadata.artist);
+        keys.play(); await wait(); note(pauses());  // already playing
+        keys.pause(); await wait(); note(pauses(), media.playbackState);
+        keys.pause(); await wait(); note(pauses());
+        keys.play(); await wait(); note(pauses(), media.playbackState);
+        keys.nexttrack(); await wait(); note(calls.findLast(c => c.startsWith("skip")));
+    """, """const keys = {}; navigator.mediaSession.setActionHandler = (key, action) => { keys[key] = action; };
+        state.player = { title: "One", artist: "Ana", album: "Uno", seconds: 60, elapsed: 5, paused: false, mode: "all", volume: 70 };
+        fake.cover = async () => "";
+        fake.pause = async () => { state.player.paused = !state.player.paused; };""") == [
+        "playing One Ana", "0", "1 paused", "1", "2 playing", "skip [1]"]
+
+
 def test_the_play_bar_has_a_mode_button_and_a_volume(drive):
     assert drive("""
         await wait(); note(at("mode").ariaLabel, at("volume").value, at("mute").ariaLabel);
@@ -413,3 +429,155 @@ def test_space_pauses_except_while_typing_or_selecting(drive):
         one(".card").focus(); press(" "); note(paused(), one(".card").getAttribute("aria-pressed"));
     """, """state.player = { title: "One", artist: "Ana", album: "Uno", seconds: 60, elapsed: 5, paused: false, mode: "all", volume: 70 };
         fake.cover = async () => "";""") == ["0", "1", "2", "2 true"]
+
+def test_the_cover_in_the_bar_opens_now_playing_and_esc_leaves_it(drive):
+    assert drive("""
+        const full = () => document.body.classList.contains("full"), rows = () => [...at("sheet-list").children];
+        await wait(); at("now-art").click(); await wait();
+        note(full(), at("full").hidden, one("header").inert, rows().length, at("sheet-title").textContent);
+        note(rows()[1].className, rows()[1].querySelector(".state").ariaLabel, rows()[0].querySelector(".state"));
+        note(document.activeElement === rows()[1]);
+        const first = rows()[0]; state.player.elapsed = 9; await wait(); note(rows()[0] === first);
+        state.player.paused = true; await wait(); note(rows()[1].className, rows()[1].querySelector(".state").ariaLabel);
+        at("player").click(); note(full());
+        press("Escape"); note(full(), at("full").hidden, one("header").inert, at("sheet").classList.contains("open"),
+            document.activeElement.id, at("sheet-list").style.gridTemplateRows + "|");
+    """, """state.playing = 2; state.player = { title: "Two", artist: "Ana", album: "Uno", seconds: 60, elapsed: 5, paused: false, mode: "all", volume: 70 };
+        fake.cover = async () => "";
+        fake.playlist = async () => ({ album: "Uno", songs: [1, 2, 3].map(id => ({ id, title: "Song " + id, seconds: 60 })) });""") == [
+        "true false true 3 Uno", "row now playing Playing ", "true", "true", "row now Paused", "true",
+        "false true false false now-art |"]
+
+
+def test_the_custom_theme_is_shown_while_chosen_and_dropped_on_cancel(drive):
+    assert drive("""
+        const style = document.documentElement.style, shown = name => style.getPropertyValue(name);
+        at("go-settings").click(); await wait(); note(at("customize").hidden);
+        // without frames to draw, a dialog says late that it closed: its handler is called by hand
+        const closed = at("settings").onclose;
+        at("settings").onclose = null;
+        // choosing it is enough: the panel opens by itself
+        const choose = async () => { at("theme").value = "custom"; at("theme").onchange(); await closed(); await wait(); };
+        await choose(); note(at("settings").open, at("look").hidden, document.activeElement.id, shown("--accent"));
+        if (at("look-switch").ariaLabel !== "Dark") at("look-switch").click();  // a light window
+        at("look-accent").value = "#ffe14d"; at("look-accent").oninput();
+        note(at("look-adjusted").hidden);
+        at("look-switch").click(); note(shown("color-scheme"), at("look-adjusted").hidden);
+        press("Escape"); note(at("look").hidden, "[" + shown("--accent") + "]", calls.find(c => c.startsWith("save_settings")).includes('"custom"'));
+        at("go-settings").click(); await wait(); await choose();
+        at("look-save").click(); await wait(); note(calls.find(c => c.startsWith("save_look")), at("look").hidden, shown("--accent"));
+    """, """let saved = "";
+        const all = fake.settings; fake.settings = async () => ({ ...await all(), theme: saved, themes: { "": "Violet", custom: "Custom" } });
+        fake.save_settings = async (...args) => { saved = args[5]; return fake.settings(); };
+        fake.save_look = async () => { saved = "custom"; return fake.settings(); };""") == [
+        "true", "false false look-accent #8b5cf6", "false", "dark true",
+        "true [] false", 'save_look ["#8b5cf6","#ec4899",3,70,null] true #8b5cf6']
+
+
+def test_the_button_beside_the_gear_switches_light_and_dark(drive):
+    assert drive("""
+        const knob = at("look-switch"), scheme = () => "[" + document.documentElement.style.colorScheme + "]";
+        note(knob.ariaLabel, scheme()); knob.click(); note(knob.ariaLabel, scheme());
+        knob.click(); note(knob.ariaLabel, scheme());  // the computer's again: it is followed
+        note(calls.filter(c => c.startsWith("set_appearance")).join(" "));
+        at("go-settings").click(); await wait(); at("theme").value = "paper"; at("theme").onchange();
+        note(knob.disabled, scheme());
+    """, """const all = fake.settings; fake.settings = async () => ({ ...await all(), appearance: "",
+            themes: { "": "Violet", paper: "Paper" } });""") == [
+        "Dark []", "Light [dark]", "Dark []", 'set_appearance ["dark"] set_appearance [""]', "true []"]
+
+
+def test_the_colours_follow_the_cover_of_what_is_playing(drive):
+    assert drive("""
+        const accent = () => document.documentElement.style.getPropertyValue("--accent");
+        const play = async album => { state.player = album && { ...song, album }; await wait(1500); };
+        await play("Red"); const red = accent(); note(red);
+        await play("Grey"); note("[" + accent() + "]");
+        await play("Red"); note(accent() === red);
+        await play(null); note("[" + accent() + "]");
+        await play("Red"); at("go-settings").click(); await wait();
+        at("theme").value = ""; at("theme").onchange(); note("[" + accent() + "]");
+        at("theme").value = "cover"; at("theme").onchange(); note(accent() === red);
+    """, """const song = { title: "One", artist: "Ana", seconds: 60, elapsed: 5, paused: false, mode: "all", volume: 70 };
+        const square = colour => { const canvas = Object.assign(document.createElement("canvas"), { width: 8, height: 8 });
+            const draw = canvas.getContext("2d"); draw.fillStyle = colour; draw.fillRect(0, 0, 8, 8); return canvas.toDataURL(); };
+        fake.cover = async (artist, album) => square(album === "Red" ? "#e5383b" : "#777777");
+        const all = fake.settings; fake.settings = async () => ({ ...await all(), theme: "cover", themes: { "": "Violet", cover: "From the cover" } });""") == [
+        "#e5383b", "[]", "true", "[]", "[]", "true"]
+
+
+def test_a_background_picture_is_chosen_previewed_and_removed(drive):
+    assert drive("""
+        const wall = at("wallpaper"), shown = () => !wall.hidden && document.body.classList.contains("pictured");
+        const sent = () => calls.findLast(c => c.startsWith("save_look"));
+        const open = async () => { at("go-settings").click(); await wait(); at("customize").click(); await closed(); await wait(); };
+        const closed = at("settings").onclose;
+        at("settings").onclose = null;
+        await open(); note(shown(), at("look-blur").disabled, at("look-remove").hidden);
+        const choose = file => at("look-file").onchange({ target: { files: [file], value: "" } });
+        await choose(new Blob(["not a picture"])); note(at("look-unreadable").hidden, shown());
+        const canvas = Object.assign(document.createElement("canvas"), { width: 3000, height: 1500 });
+        // not toBlob, which may never answer without frames to draw
+        const photo = await (await fetch(canvas.toDataURL())).blob();
+        await choose(photo);
+        note(shown(), at("look-unreadable").hidden, at("look-blur").disabled, wall.style.filter, at("veil").style.opacity);
+        at("look-blur").value = 0; at("look-blur").oninput(); note("[" + wall.style.filter + "]");
+        const size = new Image();
+        await new Promise(done => { size.onload = done; size.src = wall.style.backgroundImage.slice(5, -2); });
+        note(size.width, size.height);
+        press("Escape"); note(shown());
+        await open(); await choose(photo);
+        at("look-save").click(); await wait(); note(sent().includes('3,70,"data:image/jpeg;base64,'));
+        await open(); note(shown()); at("look-remove").click(); note(shown());
+        at("look-save").click(); await wait(); note(sent().endsWith(',3,70,""]'), shown());
+    """, """let look = { picture: "" };
+        const all = fake.settings; fake.settings = async () => ({ ...await all(), theme: "custom", themes: { custom: "Custom" }, look });
+        fake.save_settings = async () => fake.settings();
+        fake.save_look = async (...args) => { if (args[4] !== null) look = { picture: args[4] }; return fake.settings(); };""") == [
+        "false true true", "false false", "true true false blur(3px) 0.7", "[]", "2560 1280", "false",
+        "true", "true", "false", "true false"]
+
+
+WIDE = "1536,700"
+SHELF = """fake.library = async () => [album("Ana", "Uno", 2, 0), album("Ana", "Dos", 2, 0), album("Bob", "Tres", 2, 0)];
+    fake.cover = async () => ""; fake.artist_picture = async () => "";
+    fake.open_album = async (artist, title) => ["Uno", "Dos", "Tres"].indexOf(title) + 1;
+    fake.songs = async id => [1, 2].map(n => ({ id: id * 10 + n, number: n, title: `Song ${id}.${n}`, seconds: 60, state: n === 1 ? "have" : "missing" }));
+    fake.play = async id => { state.playing = id;
+        state.player = { title: "Song", artist: "Bob", album: "Tres", seconds: 60, elapsed: 1, paused: false, mode: "all", volume: 70 }; };"""
+
+
+def test_on_a_wide_window_the_songs_and_the_player_are_beside_the_albums(drive):
+    assert drive("""
+        const side = () => [at("side").hidden, at("side-title").textContent, at("player").parentElement.id || "body"].join(" ");
+        const songs = () => [...document.querySelectorAll("#side-songs b")].map(b => b.textContent).join();
+        at("go-library").click(); await wait(); note(side()); note(songs()); note(at("side-idle").hidden);
+        document.querySelectorAll(".album .card")[1].click(); await wait(); note(at("heading").textContent, songs());
+        document.querySelectorAll(".album .play")[2].click(); await wait(); note(side()); note(at("side-idle").hidden);
+        note(document.querySelector("#side-songs .row").className);
+        document.querySelector(".album .card").click(); await wait(); note(songs());
+        at("now-what").click(); await wait(); note(songs(), at("sheet").classList.contains("open"));
+        at("go-downloads").click(); await wait(); note(side());
+        at("go-library").click(); await wait(); at("side-details").click(); await wait(); note(at("heading").textContent, side());
+    """, SHELF, WIDE) == [
+        "false Uno side-player", "Song 1.1,Song 1.2", "false", "Library Song 2.1,Song 2.2",
+        "false Tres side-player", "true", "row now playing", "Song 1.1,Song 1.2", "Song 3.1,Song 3.2 false",
+        "true Tres body", "Bob – Tres true Tres body"]
+
+
+def test_a_narrow_window_keeps_the_play_bar_below(drive):
+    assert drive("""
+        at("go-library").click(); await wait(); note(at("side").hidden, at("player").parentElement.tagName);
+    """, SHELF) == ["true BODY"]
+
+
+def test_an_artist_shows_only_their_albums(drive):
+    assert drive("""
+        const shown = () => [...document.querySelectorAll(".album:not([hidden]) b")].map(b => b.textContent).join();
+        const names = () => [...document.querySelectorAll("#artists button > span:last-child")].map(n => n.textContent).join();
+        at("go-library").click(); await wait(); note(names()); note(shown());
+        document.querySelectorAll("#artists button")[2].click(); note(shown());
+        at("filter").value = "uno"; at("filter").oninput(); note("[" + shown() + "]", document.querySelector("#content .empty").hidden);
+        document.querySelector("#artists button").click(); note(shown());
+        note(calls.some(c => c.startsWith("artist_picture")));
+    """, SHELF, WIDE) == ["All,Ana,Bob", "Uno,Dos,Tres", "Tres", "[] false", "Uno", "true"]

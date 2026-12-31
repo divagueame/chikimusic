@@ -25,7 +25,8 @@ from pathlib import Path
 from megam import __version__
 from megam import config as settings
 from megam.adapters import releases
-from megam.adapters.deezer import DeezerCatalog
+from megam.adapters.deezer import DeezerCatalog, artist_photo
+from megam.adapters.musicbrainz import MetadataError
 from megam.adapters.tags import TagError, audio_length, read_cover
 from megam.cli import common
 from megam.config import Config
@@ -37,9 +38,22 @@ from megam.usecases import discover, get, library, phone, playlists, repair, sea
 from .i18n import LANGUAGES, Translator
 
 log = logging.getLogger(__name__)
-THEMES = {"": "Violet", "ocean": "Ocean", "forest": "Forest", "sunset": "Sunset", "paper": "Paper"}
+THEMES = {"": "Violet", "ocean": "Ocean", "forest": "Forest", "sunset": "Sunset", "paper": "Paper",
+          "cover": "From the cover", "custom": "Custom"}
+_COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
+_JPEG = "data:image/jpeg;base64,"  # how the page hands over a background picture, and gets it back
+BLUR, VEIL = (0, 20, 3), (30, 95, 70)  # of the picture: least, most, and at first
 PAUSE = 30 * 60  # seconds to leave YouTube alone once it refuses
 MODES = ("all", "one", "shuffle")  # what the play bar does after a song, in the order of its button
+
+
+def _within(value, limits: tuple[int, int, int]) -> int:
+    """A whole number between the limits, or the first one when it is not a number."""
+    least, most, first = limits
+    try:
+        return min(max(int(value), least), most)
+    except (TypeError, ValueError, OverflowError):
+        return first
 
 
 def signal_of(name: str):
@@ -159,6 +173,20 @@ def _write(file: Path, data) -> None:
         os.replace(partial, file)
 
 
+def _write_bytes(file: Path, data: bytes) -> None:
+    """Like `_write`, for a picture."""
+    with suppress(OSError):
+        file.parent.mkdir(parents=True, exist_ok=True)
+        partial = file.with_suffix(".tmp")
+        partial.write_bytes(data)
+        os.replace(partial, file)
+
+
+def _picture_url(data: bytes) -> str:
+    kind = "png" if data.startswith(b"\x89PNG") else "jpeg"
+    return f"data:image/{kind};base64,{base64.b64encode(data).decode()}"
+
+
 @dataclass
 class Item:
     """One album of the download queue."""
@@ -244,8 +272,10 @@ class Api:
         open_folder=open_in_file_manager,
         notify=notify_desktop,
         player=start_player,
+        photo=artist_photo,
     ):
         self._config = config
+        self._photo = photo
         self._t = Translator(config.language)
         self._make_metadata, self._make_source = metadata, source
         self._open_web = webbrowser.open
@@ -287,6 +317,7 @@ class Api:
         self._looked, self._look_error = (0, 0), None
         self._update = {"date": "", "version": ""}  # the newest release seen
         self._update_file = config.db_path.with_suffix(".update.json")
+        self._picture_file = config.db_path.with_suffix(".background.jpg")  # a copy, not the user's file
         self._latest_release = releases.latest
         library.forget_removed(config.library_dir)
         self._tidy()
@@ -381,7 +412,64 @@ class Api:
             "words": self._t.words,
             "theme": self._config.theme,
             "themes": {key: self._t(name) for key, name in THEMES.items()},
+            "appearance": self._config.appearance,
+            "look": {
+                "accent": self._config.accent,
+                "accent2": self._config.accent2,
+                "blur": _within(self._config.blur, BLUR),
+                "veil": _within(self._config.veil, VEIL),
+                "picture": self._picture(),
+            },
         }
+
+    def _picture(self) -> str:
+        """The background picture as the page can show it: it cannot read the disk."""
+        try:
+            return _JPEG + base64.b64encode(self._picture_file.read_bytes()).decode()
+        except OSError:
+            return ""
+
+    def _keep_picture(self, picture: str) -> None:
+        """The one the page made of the chosen file; empty takes it away."""
+        if not picture:
+            self._picture_file.unlink(missing_ok=True)
+            return
+        if not picture.startswith(_JPEG):
+            raise ValueError("not a picture")
+        data = base64.b64decode(picture.removeprefix(_JPEG), validate=True)
+        self._picture_file.parent.mkdir(parents=True, exist_ok=True)
+        partial = self._picture_file.with_suffix(".tmp")
+        partial.write_bytes(data)
+        os.replace(partial, self._picture_file)
+
+    def set_appearance(self, appearance: str) -> None:
+        """Light or dark whatever the theme; empty follows the computer. Not a task: always at hand."""
+        values = {"appearance": appearance if appearance in ("light", "dark") else ""}
+        settings.save(values)
+        self._config = replace(self._config, **values)
+
+    @_task
+    def save_look(
+        self,
+        accent: str,
+        accent2: str,
+        blur: int = BLUR[2],
+        veil: int = VEIL[2],
+        picture: str | None = None,
+    ) -> dict:
+        """Keep the custom theme, and switch to it. No `picture` leaves the one there is."""
+        if picture is not None:
+            self._keep_picture(picture)
+        values = {
+            "theme": "custom",
+            "accent": accent if _COLOUR.fullmatch(accent) else "",
+            "accent2": accent2 if _COLOUR.fullmatch(accent2) else "",
+            "blur": str(_within(blur, BLUR)),
+            "veil": str(_within(veil, VEIL)),
+        }
+        settings.save(values)
+        self._config = replace(self._config, **values)
+        return self.settings()
 
     @_task
     def save_settings(
@@ -1093,7 +1181,10 @@ class Api:
 
     def stop(self) -> None:
         with self._player_lock:
+            player = self._player
             self._silence()
+            if release := getattr(player, "release", None):  # the page's player holds on to its song
+                release()
             self._songs, self._paused_at = [], None
 
     def pause(self) -> None:
@@ -1315,10 +1406,22 @@ class Api:
             kept.write_bytes(data)
         elif kept.is_file():
             data = kept.read_bytes()
-        if not data:
-            return ""
-        kind = "png" if data.startswith(b"\x89PNG") else "jpeg"
-        return f"data:image/{kind};base64,{base64.b64encode(data).decode()}"
+        return _picture_url(data) if data else ""
+
+    def artist_picture(self, artist: str) -> str:
+        """The artist's photo as a data URL, "" if there is none. Asked of Deezer once, then kept."""
+        key = match_key(artist) or artist
+        kept = self._config.db_path.parent / "artists" / hashlib.sha1(key.encode()).hexdigest()
+        if kept.is_file():
+            data = kept.read_bytes()
+        else:
+            try:
+                data = self._photo(artist)
+            except (OSError, ValueError, MetadataError) as error:  # no network: asked again next time
+                log.warning("cannot get the photo of %s: %s", artist, error)
+                return ""
+            _write_bytes(kept, data)  # empty too: an artist with no photo is not asked about again
+        return _picture_url(data) if data else ""
 
     def _copy(self, pairs: list, one) -> dict:
         """Run `one(store, device, artist, album, progress)` for each album."""

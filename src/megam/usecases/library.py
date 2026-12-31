@@ -498,9 +498,11 @@ def suspects(store: Store, at_least: int = 4) -> list[tuple[str, list[str], int]
     Most likely the wrong playlist was downloaded for all but one of them.
     """
     groups: dict[tuple, list[Album]] = {}
+    here = {f.track_id for place in ("mac", "phone") for f in store.files(place)}
     for album in store.albums():
-        songs = frozenset(match_key(strip_copy_suffix(t.title)) for t in store.tracks(album.id))
-        if len(songs) >= at_least:  # short singles often share their songs rightly
+        tracks = store.tracks(album.id)
+        songs = frozenset(match_key(strip_copy_suffix(t.title)) for t in tracks)
+        if any(t.id in here for t in tracks) and len(songs) >= at_least:  # short singles often share their songs rightly
             groups.setdefault((album.artist.id, songs), []).append(album)
     return sorted(
         (albums[0].artist.name, sorted(a.title for a in albums), len(songs))

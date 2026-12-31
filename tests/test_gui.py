@@ -424,6 +424,9 @@ def test_songs_of_no_known_album_are_told_apart(tmp_path, make_audio):
             store.add_file("mac", f"Future/Pluto/{name}", size=1)
             if name != "gone.m4a":
                 (folder / name).write_bytes(b"x")
+        (folder / "old.m4a").write_bytes(b"x")  # the phone has the same video, under another record
+        store.add_file("mac", "Future/Pluto/old.m4a", size=1, source_url="https://y/1")
+        store.add_file("phone", "/Pluto.m4a", size=2, source_url="https://y/1")
     assert api.strays() == {"songs": 2, "folders": ["Future/Pluto"]}
 
 

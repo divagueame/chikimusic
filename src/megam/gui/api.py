@@ -1519,10 +1519,13 @@ class Api:
         ]
 
     def strays(self) -> dict:
-        """Songs on this computer that no known album has: `library` cannot show them, nor the phone get them."""
+        """Songs on this computer that no known album has: `library` cannot show them, nor the phone get them.
+
+        Not those the phone has from the same video: they are only old copies."""
         with Store(self._config.db_path) as store:
-            paths = [Path(f.path) for f in store.files("mac")
-                     if not f.track_id and (self._config.library_dir / f.path).is_file()]
+            sent = {f.source_url for f in store.files("phone")} - {None}
+            paths = [Path(f.path) for f in store.files("mac") if not f.track_id and f.source_url not in sent
+                     and (self._config.library_dir / f.path).is_file()]
         return {"songs": len(paths), "folders": sorted({p.parent.as_posix() for p in paths})}
 
     def remove_files(self, pairs: list, sent: bool = False) -> int:

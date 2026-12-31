@@ -136,3 +136,19 @@ def test_the_photo_is_the_one_of_the_artist_called_exactly_that():
     assert artist_photo("Ana", catalog(found)[0], download=str.encode) == b"https://img/ana"
     assert artist_photo("Bob", catalog(found)[0], download=str.encode) == b""
     assert artist_photo("Ana", catalog({"data": [named("Ana", silhouette)]})[0], download=str.encode) == b""
+
+
+def test_artists_by_the_name_of_an_album():
+    def hit(ident, artist, title):
+        return {"title": title, "artist": {"id": ident, "name": artist, "picture_medium": f"p{ident}"}}
+
+    deezer, urls = catalog({"data": [
+        hit(1, "The Beatles", "Abbey Road (Remastered)"),
+        hit(2, "Some Band", "A tribute to Abbey Road"),  # not what was typed
+        hit(1, "The Beatles", "Abbey Road (Super Deluxe Edition)"),
+        hit(5080, "Various Artists", "Beatles Abbey Road"),
+    ]})
+    [artist] = deezer.artists_of_album("beatles abbey road")
+    assert (artist.name, artist.ref, artist.picture, artist.disambiguation) == (
+        "The Beatles", "dz:1", "p1", "Abbey Road (Remastered)")
+    assert "search/album?q=beatles+abbey+road" in urls[0]

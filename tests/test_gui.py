@@ -2409,3 +2409,21 @@ def test_an_unreadable_entry_does_not_take_the_rest_of_the_queue(tmp_path, make_
     again = make(tmp_path, make_audio)
     finish(again)
     assert [i["state"] for i in again.status()["items"]] == ["done", "done"]
+
+
+def test_an_album_typed_in_the_search_finds_its_artist(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    other, hers = Artist("Other", ref="dz:2"), Artist("Hers", ref="dz:3", disambiguation="Her Album")
+    metadata = FakeMetadata([other, replace(hers, disambiguation="Deezer, 5 fans")], [ALBUM])
+    asked = []
+    metadata.artists_of_album = lambda name: asked.append(name) or [hers]
+    api._make_metadata = lambda config: metadata
+    assert [(a["name"], a["note"]) for a in api.artists("her album")] == [("Hers", "Her Album"), ("Other", "")]
+    assert [a["name"] for a in api.artists("other")] == ["Other", "Hers"]  # an artist's name: as ever
+    assert asked == ["her album"]
+
+    def fails(name):
+        raise MetadataError("busy")
+
+    metadata.artists_of_album = fails
+    assert len(api.artists("her album")) == 2  # an extra: it does not spoil the search

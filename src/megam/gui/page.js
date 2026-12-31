@@ -616,7 +616,7 @@ async function newAlbums() {
   if (found) screen(albums(t("New from your artists"), found));
 }
 
-const fans = note => note.replace(/^Deezer, /, "").replace(/\d+/, n => Number(n).toLocaleString(document.documentElement.lang));
+const fans = note => note.replace(/^Deezer, (\d+)/, (_, n) => Number(n).toLocaleString(document.documentElement.lang));
 
 function artists(found, describe = fans) {
   return () => {

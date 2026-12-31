@@ -608,8 +608,13 @@ class Api:
         self._report(self._t("Looking for {name}...", name=name.strip()))
         self._metadata = self._make_metadata(self._config)
         found = self._metadata.search_artists(name.strip())
-        wanted = match_key(name)  # the ones called exactly that come first
-        self._artists = sorted(found, key=lambda a: match_key(a.name).replace(" ", "") != wanted.replace(" ", ""))
+        wanted = match_key(name).replace(" ", "")  # the ones called exactly that come first
+        found.sort(key=lambda a: match_key(a.name).replace(" ", "") != wanted)
+        if not found or match_key(found[0].name).replace(" ", "") != wanted:  # an album, then?
+            with suppress(MetadataError):
+                known = self._metadata.artists_of_album(name.strip())
+                found = known + [a for a in found if a.ref not in {k.ref for k in known}]
+        self._artists = found
         self._albums = []
         return [
             {"name": a.name, "note": a.disambiguation, "picture": a.picture} for a in self._artists

@@ -19,6 +19,9 @@ class FakeMetadata:
     def search_artists(self, query):
         return list(self._artists)
 
+    def artists_of_album(self, text):
+        return []
+
     def albums(self, artist):
         return list(self._albums)
 

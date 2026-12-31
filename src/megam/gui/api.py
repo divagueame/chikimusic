@@ -548,7 +548,7 @@ class Api:
         before = self._config.library_dir
         self._config = replace(
             self._config,
-            library_dir=Path(values["library_dir"] or self._config.library_dir).expanduser(),
+            library_dir=Path(values["library_dir"] or Config.library_dir).expanduser(),
             phone_host=values["phone_host"] or None,
             quality=values["quality"],
             auto_copy=values["auto_copy"] or "no",
@@ -637,6 +637,8 @@ class Api:
     # -- a newer ChikiMusic, asked for once a day; the page only says so --
 
     def look_for_update(self) -> None:
+        if self._updating and not self._updating["error"]:
+            return  # one is being put in place
         if self._update["date"] != str(date.today()):
             threading.Thread(target=self._look_for_update, daemon=True).start()
 
@@ -1304,6 +1306,8 @@ class Api:
                 return self.pause()
             else:
                 take(track_id)  # the same song goes on, and another list follows it
+                if self._paused_at is not None or self._waiting is not None:
+                    self.pause()
             self._keep_player()
 
     def _take_favourites(self, track_id: int) -> int:
@@ -1578,6 +1582,11 @@ class Api:
 
     def library(self) -> list[dict]:
         with Store(self._config.db_path) as store:
+            if not self._worker and not self._phone_busy.locked():  # nothing of ours is moving files
+                try:
+                    get.owned_tracks(store, self._config.library_dir)  # notes what was deleted or put back by hand
+                except OSError as error:  # a folder that cannot be read: what is known will do
+                    log.warning("cannot look at the music folder: %s", error)
             found = library.holdings(store)
         for h in found:
             if h.files:
@@ -1668,8 +1677,7 @@ class Api:
             with suppress(TagError):
                 data = read_cover(file)
         if data:
-            kept.parent.mkdir(parents=True, exist_ok=True)
-            kept.write_bytes(data)
+            _write_bytes(kept, data)
         elif kept.is_file():
             data = kept.read_bytes()
         return _picture_url(data) if data else ""

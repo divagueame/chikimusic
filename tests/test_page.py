@@ -65,14 +65,18 @@ def drive(tmp_path):
         script = FAKE.replace("/*BEFORE*/", before).replace("/*STEPS*/", steps)
         file = tmp_path / "page.html"
         file.write_text(page().replace("<style>", script + "<style>", 1), encoding="utf-8")
-        for _ in range(2):  # now and then Chrome starts and says nothing at all
-            shown = subprocess.run(
-                [CHROME, "--headless=new", "--disable-gpu",
-                 "--blink-settings=preferredColorScheme=1",  # light, whatever this computer is set to
-                 f"--user-data-dir={tmp_path / 'chrome'}",
-                 f"--window-size={size}", "--virtual-time-budget=30000", "--dump-dom", file.as_uri()],
-                capture_output=True, encoding="utf-8", timeout=30,  # not the Windows code page
-            ).stdout
+        found = None
+        for attempt in range(3):  # now and then Chrome starts and says nothing at all, or hangs
+            try:
+                shown = subprocess.run(
+                    [CHROME, "--headless=new", "--disable-gpu",
+                     "--blink-settings=preferredColorScheme=1",  # light, whatever this computer is set to
+                     f"--user-data-dir={tmp_path / f'chrome{attempt}'}",
+                     f"--window-size={size}", "--virtual-time-budget=30000", "--dump-dom", file.as_uri()],
+                    capture_output=True, encoding="utf-8", timeout=20,  # not the Windows code page
+                ).stdout
+            except subprocess.TimeoutExpired:
+                continue
             if found := re.search(r"<title>RESULT(.*?)END</title>", shown, re.S):
                 break
         assert found, "the steps did not finish"
@@ -690,3 +694,96 @@ def test_hearts_and_the_column_are_off_until_chosen(drive):
         fake.settings = async () => ({ ...await plain(), favourites: on, side_column: on });
         fake.save_settings = async (...args) => { on = args[7] && args[8]; return fake.settings(); };""", WIDE) == [
         "true false false ", "Ana – Uno", "false false", "true", "false true true"]
+
+
+def test_the_filter_does_not_mind_accents(drive):
+    steps = """
+        at("go-library").click(); await wait(); at("filter").value = "rosalia"; at("filter").oninput();
+        note([...document.querySelectorAll(".album:not([hidden]) .card b")].map(b => b.textContent).join());
+        note([...document.querySelectorAll("#artists button")].slice(1).map(b => b.textContent).join());
+        document.querySelectorAll("#artists button")[2].click(); at("filter").value = ""; at("filter").oninput();
+        note([...document.querySelectorAll(".album:not([hidden]) .card b")].map(b => b.textContent).join());
+    """
+    rows = """fake.library = async () => [album("Rosal\u00eda", "Lux", 2, 0), album("ROSALIA", "Motomami", 2, 0), album("Bob", "Dos", 3, 0)];"""
+    assert drive(steps, rows) == ["Lux,Motomami", "BBob,RRosal\u00eda", "Lux,Motomami"]  # one artist, however spelled
+
+
+def test_a_late_answer_does_not_bring_back_the_past_nor_repeat_the_news(drive):
+    assert drive("""
+        const done = { running: false, to: "phone", result: { copied: 3, failed: [] } };
+        state.copy = { running: true, to: "phone", text: "", done: 0, total: 0 }; await wait();
+        let toasts = 0; new MutationObserver(() => toasts++).observe(at("toast"), { childList: true, characterData: true, subtree: true });
+        const slow = fake.status; let n = 0;
+        fake.status = async () => { const now = await slow(); await wait(n++ % 2 ? 50 : 900); return now; };
+        state.copy = done; await wait(2500);
+        note(toasts);
+    """) == ["1"]
+
+
+def test_a_length_never_shows_sixty_seconds(drive):
+    assert drive("note([length(119.6), length(59.7), length(61.2), length(0)].join())") == ["2:00,1:00,1:01,"]
+
+
+def test_a_window_left_open_goes_on_looking_for_what_is_new(drive):
+    assert drive("""
+        const looks = () => calls.filter(c => c.startsWith("look_for")).length;
+        note(looks()); every.filter(([, ms]) => ms >= 60000).forEach(([act]) => act()); note(looks());
+    """, "window.every = []; const real = setInterval; window.setInterval = (act, ms) => { every.push([act, ms]); return real(act, ms); };") == ["2", "4"]
+
+
+def test_play_on_an_album_goes_on_with_its_paused_first_song(drive):
+    assert drive("""
+        const plays = () => calls.filter(c => c.startsWith("play [")).length;
+        fake.open_album = async () => 7;
+        fake.songs = async () => [{ id: 5, number: 1, title: "One", seconds: 9, state: "have" }];
+        const player = { id: 5, title: "One", artist: "Ana", album: "Uno", seconds: 9, elapsed: 1, mode: "all", volume: 50, favourites: false };
+        state.playing = 5; state.player = { ...player, paused: false }; await wait();
+        await playAlbum({ artist: "Ana", album: "Uno" }); note(plays());
+        state.player = { ...player, paused: true }; await wait();
+        await playAlbum({ artist: "Ana", album: "Uno" }); note(plays());
+    """) == ["0", "1"]
+
+
+def test_a_double_click_counts_once(drive):
+    assert drive("""
+        const twice = node => { const { left, top } = node.getBoundingClientRect();
+          [1, 2].forEach(detail => document.elementFromPoint(left + 5, top + 5).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail }))); };
+        fake.songs = async () => [{ id: 5, number: 1, title: "One", seconds: 9, state: "have" }];
+        songs(7, { artist: "Ana", album: "Uno" }); await wait();
+        twice(one("#content .row")); await wait();
+        note(calls.filter(c => c.startsWith("play [")).length);
+        fake.videos = async () => [{ number: 0, title: "V", channel: "C", seconds: 9, likely: true }];
+        videos(7, { id: 5, title: "One", seconds: 9 }, { artist: "Ana", album: "Uno" }, true); await wait();
+        twice(one("#content .entry .row")); await wait();
+        note(calls.filter(c => c.startsWith("pick_video [")).length, at("heading").textContent);
+        const gone = []; fake.remove = async id => { gone.push(id); state.items = state.items.filter(i => i.id !== id); };
+        state.items = [1, 2, 3].map(id => ({ id, artist: "A", title: "T" + id, state: "done", note: "", done: 1, total: 1, cover: "" }));
+        at("go-downloads").click(); await wait();
+        for (const detail of [1, 2]) { one("#content .remove").dispatchEvent(new MouseEvent("click", { bubbles: true, detail })); await wait(); }
+        note(gone.join());  // taking several away in a row is meant
+    """) == ["1", "1 Ana \u2013 Uno", "1,2"]
+
+
+def test_send_pressed_twice_sends_once(drive):
+    assert drive("""
+        at("phone").click(); await wait(); one("#content .column .row").click();
+        const send = one("#actions .primary"); note(send.textContent);
+        for (const detail of [1, 2]) send.dispatchEvent(new MouseEvent("click", { bubbles: true, detail }));
+        await wait(); note(calls.filter(c => c.startsWith("to_phone")).length);
+    """)[1:] == ["1"]
+
+
+def test_a_screen_that_cannot_load_says_why(drive):
+    assert drive("""
+        at("go-library").click(); await wait(); note(at("status").textContent);
+        fake.library = async () => [album("Ana", "Uno", 1, 0)];
+        at("go-library").click(); await wait(); note(at("status").textContent, document.querySelectorAll(".album .card").length);
+    """, "fake.library = async () => { throw new Error('the disk is asleep'); };") == ["Something went wrong: the disk is asleep", " 1"]
+
+
+def test_play_beside_the_library_pressed_twice_plays(drive):
+    assert drive("""
+        for (const detail of [1, 2]) at("side-play").dispatchEvent(new MouseEvent("click", { bubbles: true, detail }));
+        await wait(); note(calls.filter(c => c.startsWith("play [")).length);
+    """, "const all = fake.settings; fake.settings = async () => ({ ...await all(), side_column: true });"
+         "addEventListener('pywebviewready', () => setTimeout(() => document.getElementById('go-library').click(), 100));", "1200,800") == ["1"]

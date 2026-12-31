@@ -92,6 +92,11 @@ document.addEventListener("pointerover", showTip);
 document.addEventListener("focusin", showTip);
 document.documentElement.addEventListener("pointerleave", () => { tip.hidden = true; });
 
+// the second click of a double one: it would pause the song just played, or press what has taken that place
+document.addEventListener("click", event => {
+  if (event.detail > 1 && event.target.closest("#content, #actions, #sheet-list, #side-songs, #side-play") && !event.target.closest(".heart, .remove")) event.stopPropagation();
+}, true);
+
 // Each tab keeps its own screens, scroll and filter.
 const ROOTS = { search: () => home, library: () => library, downloads: () => queue, phone: () => phoneScreen };
 const tabs = {};  // what the tabs out of sight left behind
@@ -150,7 +155,10 @@ function redraw() {
   $("back").hidden = history.length < 2;
   markTab();
   dock();
-  return history.at(-1)();
+  const mine = drawn;
+  return Promise.resolve(history.at(-1)()).catch(error => {  // or it would only stay empty
+    if (drawn === mine) say(t("Something went wrong: {error}", { error: error.message }));
+  });
 }
 
 async function updateDownloader() {
@@ -197,10 +205,17 @@ const PENDING = ["waiting", "searching", "downloading"];
 const pendingItems = items => items.filter(i => PENDING.includes(i.state));
 const coming = r => PENDING.includes(listed.get(`${r.artist}|${r.album}`));  // a Library album still in the queue
 
+// for comparing: rosalia finds ROSALÍA
+const plain = text => text.normalize("NFD").replace(/(\p{Script=Latin})\p{M}+/gu, "$1").toLowerCase();
+
 // one heartbeat keeps the header, the top bar and the downloads screen current
+let asked = 0, answered = 0;
 async function heartbeat() {
+  const mine = ++asked, now = await api().status();
+  if (mine < answered) return;  // a later one was faster
+  answered = mine;
   const before = latest;
-  latest = await api().status();
+  latest = now;
   showPlayer(latest.player);
   tellSystem(latest.player);
   const { items, copy } = latest;
@@ -827,7 +842,10 @@ function estimate(counts) {
   return el("small", { className: "estimate", textContent: [t(songs > 1 ? "{n} songs" : "{n} song", { n: songs }), t("about {time}", { time }), size].join("  ·  ") });
 }
 
-const length = seconds => seconds ? `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}` : "";
+const length = seconds => {
+  const whole = Math.round(seconds || 0);  // first, or 59.7 would be 0:60
+  return whole ? `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}` : "";
+};
 
 // what is wanted, or a video for it, on one line of a comparison
 const line = (label, title, detail, seconds, ...marks) => [
@@ -1001,7 +1019,7 @@ async function playAlbum({ artist, album, favourites }) {
   const first = songs.find(s => s.state === "have");
   if (!first) return say(t("No song of this album can be played."));
   // the same song may be playing as part of the other list
-  if (first.id !== latest.playing || !!latest.player?.favourites !== !!favourites) await play(first.id, favourites);
+  if (first.id !== latest.playing || latest.player?.paused || !!latest.player?.favourites !== !!favourites) await play(first.id, favourites);
 }
 
 async function toComputer(pairs) {
@@ -1109,8 +1127,8 @@ async function incomplete() {
   const list = el("div", { className: "list" });
   const chips = SHARES.map((range, n) => button("", () => { share = n; draw(); }));
   const draw = (kept = new Set()) => {
-    const wanted = $("filter").value.trim().toLowerCase();
-    shown = rows.filter(within(SHARES[share])).filter(r => `${r.artist} ${r.album}`.toLowerCase().includes(wanted));
+    const wanted = plain($("filter").value.trim());
+    shown = rows.filter(within(SHARES[share])).filter(r => plain(`${r.artist} ${r.album}`).includes(wanted));
     selected = new Set(shown.filter(r => kept.has(name(r))));  // nothing out of sight is ever removed
     awaited = rows.filter(coming).length;
     chips.forEach((chip, n) => { chip.textContent = t(SHARES[n][0], { n: rows.filter(within(SHARES[n])).length }); });
@@ -1280,7 +1298,7 @@ async function library() {
     node.album = r;
     return node;
   });
-  const names = [...new Set(rows.map(r => r.artist))].sort((a, b) => a.localeCompare(b));
+  const names = [...new Map([...rows].reverse().map(r => [plain(r.artist), r.artist])).values()].sort((a, b) => a.localeCompare(b));  // however it is spelled
   if (!names.includes(onlyArtist)) onlyArtist = "";
   const who = (name, picture, label) => {
     const node = el("button", { onclick: () => { onlyArtist = name; draw(); } }, picture, el("span", { textContent: label }));
@@ -1313,10 +1331,10 @@ async function library() {
   const grid = el("div", { className: "grid" }, ...cards);
   const nothing = el("p", { className: "empty", textContent: t("Nothing matches.") });
   const draw = () => {
-    const wanted = $("filter").value.trim().toLowerCase();
+    const wanted = plain($("filter").value.trim());
     for (const node of cards) {
       const r = node.album;
-      node.hidden = !(`${r.artist} ${r.album}`.toLowerCase().includes(wanted) && (!onlyArtist || r.artist === onlyArtist));
+      node.hidden = !(plain(`${r.artist} ${r.album}`).includes(wanted) && (!onlyArtist || plain(r.artist) === plain(onlyArtist)));
     }
     favourite.hidden = !!wanted || !!onlyArtist;
     for (const node of artists.children) node.setAttribute("aria-pressed", node.artist === onlyArtist);
@@ -1382,7 +1400,7 @@ async function phoneScreen() {
     const bytes = list.reduce((sum, r) => sum + (r[field] || 0), 0);
     return bytes ? `${text.replace(/ →$/, "")}  ·  ${megabytes(bytes)}${text.endsWith("→") ? " →" : ""}` : text;
   };
-  const matches = r => `${r.artist} ${r.album}`.toLowerCase().includes($("filter").value.trim().toLowerCase());
+  const matches = r => plain(`${r.artist} ${r.album}`).includes(plain($("filter").value.trim()));
   const picked = side => [...selected].filter(k => k[0] === side).map(k => rows[k.slice(1)]);
   const update = () => {
     // what the phone has already can only leave the computer
@@ -1471,7 +1489,7 @@ async function phoneScreen() {
   };
   const column = (title, side, field, wanted, empty, extra) => {
     const late = i => side === "c" && rows[i].both < rows[i].computer ? 0 : 1;  // the waiting ones first
-    const shown = rows.map((r, i) => i).filter(i => rows[i][field] && `${rows[i].artist} ${rows[i].album}`.toLowerCase().includes(wanted))
+    const shown = rows.map((r, i) => i).filter(i => rows[i][field] && plain(`${rows[i].artist} ${rows[i].album}`).includes(wanted))
       .sort((a, b) => late(a) - late(b));
     return el("section", { className: "column" },
       el("div", { className: "column-head" }, el("h3", { textContent: `${title} (${shown.length})` }), extra),
@@ -1479,7 +1497,7 @@ async function phoneScreen() {
         : el("p", { className: "empty", textContent: wanted ? t("Nothing matches.") : empty }));
   };
   const draw = () => {
-    const wanted = $("filter").value.trim().toLowerCase();
+    const wanted = plain($("filter").value.trim());
     seenCovers.disconnect();
     showCopy();
     $("content").replaceChildren(...[intro, transfer, cutShort(), summary(), left(), el("div", { className: "columns" },
@@ -1897,8 +1915,9 @@ window.addEventListener("pywebviewready", async () => {
   fill(await api().settings());
   screen(home, { reset: true });
   setInterval(heartbeat, 500);
-  api().look_for_new();
-  api().look_for_update();
+  const look = () => { api().look_for_new(); api().look_for_update(); };  // each once a day at most
+  look();
+  setInterval(look, 3600000);  // the window may stay open for days
   checkPhone();
   setInterval(checkPhone, 10000);
 });

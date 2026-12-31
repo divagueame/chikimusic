@@ -16,7 +16,7 @@ from megam import config as settings
 from megam.adapters.vlc import Vlc
 from megam.config import Config
 from megam.db.store import Store
-from megam.domain.models import Artist, Candidate, SourceBlocked, SourceTrack
+from megam.domain.models import Album, Artist, Candidate, SourceBlocked, SourceTrack
 from megam.gui import api as gui_api
 from megam.gui.api import Api
 from megam.gui.app import page
@@ -799,7 +799,8 @@ def test_the_photo_of_an_artist_is_asked_once_and_kept(tmp_path, make_audio):
     assert asked == ["A", "Nobody", "Offline", "Offline"]
 
 
-def test_starting_in_the_middle_plays_a_cut_of_the_song(make_audio, monkeypatch):
+def test_starting_in_the_middle_plays_a_cut_of_the_song(tmp_path, make_audio, monkeypatch):
+    monkeypatch.setattr(gui_api.tempfile, "tempdir", str(tmp_path))  # not the file a real window may be playing
     song = make_audio("song.m4a")
     cut = gui_api._from(song, 0.1)
     assert cut != song and cut.stat().st_size > 0 and song.exists()
@@ -1882,3 +1883,134 @@ def test_nothing_is_said_when_the_release_is_not_newer_or_cannot_be_read(tmp_pat
     api._look_for_update()
     api.open_update()
     assert api.status()["update"] == "" and not opened
+
+
+def test_the_library_sees_what_was_deleted_or_put_back_by_hand(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    song = next((tmp_path / "music").rglob("01*.m4a"))
+    song.rename(tmp_path / "in the Trash")
+    assert api.library() == []
+    (tmp_path / "in the Trash").rename(song)
+    assert [(r["computer"], r["missing"]) for r in api.library()] == [(1, 0)]
+
+
+def test_an_unplugged_disk_changes_nothing_in_the_library(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    (tmp_path / "music").rename(tmp_path / "elsewhere")
+    assert [r["computer"] for r in api.library()] == [1]
+
+
+def test_play_sounds_a_silent_song_taken_from_another_list(tmp_path, make_audio, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+    api, played, first, second = playing_two_songs(tmp_path, make_audio)
+    api._config = replace(api._config, favourites="yes")
+    api.like_song(first)
+    api.pause()
+    api.play(first, True)  # paused in its album, played from the favourites
+    assert not api.status()["player"]["paused"] and api.status()["player"]["favourites"]
+
+    api.play(first)
+    api.quit_player()
+    again, sounded = Api(api._config), []  # the window opens again: the song waits, silent
+    again._start_player = lambda *a: sounded.append(a) or Process(*a)
+    assert again.status()["player"]["waiting"]
+    again.play(first, True)
+    assert len(sounded) == 1 and not again.status()["player"]["paused"]
+
+
+def test_an_emptied_music_folder_is_the_usual_one_now_and_after_a_restart(tmp_path, make_audio, monkeypatch):
+    monkeypatch.setenv("MEGAM_CONFIG", str(tmp_path / "c.toml"))
+    api = make(tmp_path, make_audio)
+    shown = api.save_settings("  ", "", False)["library_dir"]
+    assert shown == str(settings.load(must_exist=False).library_dir) == str(Config.library_dir)
+
+
+def test_songs_come_back_even_if_their_record_says_they_never_left(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    assert api.remove_files([["A", "B [Deluxe]"]]) == 1
+    with Store(api._config.db_path) as store:  # noted as there while it was being moved
+        store.restore(store.files("mac", include_deleted=True)[0].id)
+    api.undo_remove_files()
+    assert len(list((tmp_path / "music").rglob("*.m4a"))) == 1
+
+
+def test_the_library_takes_no_notes_while_files_are_on_the_move(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    next((tmp_path / "music").rglob("*.m4a")).unlink()
+    with api._phone_busy:
+        assert len(api.library()) == 1
+    api._worker = threading.current_thread()
+    assert len(api.library()) == 1
+    api._worker = None
+    assert api.library() == []
+
+
+def test_songs_edited_or_unknown_come_back_to_the_library_with_their_folder(tmp_path, make_audio):
+    music = tmp_path / "music"
+    (music / "A").mkdir(parents=True)
+    api = make(tmp_path, make_audio)
+    with Store(api._config.db_path) as store:
+        album = store.save_album(Album(Artist("A"), "B"))
+        track = store.save_track(album.id, Track("One", 1))
+        store.add_file("mac", "A/one.m4a", track_id=track.id, size=3)
+        store.add_file("mac", "A/stray.m4a", size=3)
+    (music / "A/one.m4a").write_bytes(b"longer than it was")  # its tags were edited
+    (music / "A/stray.m4a").write_bytes(b"abc")
+    (music / "A").rename(tmp_path / "away")
+    assert api.library() == [] and api.strays()["songs"] == 0
+    (tmp_path / "away").rename(music / "A")
+    assert api.library()[0]["computer"] == 1 and api.strays()["songs"] == 1
+
+
+def test_bringing_back_an_album_whose_newer_copy_was_deleted_by_hand(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    api.remove_files([["A", "B [Deluxe]"]])
+    api.download([0], True)
+    finish(api)
+    next(p for p in (tmp_path / "music").rglob("*.m4a") if ".removed" not in str(p) and "01 - One" in p.name and p.parent.parent.parent == tmp_path / "music").unlink()
+    api.undo_remove_files()
+    assert api.library()[0]["computer"] == 1
+
+
+def test_a_music_folder_that_cannot_be_read_does_not_empty_the_library(tmp_path, make_audio, monkeypatch):
+    api = make(tmp_path, make_audio)
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+
+    def refused(*_):
+        raise PermissionError("no")
+
+    monkeypatch.setattr(gui_api.get, "owned_tracks", refused)
+    assert len(api.library()) == 1
+
+
+def test_no_other_version_is_looked_for_while_one_is_being_put_in_place(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    asked = []
+    api._latest_release = lambda: asked.append(1) or "99.0.0"
+    api._updating = {"done": 1, "total": 1, "ready": True, "error": ""}
+    api.look_for_update()
+    time.sleep(0.05)
+    assert asked == []

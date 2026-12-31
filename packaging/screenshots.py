@@ -39,8 +39,8 @@ ALBUMS = [
 def script(language: str, scene: str) -> str:
     t = Translator(language)
     albums = [
-        {"title": title, "year": year, "type": "Album", "cover": cover(a, b, shape), "have": []}
-        for title, year, a, b, shape, _ in ALBUMS
+        {"index": i, "title": title, "year": year, "type": "Album", "cover": cover(a, b, shape), "have": []}
+        for i, (title, year, a, b, shape, _) in enumerate(ALBUMS)
     ]
     songs = t("{n} songs", n=12)
     items = [

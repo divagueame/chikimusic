@@ -462,10 +462,9 @@ def test_the_custom_theme_is_shown_while_chosen_and_dropped_on_cancel(drive):
         // choosing it is enough: the panel opens by itself
         const choose = async () => { at("theme").value = "custom"; at("theme").onchange(); await closed(); await wait(); };
         await choose(); note(at("settings").open, at("look").hidden, document.activeElement.id, shown("--accent"));
-        if (at("look-switch").ariaLabel !== "Dark") at("look-switch").click();  // a light window
         at("look-accent").value = "#ffe14d"; at("look-accent").oninput();
         note(at("look-adjusted").hidden);
-        at("look-switch").click(); note(shown("color-scheme"), at("look-adjusted").hidden);
+        at("appearance").click(); note(shown("color-scheme"), at("look-adjusted").hidden);
         press("Escape"); note(at("look").hidden, "[" + shown("--accent") + "]", calls.find(c => c.startsWith("save_settings")).includes('"custom"'));
         at("go-settings").click(); await wait(); await choose();
         at("look-save").click(); await wait(); note(calls.find(c => c.startsWith("save_look")), at("look").hidden, shown("--accent"));
@@ -477,17 +476,25 @@ def test_the_custom_theme_is_shown_while_chosen_and_dropped_on_cancel(drive):
         "true [] false", 'save_look ["#8b5cf6","#ec4899",3,70,null] true #8b5cf6']
 
 
-def test_the_button_beside_the_gear_switches_light_and_dark(drive):
+def test_light_or_dark_is_chosen_in_settings_and_kept_only_by_save(drive):
     assert drive("""
-        const knob = at("look-switch"), scheme = () => "[" + document.documentElement.style.colorScheme + "]";
-        note(knob.ariaLabel, scheme()); knob.click(); note(knob.ariaLabel, scheme());
-        knob.click(); note(knob.ariaLabel, scheme());  // the computer's again: it is followed
-        note(calls.filter(c => c.startsWith("set_appearance")).join(" "));
+        const box = at("appearance"), scheme = () => "[" + document.documentElement.style.colorScheme + "]";
+        const kept = () => calls.filter(c => c.startsWith("set_appearance")).join(" ");
+        const closed = at("settings").onclose;  // called by hand, as in the custom theme's test
+        at("settings").onclose = null;
+        const flip = async button => { at("go-settings").click(); await wait();
+            box.click(); note(scheme(), box.textContent.slice(-5)); at("settings").close(button); await closed(); await wait(); };
+        await flip(""); note(scheme(), box.textContent.slice(-5), "|" + kept());
+        await flip("save"); note(scheme(), kept());
+        await flip("save"); note(scheme(), kept());  // the computer's again: it is followed
         at("go-settings").click(); await wait(); at("theme").value = "paper"; at("theme").onchange();
-        note(knob.disabled, scheme());
-    """, """const all = fake.settings; fake.settings = async () => ({ ...await all(), appearance: "",
-            themes: { "": "Violet", paper: "Paper" } });""") == [
-        "Dark []", "Light [dark]", "Dark []", 'set_appearance ["dark"] set_appearance [""]', "true []"]
+        note(box.disabled, scheme());
+    """, """let look = "";
+        const all = fake.settings; fake.settings = async () => ({ ...await all(), appearance: look, themes: { "": "Violet", paper: "Paper" } });
+        fake.set_appearance = async value => { look = value; };
+        fake.save_settings = async () => fake.settings();""") == [
+        "[dark]  Dark", "[] Light |", "[dark]  Dark", '[dark] set_appearance ["dark"]',
+        "[] Light", '[] set_appearance ["dark"] set_appearance [""]', "true []"]
 
 
 def test_the_colours_follow_the_cover_of_what_is_playing(drive):
@@ -550,6 +557,10 @@ SHELF = """fake.library = async () => [album("Ana", "Uno", 2, 0), album("Ana", "
         state.player = { title: "Song", artist: "Bob", album: "Tres", seconds: 60, elapsed: 1, paused: false, mode: "all", volume: 70 }; };"""
 
 
+COLUMN = SHELF + """
+    const plain = fake.settings; fake.settings = async () => ({ ...await plain(), side_column: true });"""
+
+
 def test_on_a_wide_window_the_songs_and_the_player_are_beside_the_albums(drive):
     assert drive("""
         const side = () => [at("side").hidden, at("side-title").textContent, at("player").parentElement.id || "body"].join(" ");
@@ -562,13 +573,14 @@ def test_on_a_wide_window_the_songs_and_the_player_are_beside_the_albums(drive):
         at("now-what").click(); await wait(); note(songs(), at("sheet").classList.contains("open"));
         at("go-downloads").click(); await wait(); note(side());
         at("go-library").click(); await wait(); at("side-details").click(); await wait(); note(at("heading").textContent, side());
-    """, SHELF, WIDE) == [
+    """, COLUMN, WIDE) == [
         "false Uno side-player", "Song 1.1,Song 1.2", "false", "Library Song 2.1,Song 2.2",
         "false Tres side-player", "true", "row now playing", "Song 1.1,Song 1.2", "Song 3.1,Song 3.2 false",
         "true Tres body", "Bob – Tres true Tres body"]
 
 
-LIKES = SHELF + """
+LIKES = COLUMN + """
+    const beside = fake.settings; fake.settings = async () => ({ ...await beside(), favourites: true });
     let liked = [];
     const all = fake.songs;
     fake.songs = async id => (await all(id)).map(s => ({ ...s, liked: liked.includes(s.id) }));
@@ -631,3 +643,22 @@ def test_space_presses_a_button_while_the_song_is_only_ready(drive):
         state.player.waiting = false; await wait(); at("go-library").focus(); press(" "); note(played());
     """, """state.player = { title: "One", artist: "Ana", album: "Uno", seconds: 60, elapsed: 5, paused: true, waiting: true, mode: "all", volume: 70 };
         fake.cover = async () => "";""") == ["0", "1", "2"]
+
+
+def test_hearts_and_the_column_are_off_until_chosen(drive):
+    assert drive("""
+        const seen = node => getComputedStyle(node).display !== "none";
+        at("go-library").click(); await wait();
+        note(at("side").hidden, seen(at("now-heart")), [...document.querySelectorAll(".heart")].some(seen), one(".card.favourites"));
+        one(".album .card").click(); await wait(); note(at("heading").textContent);
+        const closed = at("settings").onclose;  // called by hand, as in the custom theme's test
+        at("settings").onclose = null;
+        at("go-settings").click(); await wait(); note(at("favourites").checked, at("side-column").checked);
+        at("favourites").checked = at("side-column").checked = true;
+        at("settings").close("save"); await closed(); await wait();
+        note(calls.findLast(c => c.startsWith("save_settings")).endsWith("true,true,true]"));
+        at("go-library").click(); await wait(); note(at("side").hidden, seen(one(".album .heart")), !!one(".card.favourites"));
+    """, LIKES + """liked = [11]; let on = false;
+        fake.settings = async () => ({ ...await plain(), favourites: on, side_column: on });
+        fake.save_settings = async (...args) => { on = args[7] && args[8]; return fake.settings(); };""", WIDE) == [
+        "true false false ", "Ana – Uno", "false false", "true", "false true true"]

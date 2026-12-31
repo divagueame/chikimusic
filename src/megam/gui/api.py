@@ -386,7 +386,7 @@ class Api:
                 track, point = last["track"], max(float(last["at"]), 0)
             else:
                 track, point = random.choice(here), 0
-            if last and last.get("favourites") and track in self._favourites["songs"]:
+            if self._config.favourites == "yes" and last and last.get("favourites") and track in self._favourites["songs"]:
                 self._take_favourites(track)
             else:
                 self._take_album(track)
@@ -443,6 +443,8 @@ class Api:
             "small": self._config.quality == "small",
             "auto_copy": self._config.auto_copy == "yes",
             "remove_sent": self._config.remove_sent == "yes",
+            "favourites": self._config.favourites == "yes",
+            "side_column": self._config.side_column == "yes",
             "ffmpeg": bool(shutil.which("ffmpeg")),
             "language": self._config.language,
             "languages": LANGUAGES,
@@ -519,6 +521,8 @@ class Api:
         language: str = "",
         theme: str = "",
         remove_sent: bool = True,
+        favourites: bool = False,
+        side_column: bool = False,
     ) -> dict:
         values = {
             "library_dir": library_dir.strip(),
@@ -526,6 +530,8 @@ class Api:
             "quality": "small" if small else "best",
             "auto_copy": "yes" if auto_copy else "",
             "remove_sent": "yes" if remove_sent else "no",
+            "favourites": "yes" if favourites else "",
+            "side_column": "yes" if side_column else "",
             "language": language if language in LANGUAGES else "",
             "theme": theme if theme in THEMES else "",
         }
@@ -537,6 +543,8 @@ class Api:
             quality=values["quality"],
             auto_copy=values["auto_copy"] or "no",
             remove_sent=values["remove_sent"],
+            favourites=values["favourites"] or "no",
+            side_column=values["side_column"] or "no",
             language=values["language"],
             theme=values["theme"],
         )
@@ -1499,7 +1507,7 @@ class Api:
             liked = {(match_key(artist), match_key(album)) for artist, album in self._favourites["albums"]}
         return [
             {"artist": h.artist, "album": h.album, "computer": h.mac, "phone": h.phone,
-             "liked": (match_key(h.artist), match_key(h.album)) in liked,
+             "liked": self._config.favourites == "yes" and (match_key(h.artist), match_key(h.album)) in liked,
              "both": h.both, "missing": h.missing, "songs": h.songs,
              "computer_size": h.to_copy_size, "phone_size": h.phone_size,
              "computer_total": sum(f.size or 0 for f in h.files)}

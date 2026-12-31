@@ -45,8 +45,8 @@ input { background: var(--card); border: 1px solid var(--line); border-radius: 1
 .quiet { background: none; border-color: transparent; color: var(--dim); }
 .quiet:hover { color: var(--text); background: var(--card); }
 .icon { font-size: 18px; padding: 6px 11px; }
-#look-switch { display: grid; place-items: center; }
-#look-switch svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#go-settings { display: grid; place-items: center; width: 35px; height: 40px; padding: 0; }
+#go-settings svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 header { display: flex; align-items: center; gap: 20px; padding: 14px 24px; border-bottom: 1px solid var(--line); }
 header form { flex: 1; max-width: 460px; margin: 0 auto; }
@@ -246,6 +246,7 @@ body:has(#look:not([hidden])) { padding-right: 290px; }
 #look div { display: flex; flex-wrap: wrap; gap: 8px; }
 #look .end { justify-content: flex-end; margin-top: auto; }
 @media (max-width: 860px) { body:has(#look:not([hidden])) { padding-right: 0; } }  /* no room to share: the panel lies over */
+#settings .switch { display: flex; align-items: center; justify-content: space-between; }
 #settings #customize { display: block; margin-bottom: 10px; }
 /* the background picture lies behind everything, under a veil of the theme's colour */
 body { isolation: isolate; }
@@ -308,10 +309,12 @@ body.pictured .card { backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(
 .heart.on, .heart.on:hover { color: var(--accent2); }
 .heart.on svg, #player .heart.on svg { fill: currentColor; }
 .song { position: relative; display: flex; min-width: 0; }
-.song > .row { flex: 1; min-width: 0; padding-right: 46px; }
+body:not(.hearts) .heart { display: none; }  /* favourites are off until chosen in Settings */
+.song > .row { flex: 1; min-width: 0; }
+.hearts .song > .row { padding-right: 46px; }
 .song > .heart { position: absolute; right: 9px; top: calc(50% - 15px); }
 .album > .heart { position: absolute; right: 10px; bottom: 10px; }
-.album .card small { padding-right: 28px; }
+.hearts .album .card small { padding-right: 28px; }
 .art-box svg { width: 45%; height: 45%; fill: currentColor; }
 .by { font-weight: 400; color: var(--dim); }
 #stage:has(.favourites[aria-current]) #side-details { display: none; }
@@ -348,7 +351,8 @@ body:not(.full) #side #volume { width: 140px; }
   text-transform: uppercase; letter-spacing: .08em; color: var(--dim); }
 #side-songs { flex: 1; min-height: 0; overflow: auto; padding: 4px; }
 #side-songs .row { flex: none; padding: 7px 10px; background: none; }
-#side-songs .song > .row { flex: 1; padding-right: 46px; }  /* the heart lies over its end */
+#side-songs .song > .row { flex: 1; }
+.hearts #side-songs .song > .row { padding-right: 46px; }  /* the heart lies over its end */
 #side-songs .row:not(.now) { border-color: transparent; }
 #side-songs .row > span.what { flex-direction: row; align-items: baseline; gap: 10px; }
 #side-songs b { flex: 1; min-width: 0; font-weight: 500; }
@@ -381,6 +385,8 @@ body.full #mode, body.full #previous, body.full #next, body.full #mute, body.ful
 body.full #pause { margin-top: 12px; }
 body.full #pause svg { width: 28px; height: 28px; }
 body.full #volume { grid-area: 6 / 3 / 7 / 5; width: 130px; margin-top: 14px; }
+body.full:not(.hearts) #mute { grid-area: 5 / 5; }
+body.full:not(.hearts) #volume { grid-area: 6 / 1 / 7 / -1; }
 body.full #close-player { display: none; }
 body.full #sheet { position: fixed; inset: 62px var(--edge) 28px calc(var(--edge) + var(--left) + var(--between)); z-index: 4;
   justify-content: center; background: none; border-radius: 0; box-shadow: none; transition: none; }

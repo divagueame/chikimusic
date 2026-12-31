@@ -284,7 +284,9 @@ function showVolume(volume) {
   $("mute").ariaLabel = volume ? t("Mute") : t("Unmute");
 }
 
-// -- favourites --
+// -- favourites, for who chose them in Settings --
+
+let hearts = false;
 
 const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-8-4.9-8-11a4.4 4.4 0 0 1 8-2.5A4.4 4.4 0 0 1 20 9c0 6.1-8 11-8 11z"/></svg>';
 const FAVOURITES = { artist: "", album: "", favourites: true };  // chosen like an album, in the Library
@@ -339,6 +341,7 @@ function songRow(s, n, favourites, absent) {
 
 // where the window is too narrow for the column, the favourites have a screen of their own
 function favouritesScreen() {
+  if (!hearts) { history.pop(); return redraw(); }  // turned off since
   $("heading").textContent = t("Favourites");
   showFavourites();
 }
@@ -1138,6 +1141,7 @@ function device(title, rows, place, size) {
 // -- beside the Library, on a wide window: what plays, and the songs of the album chosen --
 
 const narrow = matchMedia("(max-width: 860px)");  // no room for a column: the play bar stays below
+let column = false;  // chosen in Settings
 const docked = () => !$("side").hidden;
 let chosen;        // the album whose songs are beside the Library
 let followed;      // the album playing that was chosen already
@@ -1149,7 +1153,7 @@ const sameAlbum = (a, b) => !!a && !!b && a.artist === b.artist && a.album === b
 
 // the play bar is one: it moves into the column, and back below the screen
 function dock() {
-  const on = history.at(-1) === library && !narrow.matches && !bare;
+  const on = history.at(-1) === library && column && !narrow.matches && !bare;
   $("stage").classList.toggle("library", history.at(-1) === library);
   $("stage").classList.toggle("split", on);
   $("side").hidden = !on;
@@ -1160,13 +1164,13 @@ function dock() {
 narrow.onchange = () => {
   if (!isFull()) closeSheet();
   dock();
-  showSide();
+  choose(chosen);
 };
 
 function choose(album) {
   chosen = album;
   for (const node of document.querySelectorAll(".album")) {
-    node.firstChild.toggleAttribute("aria-current", sameAlbum(node.album, album));
+    node.firstChild.toggleAttribute("aria-current", docked() && sameAlbum(node.album, album));
   }
   showSide();
 }
@@ -1251,7 +1255,7 @@ async function library() {
   const cards = rows.map(r => {
     const picture = art(r.artist, r.album);
     seenCovers.observe(picture);
-    const card = el("button", { className: "card", onclick: () => narrow.matches ? openSongs(r) : choose(r) },
+    const card = el("button", { className: "card", onclick: () => !docked() ? openSongs(r) : choose(r) },
       picture,
       el("b", { textContent: r.album }),
       el("small", { textContent: r.artist }),
@@ -1291,7 +1295,7 @@ async function library() {
   const count = el("small");
   const favourite = el("div", { className: "album" },
     el("button", { className: "card favourites",
-      onclick: () => narrow.matches ? screen(favouritesScreen) : choose(FAVOURITES) },
+      onclick: () => !docked() ? screen(favouritesScreen) : choose(FAVOURITES) },
       el("span", { className: "art-box", innerHTML: HEART }), el("b", { textContent: t("Favourites") }), count),
     el("button", { className: "play tip side", ariaLabel: t("Play"), tabIndex: -1,
       innerHTML: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${PLAY}"/></svg>`,
@@ -1321,7 +1325,7 @@ async function library() {
     if (grid.contains(focused)) focused.focus();
   };
   const tally = async () => {
-    liked = (await api().favourite_songs()).length;
+    liked = hearts ? (await api().favourite_songs()).length : 0;
     count.textContent = t(liked > 1 ? "{n} songs" : "{n} song", { n: liked });
     arrange();
     draw();
@@ -1511,6 +1515,9 @@ function fill(s) {
   $("small").checked = s.small;
   $("auto-copy").checked = s.auto_copy;
   $("remove-sent").checked = s.remove_sent;
+  $("favourites").checked = hearts = !!s.favourites;
+  document.body.classList.toggle("hearts", hearts);
+  $("side-column").checked = column = !!s.side_column;
   phoneSet = !!s.phone_host;
   words = s.words;
   document.documentElement.lang = s.lang;
@@ -1558,32 +1565,26 @@ function readable(hex, background) {
   return mix(hex, towards, part);
 }
 
-// -- light or dark: the computer's, until the button beside the gear says otherwise --
+// -- light or dark: the computer's, until Settings says otherwise --
 
 let appearance = "";  // "light", "dark", or empty to follow the computer
 const isDark = () => appearance ? appearance === "dark" : darkComputer.matches;
-const SUN = "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.500 1.500M17.500 17.500 19 19M19 5l-1.500 1.500M6.500 17.500 5 19";
-const MOON = "M20 14.500A8 8 0 0 1 9.500 4a8 8 0 1 0 10.500 10.500";
 
 function showScheme() {
   const paper = document.documentElement.dataset.theme === "paper";  // it is always light
   document.documentElement.style.colorScheme = paper ? "" : appearance;
-  const dark = !paper && isDark();
-  $("look-switch").disabled = paper;
-  $("look-switch").ariaLabel = dark ? t("Light") : t("Dark");  // what a click brings
-  $("look-switch-icon").setAttribute("d", dark ? SUN : MOON);
+  $("appearance").disabled = paper;
+  $("appearance").textContent = !paper && isDark() ? `\ud83c\udf19 ${t("Dark")}` : `\u2600\ufe0f ${t("Light")}`;  // how it is now
 }
 
 // after light or dark changes, what is on screen is worked out again
 const repaint = () => $("look").hidden ? paint(document.documentElement.dataset.theme) : preview();
 darkComputer.onchange = repaint;
 
-$("look-switch").onclick = event => {
+$("appearance").onclick = () => {  // shown at once, kept by Save
   const wanted = isDark() ? "light" : "dark";
   appearance = (wanted === "dark") === darkComputer.matches ? "" : wanted;  // back to the computer's: follow it again
   repaint();
-  if (!tip.hidden) showTip(event);
-  api().set_appearance(appearance);
 };
 
 const COLOURED = ["--bg", "--card", "--line", "--accent", "--accent2", "--on-accent"];
@@ -1747,7 +1748,8 @@ $("settings").onclose = async () => {
     return fill(await api().settings());  // other parts read the boxes
   }
   const kept = chosen === "customize" ? theme : $("theme").value;  // the custom one is kept by its own Save
-  const s = await busy(t("Saving..."), () => api().save_settings($("library-dir").value, $("host").value, $("small").checked, $("auto-copy").checked, $("language").value, kept, $("remove-sent").checked));
+  await api().set_appearance(appearance);
+  const s = await busy(t("Saving..."), () => api().save_settings($("library-dir").value, $("host").value, $("small").checked, $("auto-copy").checked, $("language").value, kept, $("remove-sent").checked, $("favourites").checked, $("side-column").checked));
   if (s) { fill(s); redraw(); say(t("Saved.")); checkPhone(); }
   if (s && chosen === "customize") openLook();
 };

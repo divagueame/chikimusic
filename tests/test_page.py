@@ -742,3 +742,32 @@ def test_play_on_an_album_goes_on_with_its_paused_first_song(drive):
         state.player = { ...player, paused: true }; await wait();
         await playAlbum({ artist: "Ana", album: "Uno" }); note(plays());
     """) == ["0", "1"]
+
+
+def test_a_double_click_counts_once(drive):
+    assert drive("""
+        const twice = node => { const { left, top } = node.getBoundingClientRect();
+          [1, 2].forEach(detail => document.elementFromPoint(left + 5, top + 5).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail }))); };
+        fake.songs = async () => [{ id: 5, number: 1, title: "One", seconds: 9, state: "have" }];
+        songs(7, { artist: "Ana", album: "Uno" }); await wait();
+        twice(one("#content .row")); await wait();
+        note(calls.filter(c => c.startsWith("play [")).length);
+        fake.videos = async () => [{ number: 0, title: "V", channel: "C", seconds: 9, likely: true }];
+        videos(7, { id: 5, title: "One", seconds: 9 }, { artist: "Ana", album: "Uno" }, true); await wait();
+        twice(one("#content .entry .row")); await wait();
+        note(calls.filter(c => c.startsWith("pick_video [")).length, at("heading").textContent);
+        const gone = []; fake.remove = async id => { gone.push(id); state.items = state.items.filter(i => i.id !== id); };
+        state.items = [1, 2, 3].map(id => ({ id, artist: "A", title: "T" + id, state: "done", note: "", done: 1, total: 1, cover: "" }));
+        at("go-downloads").click(); await wait();
+        for (const detail of [1, 2]) { one("#content .remove").dispatchEvent(new MouseEvent("click", { bubbles: true, detail })); await wait(); }
+        note(gone.join());  // taking several away in a row is meant
+    """) == ["1", "1 Ana \u2013 Uno", "1,2"]
+
+
+def test_send_pressed_twice_sends_once(drive):
+    assert drive("""
+        at("phone").click(); await wait(); one("#content .column .row").click();
+        const send = one("#actions .primary"); note(send.textContent);
+        for (const detail of [1, 2]) send.dispatchEvent(new MouseEvent("click", { bubbles: true, detail }));
+        await wait(); note(calls.filter(c => c.startsWith("to_phone")).length);
+    """)[1:] == ["1"]

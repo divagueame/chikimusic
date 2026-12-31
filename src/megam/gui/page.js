@@ -92,6 +92,11 @@ document.addEventListener("pointerover", showTip);
 document.addEventListener("focusin", showTip);
 document.documentElement.addEventListener("pointerleave", () => { tip.hidden = true; });
 
+// the second click of a double one: it would pause the song just played, or press what has taken that place
+document.addEventListener("click", event => {
+  if (event.detail > 1 && event.target.closest("#content, #actions, #sheet-list, #side-songs") && !event.target.closest(".heart, .remove")) event.stopPropagation();
+}, true);
+
 // Each tab keeps its own screens, scroll and filter.
 const ROOTS = { search: () => home, library: () => library, downloads: () => queue, phone: () => phoneScreen };
 const tabs = {};  // what the tabs out of sight left behind

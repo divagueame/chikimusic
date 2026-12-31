@@ -434,7 +434,7 @@ def test_the_volume_and_the_mode_are_remembered(tmp_path, make_audio):
     assert (again._mode, again._volume) == ("one", 20)
 
 
-def test_the_last_song_comes_back_paused_and_the_cross_forgets_it(tmp_path, make_audio, monkeypatch):
+def test_the_last_song_comes_back_paused_where_it_was(tmp_path, make_audio, monkeypatch):
     monkeypatch.setattr(sys, "platform", "win32")
     api, played, first, second = playing_two_songs(tmp_path, make_audio)
     api.skip(1)
@@ -457,15 +457,23 @@ def test_the_last_song_comes_back_paused_and_the_cross_forgets_it(tmp_path, make
     again.skip(1)
     assert again.status()["playing"] == first
 
-    again.stop()
-    assert opened().status()["player"] is None
+    again.stop()  # the cross: that song is forgotten, another one is ready next time
+    assert again.status()["player"] is None
+    assert opened().status()["player"]["elapsed"] == 0
 
 
-def test_a_last_song_gone_meanwhile_leaves_the_bar_empty(tmp_path, make_audio, monkeypatch):
+def test_with_no_last_song_one_by_chance_is_ready(tmp_path, make_audio, monkeypatch):
     monkeypatch.setattr(sys, "platform", "win32")
-    api, _, _, _ = playing_two_songs(tmp_path, make_audio)
+    api, _, first, second = playing_two_songs(tmp_path, make_audio)
+    api.stop()
+    state = Api(api._config).status()
+    assert state["playing"] in (first, second) and state["player"]["paused"] and state["player"]["elapsed"] == 0
+
+    api.play(first)
     api.quit_player()
-    api._songs[0][4].unlink()
+    api._songs[0][4].unlink()  # the last one is gone meanwhile
+    assert Api(api._config).status()["playing"] == second
+    api._songs[1][4].unlink()  # and no music at all
     assert Api(api._config).status()["player"] is None
 
 

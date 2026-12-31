@@ -333,11 +333,13 @@ class Api:
             values = json.loads(self._copy_file.read_text(encoding="utf-8"))
             self._unfinished = {key: values[key] for key in self._unfinished}
             self._copy_status["to"] = self._unfinished["to"]
+        last = None
         with suppress(OSError, ValueError, KeyError, TypeError):
             values = json.loads(self._player_file.read_text(encoding="utf-8"))
             self._mode = values["mode"] if values["mode"] in MODES else MODES[0]
             self._volume = min(max(int(values["volume"]), 0), 100)
-            self._bring_back(values["last"])
+            last = values.get("last")
+        self._ready_bar(last)
         with suppress(OSError, ValueError, KeyError, TypeError):
             values = json.loads(self._new_file.read_text(encoding="utf-8"))
             [_album(a) for a in values["albums"]]  # all readable, or none
@@ -360,15 +362,25 @@ class Api:
             self._metadata = self._make_metadata(self._config)
             self._start_worker()
 
-    def _bring_back(self, last: dict | None) -> None:
-        """Last time's song in the play bar, paused where it was: nothing sounds until Play."""
-        if not last or sys.platform not in ("darwin", "win32"):  # no play bar elsewhere
+    def _ready_bar(self, last: dict | None) -> None:
+        """A song in the play bar from the start, paused: nothing sounds until Play.
+
+        Last time's, where it was; if there is none, or it is gone, one picked by chance."""
+        if sys.platform not in ("darwin", "win32") or not self._config.db_path.is_file():  # no bar, or no music
             return
         try:
-            point = max(float(last["at"]), 0)
-            self._take_album(last["track"])
-        except Exception:  # gone meanwhile, or a database that will not open: an empty bar will do
-            logging.getLogger(__name__).info("the last song is not there any more", exc_info=True)
+            with Store(self._config.db_path) as store:
+                here = [f.track_id for f in store.files("mac")
+                        if f.track_id is not None and (self._config.library_dir / f.path).is_file()]
+            if not here:
+                return
+            if last and last["track"] in here:
+                track, point = last["track"], max(float(last["at"]), 0)
+            else:
+                track, point = random.choice(here), 0
+            self._take_album(track)
+        except Exception:  # a database that will not open, a damaged note: an empty bar will do
+            logging.getLogger(__name__).info("no song to put in the play bar", exc_info=True)
             return
         self._waiting = self._kept_at = point
 
@@ -1204,7 +1216,7 @@ class Api:
         with self._player_lock:
             self._silence()
             self._songs, self._paused_at, self._waiting = [], None, None
-            self._keep_player()  # closed by hand: not brought back next time
+            self._keep_player()  # closed by hand: that song is not the one brought back
 
     def quit_player(self) -> None:
         """The window is going: end the sound, and keep the song for next time."""

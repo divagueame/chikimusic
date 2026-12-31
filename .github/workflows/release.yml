@@ -63,6 +63,8 @@ jobs:
           if (Test-Path $log) { Get-Content $log } else { Write-Host "no log was written" }
           Write-Host "exit code $($app.ExitCode)"
           exit $app.ExitCode
+      - name: Check that it can be replaced
+        run: uv run --no-sync python packaging/try_update.py packaging/dist/ChikiMusic packaging/dist/ChikiMusic-windows-x64.zip
       - uses: actions/upload-artifact@v7
         with:
           name: windows
@@ -86,6 +88,8 @@ jobs:
           ./packaging/build-mac.sh
       - name: Check the packaged app
         run: packaging/dist/ChikiMusic.app/Contents/MacOS/ChikiMusic --selftest --no-download
+      - name: Check that it can be replaced
+        run: uv run --no-sync python packaging/try_update.py packaging/dist/ChikiMusic.app packaging/dist/ChikiMusic-mac-arm64.dmg
       - uses: actions/upload-artifact@v7
         with:
           name: mac

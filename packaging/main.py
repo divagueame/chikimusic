@@ -10,6 +10,7 @@ BUNDLE = Path(getattr(sys, "_MEIPASS", "."))
 # ffmpeg and deno come inside the app: a friend's computer has neither
 os.environ["PATH"] = f"{BUNDLE / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"
 
+from megam import __version__  # noqa: E402
 from megam import config as settings  # noqa: E402
 from megam.gui.api import notify_desktop  # noqa: E402
 from megam.gui.app import create, quit_now, run  # noqa: E402
@@ -73,6 +74,8 @@ def selftest() -> int:
 
 
 def main() -> int:
+    if sys.argv[1:2] == ["--check"]:  # an older one asks before it gives way to this one
+        return 0 if sys.argv[2:] == [__version__] else 1
     testing = "--selftest" in sys.argv
     # a Windows app has no console at all: what it says goes to the log, tests too
     if not testing or sys.stdout is None or sys.platform == "win32":

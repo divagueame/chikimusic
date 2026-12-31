@@ -207,13 +207,118 @@ def fetch_two_songs(tmp_path, make_audio, videos):
     return api, api.status()["items"][0]
 
 
+@pytest.fixture
+def undecided(monkeypatch):
+    """Missing songs stay for the user, as when half the album is missing."""
+    monkeypatch.setattr(gui_api.repair, "good_enough", lambda *a: [])
+    monkeypatch.setattr(Api, "_give_up", lambda *a: None)
+
+
+def test_a_likely_video_is_taken_without_asking(tmp_path, make_audio):
+    _, item = fetch_two_songs(tmp_path, make_audio, [video("Something else", "A"), video("A - Two (live)", "A")])
+    assert (item["state"], item["note"]) == ("done", "2 songs")
+
+
+def test_a_song_youtube_does_not_have_is_left_out_without_asking(tmp_path, make_audio):
+    api, item = fetch_two_songs(tmp_path, make_audio, [video("Something else", "A")])
+    assert (item["state"], item["note"]) == ("done", "1 song. Not on YouTube: Two")
+    assert api.library()[0]["missing"] == 0
+    song = api.songs(item["id"])[1]
+    assert song["state"] == "unwanted" and [c["action"] for c in choices(tmp_path)] == ["skip"]
+    api.videos(item["id"], song["id"])  # and can still be chosen by hand
+    api.pick_video(item["id"], song["id"], 0)
+    finish(api)
+    assert [s["state"] for s in api.songs(item["id"])] == ["have", "have"]
+
+
+def test_songs_are_not_given_up_when_the_search_fails_or_finds_nothing_at_all(tmp_path, make_audio):
+    api, item = fetch_two_songs(tmp_path, make_audio, [])
+    assert item["state"] == "partial"
+
+    def offline(query):
+        raise OSError("no network")
+
+    api._make_source(None).search_videos = offline
+    api.retry(item["id"])
+    finish(api)
+    assert api.status()["items"][0]["state"] == "partial" and len(missing_of(api, item["id"])) == 1
+
+
+def test_songs_are_not_given_up_when_their_download_fails(tmp_path, make_audio):
+    api = make(tmp_path, make_audio, tracks=("One", "Two"))
+    source = api._make_source(None)
+    source.videos, download = [video("Two", "A - Topic")], source.download
+
+    def failing(track, *args):
+        if track.title == "Two":
+            raise OSError("not in your country")
+        return download(track, *args)
+
+    source.download = failing
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    item = api.status()["items"][0]
+    assert item["state"] == "partial" and "not in your country" in item["note"]
+
+
+def test_a_song_whose_playlist_download_failed_is_not_said_to_be_missing_from_youtube(tmp_path, make_audio):
+    api = make(tmp_path, make_audio, tracks=("One", "Two"))
+    source = api._make_source(None)
+    source.candidates = [Candidate("p", "B", tracks=(SourceTrack("1", "One", 1), SourceTrack("2", "Two", 1)))]
+    source.videos, download = [video("Something else", "A")], source.download
+
+    def failing(track, *args):
+        if track.title == "Two":
+            raise OSError("403")
+        return download(track, *args)
+
+    source.download = failing
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    item = api.status()["items"][0]
+    assert item["state"] == "partial" and [s["title"] for s in missing_of(api, item["id"])] == ["Two"]
+
+
+def test_half_a_search_is_no_proof_that_a_song_is_missing(tmp_path, make_audio):
+    api = make(tmp_path, make_audio, tracks=("One", "Two"))
+    asked = []
+
+    def search(query):
+        asked.append(query)
+        if len(asked) > 1:
+            raise OSError("no network")
+        return [video("Something else", "A")]
+
+    api._make_source(None).search_videos = search
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    assert len(asked) == 2 and api.status()["items"][0]["state"] == "partial"
+
+
+def test_an_album_missing_more_than_half_is_for_the_user_to_decide(tmp_path, make_audio):
+    api = make(tmp_path, make_audio, tracks=("One", "Two", "Three"))
+    api._make_source(None).videos = [video("Something else", "A")]
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    item = api.status()["items"][0]
+    assert item["state"] == "partial" and len(missing_of(api, item["id"])) >= 2
+
+
 def test_a_song_the_playlist_lacks_is_found_on_its_own(tmp_path, make_audio):
     _, item = fetch_two_songs(tmp_path, make_audio, [video("Two", "A - Topic")])
     assert (item["state"], item["note"]) == ("done", "2 songs")
     assert len(list((tmp_path / "music").rglob("*.m4a"))) == 2
 
 
-def test_an_unsure_video_is_left_for_the_user_to_pick(tmp_path, make_audio):
+def test_an_unsure_video_is_left_for_the_user_to_pick(tmp_path, make_audio, undecided):
     # no sign that it is this artist playing
     api, item = fetch_two_songs(tmp_path, make_audio, [video("Two", "somebody abroad", 6)])  # 5 seconds off
     assert item["state"] == "partial"
@@ -259,7 +364,7 @@ def test_an_unfinished_download_resumes_when_the_window_reopens(tmp_path, make_a
     assert reopen(again).status()["items"] == []  # finished ones are not kept
 
 
-def test_missing_songs_can_still_be_fixed_after_reopening(tmp_path, make_audio):
+def test_missing_songs_can_still_be_fixed_after_reopening(tmp_path, make_audio, undecided):
     api, item = fetch_two_songs(tmp_path, make_audio, [video("Two", "somebody abroad", 6)])  # 5 seconds off
     again = reopen(api)
     assert again.status()["items"][0]["note"] == item["note"]
@@ -1033,7 +1138,7 @@ def test_the_missing_songs_of_a_library_album_are_found_together(tmp_path, make_
     assert again.library()[0]["missing"] == 0
 
 
-def test_a_picked_song_survives_closing_the_window(tmp_path, make_audio):
+def test_a_picked_song_survives_closing_the_window(tmp_path, make_audio, undecided):
     api, item = fetch_two_songs(tmp_path, make_audio, [video("Two", "somebody abroad", 6)])
     (song,) = missing_of(api, item["id"])
     api.videos(item["id"], song["id"])
@@ -1407,7 +1512,7 @@ def test_folders_the_music_left_are_cleaned_up_and_no_others(tmp_path, make_audi
     assert not album.parent.exists() and music.is_dir()
 
 
-def test_a_missing_song_comes_with_the_best_video_found(tmp_path, make_audio):
+def test_a_missing_song_comes_with_the_best_video_found(tmp_path, make_audio, undecided):
     good, bad = video("A - Two (live)", "A", 1), video("Something else", "A", 1)
     api, item = fetch_two_songs(tmp_path, make_audio, [bad, good])
     (song,) = missing_of(api, item["id"])
@@ -1423,7 +1528,7 @@ def test_a_missing_song_comes_with_the_best_video_found(tmp_path, make_audio):
     assert not missing_of(api, item["id"])
 
 
-def test_a_song_nothing_good_was_found_for_says_so(tmp_path, make_audio):
+def test_a_song_nothing_good_was_found_for_says_so(tmp_path, make_audio, undecided):
     api, item = fetch_two_songs(tmp_path, make_audio, [video("Something else", "A", 1)])
     assert missing_of(api, item["id"])[0]["found"] is None
     api._queue.clear()  # not looked for yet, as far as this one knows
@@ -1447,7 +1552,7 @@ def test_doing_without_a_song_completes_the_album_and_can_be_undone(tmp_path, ma
     assert again.library()[0]["missing"] == 1 and len(missing_of(again, ident)) == 1
 
 
-def test_picking_a_video_for_a_song_done_without_wants_it_again(tmp_path, make_audio):
+def test_picking_a_video_for_a_song_done_without_wants_it_again(tmp_path, make_audio, undecided):
     api, item = fetch_two_songs(tmp_path, make_audio, [video("Something else", "A", 1)])
     (song,) = missing_of(api, item["id"])
     api.do_without(item["id"], [song["id"]])
@@ -1509,7 +1614,7 @@ def test_folders_are_left_alone_while_the_phone_copies(tmp_path, make_audio, mon
     assert tidied
 
 
-def test_a_video_keeps_its_number_when_the_song_is_looked_for_again(tmp_path, make_audio):
+def test_a_video_keeps_its_number_when_the_song_is_looked_for_again(tmp_path, make_audio, undecided):
     first, second = video("A - Two (live)", "A", 1), video("A - Two (demo)", "A", 1)
     api, item = fetch_two_songs(tmp_path, make_audio, [first])
     (song,) = missing_of(api, item["id"])
@@ -1611,7 +1716,7 @@ def choices(tmp_path):
     return [json.loads(line) for line in lines]
 
 
-def test_how_songs_are_resolved_is_written_down(tmp_path, make_audio):
+def test_how_songs_are_resolved_is_written_down(tmp_path, make_audio, undecided):
     good, bad = video("A - Two (live)", "A", 1), video("Something else", "Ї", 1)
     api, item = fetch_two_songs(tmp_path, make_audio, [bad, good])
     (song,) = missing_of(api, item["id"])
@@ -1654,6 +1759,112 @@ def test_a_newer_release_is_told_and_leads_to_its_page(tmp_path, make_audio, mon
     api.open_update()
     assert opened == ["https://github.com/divagueame/chikimusic/releases/tag/v99.0.0"]
     assert reopen(api).status()["update"] == "99.0.0"  # remembered
+
+
+class Updater:
+    def __init__(self, error=None):
+        self.done, self.error = [], error
+
+    def place(self):
+        return Path("/Applications/ChikiMusic.app")
+
+    def prepare(self, version, app, tell):
+        tell(1, 2)
+        self.done.append(version)
+        if self.error:
+            raise self.error
+
+    def swap(self, app):
+        self.done.append("swap")
+
+
+def updating(tmp_path, make_audio, monkeypatch, error=None):
+    monkeypatch.setattr(gui_api, "__version__", "0.1.1")
+    api = make(tmp_path, make_audio)
+    api._update["version"], api._updater = "99.0.0", Updater(error)
+    api._close = lambda: api._updater.done.append("close")
+
+    def click():
+        api.update()
+        for thread in threading.enumerate():
+            if thread.name.endswith("(_get_update)"):
+                thread.join(10)
+        return api._updater.done
+
+    return api, click
+
+
+def test_an_update_restarts_the_app_when_nothing_is_under_way(tmp_path, make_audio, monkeypatch):
+    api, click = updating(tmp_path, make_audio, monkeypatch)
+    assert click() == ["99.0.0", "swap", "close"]
+    api.restart()
+    assert click() == ["99.0.0", "swap", "close"]  # once
+
+
+def test_two_restarts_at_once_swap_only_once(tmp_path, make_audio, monkeypatch):
+    api, click = updating(tmp_path, make_audio, monkeypatch)
+    api._copy_status["running"] = True
+    click()
+    place = api._updater.place
+    api._updater.place = lambda: time.sleep(0.05) or place()
+    both = [threading.Thread(target=api.restart) for _ in range(2)]
+    for thread in both:
+        thread.start()
+    for thread in both:
+        thread.join()
+    assert api._updater.done == ["99.0.0", "swap", "close"]
+
+
+def test_a_swap_that_cannot_start_leaves_the_app_open_and_says_so(tmp_path, make_audio, monkeypatch):
+    api, click = updating(tmp_path, make_audio, monkeypatch)
+
+    def swap(app):
+        raise OSError("not allowed")
+
+    api._updater.swap = swap
+    assert click() == ["99.0.0"] and api.status()["updating"]["error"] == "not allowed"
+
+
+def test_an_update_that_did_not_take_leads_to_the_download_page(tmp_path, make_audio, monkeypatch):
+    api, click = updating(tmp_path, make_audio, monkeypatch)
+    click()
+    again = reopen(api)  # as the same version
+    assert again.status()["updating"]["error"]
+    monkeypatch.setattr(gui_api, "__version__", "99.0.0")
+    assert reopen(api).status()["updating"] is None
+
+
+@pytest.mark.parametrize("busy", ["music", "copy", "phone", "download"])
+def test_an_update_never_interrupts_what_is_under_way(tmp_path, make_audio, monkeypatch, busy):
+    api, click = updating(tmp_path, make_audio, monkeypatch)
+    if busy == "music":
+        api._songs, api._player = [(1, "One", "A", 60, Path("x"))], Process(Path("x"))
+        api._album_names, api._since = {1: "B"}, time.monotonic()
+    elif busy == "copy":
+        api._copy_status["running"] = True
+    elif busy == "phone":
+        api._phone_busy.acquire()
+    else:
+        api._start_worker = lambda: None
+        api.artists("A")
+        api.albums(0)
+        api.download([0], False)
+    assert click() == ["99.0.0"] and api.status()["updating"]["ready"]
+    api.restart()
+    assert api._updater.done == ["99.0.0", "swap", "close"]
+
+
+def test_an_update_that_fails_says_why_and_can_be_tried_again(tmp_path, make_audio, monkeypatch):
+    api, click = updating(tmp_path, make_audio, monkeypatch, OSError("disk full"))
+    assert click() == ["99.0.0"] and api.status()["updating"]["error"] == "disk full"
+    api.restart()
+    assert click() == ["99.0.0", "99.0.0"]
+
+
+def test_from_the_source_there_is_nothing_to_update(tmp_path, make_audio, monkeypatch):
+    api, click = updating(tmp_path, make_audio, monkeypatch)
+    api._updater.place = lambda: None
+    assert click() == [] and api.status()["updating"] is None and not api.settings()["updates_itself"]
 
 
 def test_nothing_is_said_when_the_release_is_not_newer_or_cannot_be_read(tmp_path, make_audio, monkeypatch):

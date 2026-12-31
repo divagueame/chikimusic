@@ -382,6 +382,23 @@ def test_a_newer_version_is_told_on_the_first_screen(drive):
     """) == ["true true", "false ChikiMusic 0.1.2 is available", "true"]
 
 
+def test_the_app_updates_itself_with_one_click(drive):
+    assert drive("""
+        const said = () => note(one("#update-notice small").textContent, "/", one("#update-notice button").hidden ? "" : one("#update-notice button").textContent);
+        state.version = "0.3.0"; state.update = "0.4.0"; await wait(); said();
+        one("#update-notice button").click(); note(calls.includes("update []"));
+        state.updating = { done: 21e6, total: 86e6, ready: false, error: "" }; await wait(); said();
+        state.updating = { done: 86e6, total: 86e6, ready: true, error: "" }; await wait(); said();
+        one("#update-notice button").click(); note(calls.includes("restart []"));
+        state.updating = { done: 0, total: 0, ready: false, error: "no network" }; await wait(); said();
+        one("#update-notice button").click(); note(calls.includes("open_update []"));
+    """, "const all = fake.settings; fake.settings = async () => ({ ...await all(), updates_itself: true });") == [
+        "You have 0.3.0. ChikiMusic downloads it, closes and opens again by itself. / Update", "true",
+        "Downloading: 21 of 86 MB / ",
+        "It is ready. ChikiMusic closes and opens again as the new version. / Restart now", "true",
+        "The update did not work: no network. You can download it yourself. / Download", "true"]
+
+
 def test_new_albums_of_your_artists_are_one_click_from_the_start(drive):
     assert drive("""
         note(calls.includes("look_for_new []"), at("new-albums").textContent);

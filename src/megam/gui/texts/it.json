@@ -260,5 +260,14 @@
  "Favourites: hearts on songs and albums": "Preferiti: cuori su brani e album",
  "Player and songs beside the Library": "Player e brani accanto alla libreria",
  "{n} song on this computer belongs to no known album, so it cannot be sent": "{n} brano su questo computer non appartiene a nessun album conosciuto e non può essere inviato",
- "{n} songs on this computer belong to no known album, so they cannot be sent": "{n} brani su questo computer non appartengono a nessun album conosciuto e non possono essere inviati"
+ "{n} songs on this computer belong to no known album, so they cannot be sent": "{n} brani su questo computer non appartengono a nessun album conosciuto e non possono essere inviati",
+ "Not on YouTube: {names}": "Non su YouTube: {names}",
+ "The update did not work: {error}. You can download it yourself.": "L'aggiornamento non è riuscito: {error}. Puoi scaricarlo tu.",
+ "It is ready. ChikiMusic closes and opens again as the new version.": "È pronto. ChikiMusic si chiude e si riapre con la nuova versione.",
+ "Restart now": "Riavvia ora",
+ "Downloading: {done} of {total} MB": "Scaricamento: {done} di {total} MB",
+ "Getting it ready...": "Preparazione...",
+ "You have {version}. ChikiMusic downloads it, closes and opens again by itself.": "Hai la {version}. ChikiMusic la scarica, si chiude e si riapre da solo.",
+ "Update": "Aggiorna",
+ "the app could not be replaced": "non è stato possibile sostituire l'app"
 }

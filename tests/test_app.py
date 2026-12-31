@@ -27,7 +27,6 @@ def test_another_app_of_that_name_is_left_alone(tmp_path):
         install.install(tmp_path, icon=lambda target: None)
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="no lock there yet")
 def test_only_one_window_at_a_time(tmp_path):
     from megam.gui.app import only_one
 

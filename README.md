@@ -129,8 +129,11 @@ removed last can be brought back until ChikiMusic starts again; before that, it 
 The phone's files are deleted in VLC. On Phone, albums it already has can leave the computer too,
 after checking that the phone still has them.
 
-A song the playlist lacks is taken from a video of its own when it is surely the right one. For the
-others press "Albums to fix" in Downloads. It opens the first album that needs you, with those
+A song the playlist lacks is taken from a video of its own: the one that is surely right, or else the
+likeliest, on the artist's channel or of about the same length. One that YouTube does not have is left
+out: the album says which, its song list can look for it again, and pressing it shows the videos there are.
+You are asked only when more than half of an album is missing, a search gives nothing at all or a download
+fails. Then press "Albums to fix" in Downloads. It opens the first album that needs you, with those
 songs at the top and the best video found for each: listen to it in the browser, use it, see other
 videos, or do without the song, which then no longer counts as missing. "Next album to fix" goes on.
 How each missing song was resolved, by you or by itself, is written to `megam.choices.jsonl` next to the
@@ -177,6 +180,12 @@ and with neither there is no release. It tests and builds the apps, and publishe
 as notes. Windows comes first; the Mac app is added when GitHub has a Mac free. If one fails, open the run in
 Actions and choose "Re-run failed jobs", or leave it: the next merge releases it all.
 Nobody writes the version number: from the source it is `0.dev0`.
+
+The packaged app looks once a day for a newer release and says so on its first screen. "Update" downloads it,
+checks it against GitHub's SHA-256 and starts it once to see that it works; then ChikiMusic closes, is
+replaced and opens again, or waits for "Restart now" while music plays, songs download or a copy runs. Where it
+may not replace itself, such as on the disk image, the button opens the download page.
+`packaging/try_update.py` tries this with a built app.
 
 ## A Mac app to hand out
 

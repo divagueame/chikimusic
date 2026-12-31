@@ -1,4 +1,5 @@
 import random
+import threading
 from datetime import date
 
 import pytest
@@ -64,3 +65,22 @@ def test_one_artist_failing_hides_no_other_but_all_failing_is_said():
     assert new(catalog, Ana=set(), Broken=set()) == [("a", "New")]
     with pytest.raises(OSError):
         new(catalog, Broken=set())
+
+
+def test_without_a_connection_it_says_so_after_one_wait():
+    """Each question can wait 20 seconds, and the window waits for all of them."""
+    asked = []
+
+    class Dead:
+        def search_artists(self, name):
+            asked.append(name)
+            all_asked.wait(5)  # only together do they get past this
+            raise OSError("unreachable")
+
+        def popular(self):
+            raise AssertionError("asked again of a dead connection")
+
+    all_asked = threading.Barrier(6)
+    with pytest.raises(OSError, match="unreachable"):
+        suggest(Dead(), [f"a{n}" for n in range(9)])
+    assert len(asked) == 6 and not all_asked.broken

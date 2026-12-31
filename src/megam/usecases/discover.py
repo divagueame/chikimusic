@@ -23,15 +23,27 @@ def suggest(
     """
     mine = {match_key(name) for name in owned}
     found: dict[str, tuple[Artist, list[str]]] = {}
-    for name in shuffle.sample(sorted(owned), min(seeds, len(owned))):
-        try:
-            same = (a for a in catalog.search_artists(name) if match_key(a.name) == match_key(name))
-            seed = next(same, None)
-            for artist in catalog.related(seed) if seed else []:
+
+    def like_it(name: str) -> tuple[Artist | None, list[Artist]]:
+        same = (a for a in catalog.search_artists(name) if match_key(a.name) == match_key(name))
+        seed = next(same, None)
+        return seed, catalog.related(seed) if seed else []
+
+    errors = []
+    with ThreadPoolExecutor(max_workers=seeds) as pool:  # the window waits: a slow answer must not add to the next
+        names = shuffle.sample(sorted(owned), min(seeds, len(owned)))
+        for name, answer in [(name, pool.submit(like_it, name)) for name in names]:
+            try:
+                seed, artists = answer.result()
+            except Exception as error:  # one unknown artist must not empty the page
+                log.warning("nothing like %s: %s", name, error)
+                errors.append(error)
+                continue
+            for artist in artists:
                 if match_key(artist.name) not in mine:
                     found.setdefault(artist.ref, (artist, []))[1].append(seed.name)
-        except Exception as error:  # one unknown artist must not empty the page
-            log.warning("nothing like %s: %s", name, error)
+    if errors and len(errors) == len(names):
+        raise errors[0]
     if not found:
         return [(a, say("Popular now")) for a in catalog.popular() if match_key(a.name) not in mine][:count]
     # those several of yours point to come first, the rest in any order

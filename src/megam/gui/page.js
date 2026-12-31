@@ -197,10 +197,17 @@ const PENDING = ["waiting", "searching", "downloading"];
 const pendingItems = items => items.filter(i => PENDING.includes(i.state));
 const coming = r => PENDING.includes(listed.get(`${r.artist}|${r.album}`));  // a Library album still in the queue
 
+// for comparing: rosalia finds ROSALÍA
+const plain = text => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
 // one heartbeat keeps the header, the top bar and the downloads screen current
+let asked = 0, answered = 0;
 async function heartbeat() {
+  const mine = ++asked, now = await api().status();
+  if (mine < answered) return;  // a later one was faster
+  answered = mine;
   const before = latest;
-  latest = await api().status();
+  latest = now;
   showPlayer(latest.player);
   tellSystem(latest.player);
   const { items, copy } = latest;
@@ -1109,8 +1116,8 @@ async function incomplete() {
   const list = el("div", { className: "list" });
   const chips = SHARES.map((range, n) => button("", () => { share = n; draw(); }));
   const draw = (kept = new Set()) => {
-    const wanted = $("filter").value.trim().toLowerCase();
-    shown = rows.filter(within(SHARES[share])).filter(r => `${r.artist} ${r.album}`.toLowerCase().includes(wanted));
+    const wanted = plain($("filter").value.trim());
+    shown = rows.filter(within(SHARES[share])).filter(r => plain(`${r.artist} ${r.album}`).includes(wanted));
     selected = new Set(shown.filter(r => kept.has(name(r))));  // nothing out of sight is ever removed
     awaited = rows.filter(coming).length;
     chips.forEach((chip, n) => { chip.textContent = t(SHARES[n][0], { n: rows.filter(within(SHARES[n])).length }); });
@@ -1280,7 +1287,7 @@ async function library() {
     node.album = r;
     return node;
   });
-  const names = [...new Set(rows.map(r => r.artist))].sort((a, b) => a.localeCompare(b));
+  const names = [...new Map([...rows].reverse().map(r => [plain(r.artist), r.artist])).values()].sort((a, b) => a.localeCompare(b));  // however it is spelled
   if (!names.includes(onlyArtist)) onlyArtist = "";
   const who = (name, picture, label) => {
     const node = el("button", { onclick: () => { onlyArtist = name; draw(); } }, picture, el("span", { textContent: label }));
@@ -1313,10 +1320,10 @@ async function library() {
   const grid = el("div", { className: "grid" }, ...cards);
   const nothing = el("p", { className: "empty", textContent: t("Nothing matches.") });
   const draw = () => {
-    const wanted = $("filter").value.trim().toLowerCase();
+    const wanted = plain($("filter").value.trim());
     for (const node of cards) {
       const r = node.album;
-      node.hidden = !(`${r.artist} ${r.album}`.toLowerCase().includes(wanted) && (!onlyArtist || r.artist === onlyArtist));
+      node.hidden = !(plain(`${r.artist} ${r.album}`).includes(wanted) && (!onlyArtist || plain(r.artist) === plain(onlyArtist)));
     }
     favourite.hidden = !!wanted || !!onlyArtist;
     for (const node of artists.children) node.setAttribute("aria-pressed", node.artist === onlyArtist);
@@ -1382,7 +1389,7 @@ async function phoneScreen() {
     const bytes = list.reduce((sum, r) => sum + (r[field] || 0), 0);
     return bytes ? `${text.replace(/ →$/, "")}  ·  ${megabytes(bytes)}${text.endsWith("→") ? " →" : ""}` : text;
   };
-  const matches = r => `${r.artist} ${r.album}`.toLowerCase().includes($("filter").value.trim().toLowerCase());
+  const matches = r => plain(`${r.artist} ${r.album}`).includes(plain($("filter").value.trim()));
   const picked = side => [...selected].filter(k => k[0] === side).map(k => rows[k.slice(1)]);
   const update = () => {
     // what the phone has already can only leave the computer
@@ -1471,7 +1478,7 @@ async function phoneScreen() {
   };
   const column = (title, side, field, wanted, empty, extra) => {
     const late = i => side === "c" && rows[i].both < rows[i].computer ? 0 : 1;  // the waiting ones first
-    const shown = rows.map((r, i) => i).filter(i => rows[i][field] && `${rows[i].artist} ${rows[i].album}`.toLowerCase().includes(wanted))
+    const shown = rows.map((r, i) => i).filter(i => rows[i][field] && plain(`${rows[i].artist} ${rows[i].album}`).includes(wanted))
       .sort((a, b) => late(a) - late(b));
     return el("section", { className: "column" },
       el("div", { className: "column-head" }, el("h3", { textContent: `${title} (${shown.length})` }), extra),
@@ -1479,7 +1486,7 @@ async function phoneScreen() {
         : el("p", { className: "empty", textContent: wanted ? t("Nothing matches.") : empty }));
   };
   const draw = () => {
-    const wanted = $("filter").value.trim().toLowerCase();
+    const wanted = plain($("filter").value.trim());
     seenCovers.disconnect();
     showCopy();
     $("content").replaceChildren(...[intro, transfer, cutShort(), summary(), left(), el("div", { className: "columns" },

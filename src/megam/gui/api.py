@@ -671,6 +671,7 @@ class Api:
 
         called = [a for a in found if alike(a) == 1] or [a for a in found[:1] if alike(a) >= 0.8]  # misspelled
         called.sort(key=lambda a: -a.fans)
+        called = called[:1] + [a for a in called[1:] if a.fans >= 1000]
         if not called or called[0].fans < FAMOUS:
             with suppress(MetadataError):
                 known = self._metadata.artists_of_album(text)

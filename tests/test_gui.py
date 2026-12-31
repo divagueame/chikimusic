@@ -2651,8 +2651,9 @@ def _search(tmp_path, make_audio, text, artists, of_album):
     # a well-known artist is what was meant, even misspelled
     ("pink", [("P!nk", 10**7), ("Pink Floyd", 10**7)], ["Doja Cat"], ["P!nk", "Pink Floyd"]),
     ("metalica", [("Metallica", 10**7), ("Metalican", 2)], ["Cidinei"], ["Metallica", "Metalican"]),
-    # all those called exactly so
-    ("Junip", [("Junip", 9000), ("Other", 9), ("JUNIP", 50)], ["K1"], ["Junip", "JUNIP", "K1", "Other"]),
+    # namesakes stay together, but for those nobody follows
+    ("Junip", [("Junip", 9000), ("Other", 9), ("JUNIP", 2000), ("junip", 3)], ["K1"],
+     ["Junip", "JUNIP", "K1", "Other", "junip"]),
     ("low", [("Flow", 10**6), ("Low", 23099)], ["David Bowie"], ["Low", "David Bowie", "Flow"]),
 ])
 def test_what_the_search_puts_first(tmp_path, make_audio, text, artists, of_album, shown):

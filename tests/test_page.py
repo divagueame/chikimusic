@@ -426,6 +426,25 @@ def test_the_custom_theme_is_shown_while_chosen_and_dropped_on_cancel(drive):
         "true #8b5cf6", 'save_look ["#8b5cf6","#ec4899","",3,70,null] true #8b5cf6']
 
 
+def test_the_colours_follow_the_cover_of_what_is_playing(drive):
+    assert drive("""
+        const accent = () => document.documentElement.style.getPropertyValue("--accent");
+        const play = async album => { state.player = album && { ...song, album }; await wait(1500); };
+        await play("Red"); const red = accent(); note(red);
+        await play("Grey"); note("[" + accent() + "]");
+        await play("Red"); note(accent() === red);
+        await play(null); note("[" + accent() + "]");
+        await play("Red"); at("go-settings").click(); await wait();
+        at("theme").value = ""; at("theme").onchange(); note("[" + accent() + "]");
+        at("theme").value = "cover"; at("theme").onchange(); note(accent() === red);
+    """, """const song = { title: "One", artist: "Ana", seconds: 60, elapsed: 5, paused: false, mode: "all", volume: 70 };
+        const square = colour => { const canvas = Object.assign(document.createElement("canvas"), { width: 8, height: 8 });
+            const draw = canvas.getContext("2d"); draw.fillStyle = colour; draw.fillRect(0, 0, 8, 8); return canvas.toDataURL(); };
+        fake.cover = async (artist, album) => square(album === "Red" ? "#e5383b" : "#777777");
+        const all = fake.settings; fake.settings = async () => ({ ...await all(), theme: "cover", themes: { "": "Violet", cover: "From the cover" } });""") == [
+        "#e5383b", "[]", "true", "[]", "[]", "true"]
+
+
 def test_a_background_picture_is_chosen_previewed_and_removed(drive):
     assert drive("""
         const wall = at("wallpaper"), shown = () => !wall.hidden && document.body.classList.contains("pictured");

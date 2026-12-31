@@ -1,6 +1,7 @@
 """File and folder names. Generated from known data, safe on the Mac and the phone."""
 
 import hashlib
+import sys
 import unicodedata
 from pathlib import PurePosixPath
 
@@ -35,7 +36,11 @@ def _number(track: Track, multi_disc: bool) -> str:
 def mac_path(album: Album, track: Track, extension: str, multi_disc: bool = False) -> PurePosixPath:
     folder = f"{album.title} ({album.year})" if album.year else album.title
     file = _with_extension(f"{_number(track, multi_disc)} - {track.title}", extension)
-    return PurePosixPath(sanitize(album.artist.name), sanitize(folder), file)
+    path = PurePosixPath(sanitize(album.artist.name), sanitize(folder), file)
+    if sys.platform == "win32" and len(str(path)) > 165:  # Windows takes 260, with the music folder's and `library.ASIDE`
+        artist, folder, stem = (part[:50].strip(" .") for part in (*path.parts[:2], path.stem))
+        path = PurePosixPath(artist, folder, f"{stem}.{extension}")
+    return path
 
 
 def phone_name(album: Album, track: Track, extension: str, multi_disc: bool = False) -> str:

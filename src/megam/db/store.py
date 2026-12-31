@@ -335,7 +335,13 @@ class Store:
         self._write("UPDATE file SET verified_at = CURRENT_TIMESTAMP WHERE id = ?", file_id)
 
     def restore(self, file_id: int) -> None:
-        self._write("UPDATE file SET deleted_at = NULL WHERE id = ?", file_id)
+        """There again, unless another record has its path by now."""
+        self._write(
+            "UPDATE file SET deleted_at = NULL WHERE id = ? AND NOT EXISTS (SELECT 1 FROM file other"
+            " WHERE other.location = file.location AND other.path = file.path"
+            " AND other.deleted_at IS NULL AND other.id != file.id)",
+            file_id,
+        )
 
     def mark_deleted(self, file_id: int) -> None:
         self._write("UPDATE file SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?", file_id)

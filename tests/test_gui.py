@@ -2014,3 +2014,130 @@ def test_no_other_version_is_looked_for_while_one_is_being_put_in_place(tmp_path
     api.look_for_update()
     time.sleep(0.05)
     assert asked == []
+
+
+def test_an_album_being_downloaded_again_is_not_brought_back_too(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    api.remove_files([["A", "B [Deluxe]"]])
+    source, inside, release = api._make_source(None), threading.Event(), threading.Event()
+    download = source.download
+
+    def slow(*args):
+        inside.set()
+        release.wait(30)
+        return download(*args)
+
+    source.download = slow
+    api.download([0], True)
+    assert inside.wait(30)
+    with pytest.raises(RuntimeError, match="Wait for the downloads"):
+        api.undo_remove_files()
+    release.set()
+    finish(api)
+    api.undo_remove_files()  # there is nothing left to bring back, and it says so by going away
+    assert api.library()[0]["computer"] == 1 and api.status()["removed_files"] in (None, "")
+
+
+def test_a_song_of_an_album_no_longer_listed_can_be_left_alone(tmp_path, make_audio):
+    make(tmp_path, make_audio).do_without(99, [1])
+
+
+def test_a_song_that_came_from_elsewhere_during_its_download_is_there_once(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    api.artists("A")
+    api.albums(0)
+    source = api._make_source(None)
+    download = source.download
+
+    def meanwhile(*args):
+        got = download(*args)
+        with Store(api._config.db_path) as store:  # copied back from the phone, say
+            path = tmp_path / "music" / "A" / "from the phone.m4a"
+            path.parent.mkdir(parents=True)
+            path.write_bytes(got.path.read_bytes())
+            store.add_file("mac", "A/from the phone.m4a", track_id=store.tracks(1)[0].id, size=path.stat().st_size)
+        return got
+
+    source.download = meanwhile
+    api.download([0], True)
+    finish(api)
+    assert api.library()[0]["computer"] == 1 and api.status()["items"][0]["state"] == "done"
+    assert [p.name for p in (tmp_path / "music").rglob("*.m4a")] == ["from the phone.m4a"]
+
+
+def copied_meanwhile(api, tmp_path, name="from the phone.m4a"):
+    """Song 1 comes from elsewhere while something else is under way."""
+    with Store(api._config.db_path) as store:
+        path = tmp_path / "music" / "A" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes((tmp_path / "a.m4a").read_bytes())
+        store.add_file("mac", f"A/{name}", track_id=store.tracks(1)[0].id, size=path.stat().st_size)
+
+
+def test_a_song_that_came_while_its_cover_was_looked_for_is_there_once(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+
+    class Cover:
+        def cover(self, *_):
+            copied_meanwhile(api, tmp_path)
+
+    api._make_cover = lambda c: Cover()
+    api.artists("A")
+    api.albums(0)
+    api.download([0], True)
+    finish(api)
+    assert [p.name for p in (tmp_path / "music").rglob("*.m4a")] == ["from the phone.m4a"]
+
+
+def test_a_song_that_came_while_looked_for_alone_is_not_missing(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    source = api._make_source(None)
+    source.candidates = []
+    source.videos = [Candidate("v", "One", "A", (SourceTrack("v", "One", 1),))]
+    download = source.download
+    source.download = lambda *a: (copied_meanwhile(api, tmp_path), download(*a))[1]
+    api.artists("A")
+    api.albums(0)
+    api.download([0], True)
+    finish(api)
+    assert api.status()["items"][0]["state"] == "done"
+
+
+def test_a_picked_video_wins_over_a_song_that_came_meanwhile(tmp_path, make_audio, undecided):
+    api = make(tmp_path, make_audio)
+    source = api._make_source(None)
+    source.candidates = []
+    source.videos = [Candidate("v", "Something else", "C", (SourceTrack("v", "Something else", 90),))]
+    api.artists("A")
+    api.albums(0)
+    api.download([0], True)
+    finish(api)
+    item = api.status()["items"][0]
+    song = missing_of(api, item["id"])[0]
+    download = source.download
+    source.download = lambda *a: (copied_meanwhile(api, tmp_path), download(*a))[1]
+    api.videos(item["id"], song["id"])
+    api.pick_video(item["id"], song["id"], 0)
+    finish(api)
+    assert [p.name for p in (tmp_path / "music").rglob("*.m4a")] == ["01 - One.m4a"]
+    assert api.status()["items"][0]["state"] == "done"
+
+
+def test_an_album_that_only_waits_in_the_queue_can_be_brought_back(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    api.remove_files([["A", "B [Deluxe]"]])
+    api._worker = threading.current_thread()  # busy with another album
+    api.download([0], True)
+    api.undo_remove_files()
+    api._worker = None
+    api._start_worker()
+    finish(api)
+    assert api.library()[0]["computer"] == 1

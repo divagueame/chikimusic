@@ -181,6 +181,9 @@ as notes. Windows comes first; the Mac app is added when GitHub has a Mac free. 
 Actions and choose "Re-run failed jobs", or leave it: the next merge releases it all.
 Nobody writes the version number: from the source it is `0.dev0`.
 
+YouTube changes often, and a handed-out app keeps the yt-dlp it was built with. Dependabot proposes each new
+one as a pull request (`.github/dependabot.yml`); merging it releases the apps with it.
+
 The packaged app looks once a day for a newer release and says so on its first screen. "Update" downloads it,
 checks it against GitHub's SHA-256 and starts it once to see that it works; then ChikiMusic closes, is
 replaced and opens again, or waits for "Restart now" while music plays, songs download or a copy runs. Where it

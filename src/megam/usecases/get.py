@@ -219,6 +219,12 @@ def download_album(
                     report.stand_in_cover = kind if kind != "album" else None
                 tags = Tags(album.artist.name, album.title, track.title, track.number, track.disc)
                 write_tags(got.path, tags, art)
+                if track.id not in replace and any(
+                    f.track_id == track.id and (library / f.path).is_file() for f in store.files("mac")
+                ):  # it came from the phone meanwhile, say
+                    got.path.unlink()
+                    report.owned.append(track)
+                    continue
                 size = got.path.stat().st_size
                 relative = _destination(
                     store, library, album, track, got.path.suffix[1:], multi_disc

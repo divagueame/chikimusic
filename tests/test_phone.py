@@ -297,3 +297,22 @@ def test_a_file_that_is_another_track_is_not_called_copied(env):
     env.store.set_file_track(record.id, env.store.save_track(album.id, Track("One", 1)).id)
     report = use.download(env.store, env.device, env.library, "A", "B", apply=True)
     assert report.verified == [] and len(report.kept) == 1
+
+
+def test_a_song_downloaded_meanwhile_is_not_copied_from_the_phone_too(env, monkeypatch):
+    env.phone("one.m4a", Tags("A", "B", "One", 1))
+    use.refresh(env.store, env.device)
+    (there,) = env.store.files("phone")
+    size = env.device.size
+
+    def meanwhile(file):  # a download ends while this copy is on its way
+        if not env.store.files("mac"):
+            (env.library / "new.m4a").write_bytes(b"x")
+            env.store.add_file("mac", "new.m4a", track_id=there.track_id, size=1)
+        return size(file)
+
+    monkeypatch.setattr(env.device, "size", meanwhile)
+    report = use.download(env.store, env.device, env.library, "A", "B", apply=True)
+    assert len(report.verified) == 1  # it is here, as asked
+    assert env.mac_files() == ["new.m4a"] and len(env.store.files("mac")) == 1
+    assert not list((env.library / ".tmp").iterdir())

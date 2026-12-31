@@ -134,3 +134,19 @@ def test_an_artist_spelled_in_another_alphabet_is_the_same():
     ("Ana - Luna (Video Oficial)", "Ana", 250, False)])
 def test_the_artists_own_video_is_taken_when_it_fits(title, channel, seconds, sure):
     assert bool(taken("Ana", "Luna", 200, video(title, channel, seconds))) is sure
+
+
+SUFJAN = "Riffs and Variations on a Single Note for Jelly Roll, Earl Hines, Louis Armstrong, Baby Dodds, and the King"
+
+
+@pytest.mark.parametrize(("artist", "title", "seconds", "video_", "taken"), [
+    ("Sufjan Stevens", SUFJAN, 47, video(SUFJAN[:88] + "...", "Sufjan Stevens", 47), True),  # cut by YouTube
+    ("Dope Lemon", "The Midnight Slow", 204, video("DOPE LEMON - Midnight Slow", "Dope Lemon", 205), True),
+    ("José González", "Suggestions", 160, video("José González - Against the Dying of the Light", "José González", 160), False),
+    ("Junip", "Dilettante", 234, video("Junip- Dilettante vinyl", "David Stefanow", 249), True),
+    ("Public Works", "Follow Me", 320, video("Maddy O'Neal - Follow Me @ Public Works SF", "JesSTS9", 220), False),
+    ("James", "Say", 220, video("Say - James", "James", 300), True),  # their own, whatever its length
+])
+def test_a_video_good_enough_not_to_ask_about(artist, title, seconds, video_, taken):
+    album, track = Album(Artist(artist), "Album"), Track(title, 1, duration=seconds)
+    assert repair.good_enough(album, track, [video_]) == ([video_] if taken else [])

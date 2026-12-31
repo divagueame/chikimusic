@@ -2,6 +2,7 @@
 
 import re
 from dataclasses import replace
+from difflib import SequenceMatcher
 
 from megam.domain.match import BRACKETS, match_key, same_alphabet, without_brackets
 from megam.domain.matching import CLOSE, MAX_SECONDS_OFF, NOISE, Matching, Pair, match_tracks, versions
@@ -10,6 +11,7 @@ from megam.domain.ports import AudioSource
 
 SURE = 0.95  # so close that it need not say who is playing
 EXACT = 0.75  # the score of an exact title when there is no length to compare
+STRANGER_OFF = 60  # seconds: beyond this, a video that is not the artist's is likely another song
 SAME_LENGTH = 2.5  # seconds: hardly two recordings of a song are this alike
 _ABOUT = {"tutorial", "lesson", "reaction", "reaccion"}  # videos about a song
 # what a video often leaves out of its title; the rest (part 2, instrumental) is another recording
@@ -136,6 +138,34 @@ def likely(album: Album, track: Track, videos: list[Candidate]) -> list[Candidat
     return [video for *_, video in sorted(ranked, key=lambda r: r[:4])]
 
 
+def _nearly(album: Album, track: Track, video: Candidate) -> bool:
+    """The artist's own, as long as the song, with its title cut short or spelled a little differently."""
+    seconds = video.tracks[0].duration
+    if not (own(album, video) and track.duration and seconds and abs(track.duration - seconds) <= SAME_LENGTH):
+        return False
+    if other_versions(album, track, video):
+        return False
+    words = [w for w in match_key(video.title).split() if w not in NOISE]
+    said = "".join(words).replace(match_key(album.artist.name).replace(" ", ""), "", 1)
+    wanted = match_key(track.title).replace(" ", "")
+    if len(said) >= 20:  # YouTube cuts titles at 100 letters
+        wanted = wanted[: len(said)]
+    return SequenceMatcher(None, wanted, said).ratio() >= 0.8
+
+
+def good_enough(album: Album, track: Track, videos: list[Candidate]) -> list[Candidate]:
+    """What to take, when none is the `closest`, rather than ask: the user nearly always took the first
+    of the `likely`. Not a stranger's video of another length: that is where the wrong songs were."""
+
+    def off(video: Candidate) -> float:
+        seconds = video.tracks[0].duration
+        return abs(track.duration - seconds) if track.duration and seconds else 0
+
+    near = [v for v in videos if _nearly(album, track, v)]
+    return near + [v for v in likely(album, track, videos)
+                   if v not in near and (own(album, v) or off(v) <= STRANGER_OFF)]
+
+
 def fetch_alone(source: AudioSource, album: Album, track: Track, fetch) -> tuple[list, bool]:
     """Get one song from a video of its own. `fetch(matching, url)` returns a Report.
 
@@ -147,7 +177,10 @@ def fetch_alone(source: AudioSource, album: Album, track: Track, fetch) -> tuple
         raise
     except Exception:  # the search failing leaves it for the user
         return [], False
-    for video, score in closest(album, track, found)[:3]:
+    sure = closest(album, track, found)[:3]
+    tried = {video.url for video, _ in sure}
+    guesses = [v for v in good_enough(album, track, [v for v, _ in found]) if v.url not in tried][:2]
+    for video, score in sure + [(v, EXACT) for v in guesses]:
         report = fetch(one(track, video, score), video.url)
         if track.id in {t.id for t in report.downloaded}:
             return found, True

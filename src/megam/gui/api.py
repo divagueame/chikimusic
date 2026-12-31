@@ -202,6 +202,7 @@ class Item:
     saved: Album | None = None  # as recorded, once something was downloaded
     tracks: list = field(default_factory=list)
     missing: list = field(default_factory=list)  # tracks still to be had
+    left_out: list = field(default_factory=list)  # titles given up just now: YouTube does not have them
     videos: dict = field(default_factory=dict)  # per missing track, what was found
     searched: set = field(default_factory=set)  # tracks looked for since the download began
     picked: list = field(default_factory=list)  # (track, video) the user chose
@@ -225,7 +226,9 @@ class Item:
         songs = t("{n} song" if self.got == 1 else "{n} songs", n=self.got)
         if not self.missing:
             self.state = "done"
-            self.note = songs if self.got else t("you already had it")
+            self.note = songs if self.got else "" if self.left_out else t("you already had it")
+            if self.left_out:
+                self.note += ". " * bool(self.note) + t("Not on YouTube: {names}", names=", ".join(self.left_out))
         else:
             self.state = "partial"  # the songs can be picked by hand
             names = ", ".join(t.title for t in self.missing)
@@ -969,7 +972,7 @@ class Api:
         item.settle(self._t)
 
     def _find_each(self, item: Item, store, tracks, left) -> None:
-        item.missing = []
+        item.missing, item.left_out = [], []
         for n, track in enumerate(left):
             if item.cancel.is_set():
                 item.missing += left[n:]  # not looked for, but missing all the same
@@ -979,6 +982,24 @@ class Api:
             if track.id in item.searched or not self._find_alone(item, store, tracks, track):
                 item.missing.append(track)
             item.searched.add(track.id)
+        self._give_up(item, store, tracks)
+
+    def _give_up(self, item: Item, store, tracks) -> None:
+        """Do without the songs YouTube was searched for and does not have, as the user would.
+
+        Not when the search gave nothing at all, or half the album is missing: something else is wrong then."""
+        gone = [
+            t for t in item.missing
+            if (found := item.videos.get(t.id)) and not repair.closest(item.saved, t, found)
+            and not repair.good_enough(item.saved, t, [video for video, _ in found])
+        ]
+        if not gone or 2 * len(item.missing) > len(tracks):
+            return
+        store.set_unwanted([t.id for t in gone], True)
+        item.missing = [t for t in item.missing if t not in gone]
+        item.left_out = [t.title for t in gone]
+        for track in gone:
+            self._note("skip", item, track)
 
     def _download_songs(
         self, item: Item, store, tracks, matching, url, replace=frozenset()
@@ -1139,7 +1160,7 @@ class Api:
     def _note(self, action: str, item: Item, track: Track, chosen: str | None = None, had: str | None = None) -> None:
         """Write down how a missing song was resolved, to find better rules from later.
 
-        "use", "swap" (`had` was wrong), "without" and "again" are the user's; "auto" is ours."""
+        "use", "swap" (`had` was wrong), "without" and "again" are the user's; "auto" and "skip" are ours."""
         offered = self._videos(item, track.id) if item.videos.get(track.id) else []
         for video in offered:
             candidate, score = item.videos[track.id][video.pop("number")]

@@ -417,24 +417,27 @@ def test_a_song_whose_file_has_left_for_the_phone_plays_on(tmp_path, make_audio)
 def test_songs_are_back_with_the_music_folder_they_are_in(tmp_path, make_audio, monkeypatch):
     monkeypatch.setenv("MEGAM_CONFIG", str(tmp_path / "config.toml"))
     api = make(tmp_path, make_audio)
+    second = replace(ALBUM, title="Another", mbid="another", ref="another")
+    api._make_metadata = lambda c: FakeMetadata([ARTIST], [ALBUM, second], [Track("One", 1, duration=1)])
     api.artists("A")
-    api.albums(0)
-    api.download([0], False)
-    finish(api)
-    other = tmp_path / "other"
+    index = {row["title"]: row["index"] for row in api.albums(0)}
+    music, other = tmp_path / "music", tmp_path / "other"
     other.mkdir()
 
-    api.save_settings(str(other), "", False)
-    assert not any(row["computer"] for row in api.library())
-    api.download([0], False)  # the same album, here too
-    finish(api)
-    assert len(list(other.rglob("*.m4a"))) == 1
+    def here():
+        return [row["album"] for row in api.library() if row["computer"]]
 
-    for folder in (tmp_path / "music", other, tmp_path / "music"):
-        api.save_settings(str(folder), "", False)
-        assert [row["computer"] for row in api.library()] == [1]
-    with Store(api._config.db_path) as store:
-        assert len(store.files("mac")) == 1
+    api.download([index[ALBUM.title]], False)
+    finish(api)
+    api.save_settings(str(other), "", False)
+    assert here() == []
+    api.download([index["Another"]], False)  # which looks at what is in this folder
+    finish(api)
+    assert here() == ["Another"]
+    api.save_settings(str(music), "", False)
+    assert here() == [ALBUM.title]
+    api.save_settings(str(other), "", False)
+    assert here() == ["Another"]
 
 
 def test_songs_of_no_known_album_are_told_apart(tmp_path, make_audio):

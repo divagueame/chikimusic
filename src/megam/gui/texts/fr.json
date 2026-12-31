@@ -114,7 +114,7 @@
  "Unmute": "Rétablir le son",
  "Volume": "Volume",
  "YouTube is refusing for now. Trying again at {time}.": "YouTube refuse pour l'instant. Nouvel essai à {time}.",
- "There is no internet. Trying again at {time}.": "Pas d'internet. Nouvel essai à {time}.",
+ "There is no connection to YouTube. Trying again at {time}.": "Pas de connexion à YouTube. Nouvel essai à {time}.",
  "The disk is full. Trying again at {time}.": "Le disque est plein. Nouvel essai à {time}.",
  "Downloader updated from {before} to {after}. Close ChikiMusic and open it again.": "Téléchargeur mis à jour de {before} à {after}. Fermez puis rouvrez ChikiMusic.",
  "{added} new, {gone} gone, {unreadable} unreadable": "{added} nouveaux, {gone} disparus, {unreadable} illisibles",

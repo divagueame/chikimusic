@@ -231,16 +231,20 @@ def download_album(
                 )
                 (library / relative).parent.mkdir(parents=True, exist_ok=True)
                 got.path.replace(library / relative)
-                store.add_file(
-                    "mac",
-                    str(relative),
-                    track_id=track.id,
-                    size=size,
-                    codec=got.codec,
-                    bitrate=got.bitrate,
-                    source_url=got.source_url,
-                    downloaded_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                )
+                try:
+                    store.add_file(
+                        "mac",
+                        str(relative),
+                        track_id=track.id,
+                        size=size,
+                        codec=got.codec,
+                        bitrate=got.bitrate,
+                        source_url=got.source_url,
+                        downloaded_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    )
+                except Exception:  # full disk, say: unknown to us, it would be downloaded again beside this one
+                    (library / relative).unlink()
+                    raise
                 report.downloaded.append(track)
                 if track.id in replace:  # only now that the new one is in place
                     _discard_others(store, library, track.id, str(relative))

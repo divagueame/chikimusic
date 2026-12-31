@@ -106,6 +106,8 @@ class YouTube:
         }
         # YouTube now and then refuses with a 403 that a fresh attempt gets past
         for attempt in range(1, ATTEMPTS + 1):
+            if cancelled():
+                raise InterruptedError("cancelled")
             try:
                 with self._ydl(options) as ydl:
                     info = ydl.extract_info(track.url, download=True)

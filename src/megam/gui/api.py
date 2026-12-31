@@ -24,6 +24,7 @@ from itertools import count
 from functools import wraps
 from http.client import HTTPException
 from pathlib import Path
+from types import SimpleNamespace
 
 from megam import __version__
 from megam import config as settings
@@ -48,7 +49,7 @@ _JPEG = "data:image/jpeg;base64,"  # how the page hands over a background pictur
 BLUR, VEIL = (0, 20, 3), (30, 95, 70)  # of the picture: least, most, and at first
 PAUSE = 30 * 60  # seconds to leave YouTube alone once it refuses
 SOON = 2 * 60  # seconds until looking whether there is internet or room again
-ROOM = 200 * 1024 * 1024  # bytes free, below which a failed download is the disk's fault
+_FULL = re.compile(r"No space left|not enough space|disk is full", re.I)  # as macOS, Windows and SQLite say it
 MODES = ("all", "one", "shuffle")  # what the play bar does after a song, in the order of its button
 KEEP_EVERY = 5  # seconds of a song between notes of where it is
 
@@ -812,7 +813,7 @@ class Api:
             with self._lock:
                 item = next((i for i in self._queue if i.state == "waiting"), None)
                 if not item:
-                    self._worker = None
+                    self._worker, self._told = None, ""
                     break
                 item.state, item.note = "searching", self._t("finding the songs")
             over = self._fetch(item)
@@ -900,6 +901,7 @@ class Api:
                     if item.state == "partial":  # what it got may have moved to the phone
                         item.again = False
                     item.state, item.note, item.error, item.got = "waiting", "", "", 0
+                    item.searched.clear()  # stopped while waiting, it still had those of before
                     if not item.local and not item.picked:  # after those picked, the rest is still missing
                         item.missing = []
                     item.cancel.clear()
@@ -916,6 +918,7 @@ class Api:
             item.local |= item.state == "done"  # a download that was over, and lost songs since
             item.state, item.note, item.error, item.got = "waiting", "", "", 0
             item.picked = []
+            item.searched.clear()
             item.cancel.clear()
             if item not in self._queue:
                 self._queue.append(item)
@@ -1012,19 +1015,18 @@ class Api:
             item.state, item.note = "failed", self._t("cancelled")
         except Exception as error:  # one album must not stop the queue
             try:
-                self._see_if_halted()
+                self._see_if_halted(error)
             except _Halted:
                 return False
             item.state, item.note = "failed", _reason(error)
         return True
 
-    def _see_if_halted(self) -> None:
-        """After a failure: without internet or room the next albums would only fail too."""
-        with suppress(OSError):  # no folder yet
-            if shutil.disk_usage(self._config.library_dir).free < ROOM:
-                self._halted = "The disk is full. Trying again at {time}."
-        if not self._halted and not _online():
-            self._halted = "There is no internet. Trying again at {time}."
+    def _see_if_halted(self, error="") -> None:
+        """After a failure: without internet or room the next songs would only fail too."""
+        if _FULL.search(str(error)):
+            self._halted = "The disk is full. Trying again at {time}."
+        elif not _online():
+            self._halted = "There is no connection to YouTube. Trying again at {time}."
         if self._halted:
             raise _Halted
 
@@ -1037,7 +1039,7 @@ class Api:
         matching, url = playlists.usable(ranked, item.tracks)
         if item.cancel.is_set():
             return
-        item.state, item.note, item.done, item.got = "downloading", self._t("starting"), 0, 0
+        item.state, item.note, item.done = "downloading", self._t("starting"), 0
         with Store(config.db_path) as store:
             album, tracks = get.save(store, item.album, item.tracks)
             owned = get.owned_tracks(store, config.library_dir)
@@ -1109,26 +1111,44 @@ class Api:
         def cancelled() -> bool:
             return item.cancel.is_set()
 
-        report = get.download_album(
-            self._make_source(self._config),
-            self._make_cover(self._config),
-            store,
-            self._config.library_dir,
-            item.saved,
-            tracks,
-            matching,
-            progress=progress,
-            cancelled=cancelled,
-            playlist_url=url,
-            again=item.again,
-            replace=replace,
-        )
-        if report.failed:
-            self._see_if_halted()
-            item.error = _reason(report.failed[-1][1])
-            item.doubtful |= {track.id for track, _ in report.failed}
+        download, got = self._make_source(self._config).download, []
+
+        def checked(*args):
+            try:
+                got.append(download(*args))
+                return got[-1]
+            except (InterruptedError, SourceBlocked):
+                raise
+            except Exception as error:
+                self._see_if_halted(error)  # now, not once every song has failed
+                raise
+
+        try:
+            report = get.download_album(
+                SimpleNamespace(download=checked),
+                self._make_cover(self._config),
+                store,
+                self._config.library_dir,
+                item.saved,
+                tracks,
+                matching,
+                progress=progress,
+                cancelled=cancelled,
+                playlist_url=url,
+                again=item.again,
+                replace=replace,
+            )
+        except SourceBlocked:
+            item.got += len(got)  # it goes on later, without these
+            raise
         item.got += len(report.downloaded)
         item.done = before + len(report.downloaded)
+        if report.failed:
+            error = report.failed[-1][1]
+            if _FULL.search(error):  # it was downloaded, and there was no room to keep it
+                self._see_if_halted(error)
+            item.error = _reason(error)
+            item.doubtful |= {track.id for track, _ in report.failed}
         return report
 
     def _find_alone(self, item: Item, store, tracks, track) -> bool:

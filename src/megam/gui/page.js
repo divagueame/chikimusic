@@ -785,8 +785,13 @@ function showQueue() {
   const focused = document.activeElement?.closest?.("#content [data-id]")?.dataset.id;
   const rows = items.map(item => {
     const share = item.total ? Math.round(100 * item.done / item.total) : 0;
-    const picture = item.cover ? image(item.cover, "") : art(item.artist, item.title);  // one of the Library has no address
-    picture.show?.();
+    const initial = () => {
+      const box = art(item.artist, item.title);
+      box.show();
+      return box;
+    };
+    const picture = item.cover ? image(item.cover, "") : initial();  // one of the Library has no address
+    if (item.cover) picture.onerror = () => picture.replaceWith(initial());  // no internet, say
     const row = el("button", { className: "row" },
       picture,
       el("span", { className: "what" },

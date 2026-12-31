@@ -799,3 +799,11 @@ def test_the_filter_is_beside_the_title_and_covers_leave_no_hole(drive):
     """
     before = "fake.library = async () => [{ ...album('Ana', 'Uno', 2, 1), missing: 1, songs: 3 }];"
     assert drive(steps, before) == ["go-library true", "phone true", "incomplete true", "U true"]
+
+
+def test_a_cover_that_cannot_be_loaded_leaves_no_hole(drive):
+    steps = """
+        state.items = [{ id: 1, artist: "Ana", title: "Uno", state: "waiting", note: "", done: 0, total: 0, cover: "data:image/png;base64,xx", local: false }];
+        at("go-downloads").click(); await wait(); await wait(); note(one("#content .row .art-box")?.textContent);
+    """
+    assert drive(steps) == ["U"]

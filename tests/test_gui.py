@@ -2191,14 +2191,14 @@ def test_without_internet_the_queue_waits_instead_of_failing(tmp_path, make_audi
     setattr(owner, where, broken)
     monkeypatch.setattr("megam.gui.api._online", lambda: bool(there))
     api.download([0], False)
-    assert waiting_for(api) == ("There is no internet", "waiting")
+    assert waiting_for(api) == ("There is no connection to YouTube", "waiting")
     there.append(1)
     api.resume()
     finish(api)
     assert api.status()["items"][0]["state"] == "done" and not api.status()["blocked"]
 
 
-def test_with_a_full_disk_the_queue_waits_and_says_so_once(tmp_path, make_audio, monkeypatch):
+def test_with_a_full_disk_the_queue_waits_and_says_so_once(tmp_path, make_audio):
     api = make(tmp_path, make_audio)
     source, said, free = api._make_source(None), [], [0]
     api._notify, api._soon = said.append, 0.01
@@ -2210,7 +2210,6 @@ def test_with_a_full_disk_the_queue_waits_and_says_so_once(tmp_path, make_audio,
         return good(*args)
 
     source.download = full
-    monkeypatch.setattr("megam.gui.api.shutil.disk_usage", lambda path: SimpleNamespace(free=free[0]))
     api.artists("A")
     api.albums(0)
     api.download([0], False)
@@ -2248,3 +2247,88 @@ def test_a_picked_video_is_still_picked_after_the_internet_was_gone(tmp_path, ma
     api.resume()
     finish(api)
     assert api.status()["items"][0]["note"] == "Replaced One"
+
+
+class Songs:
+    """An album of several songs whose downloads do as `act(title)` says; `asked` are their titles."""
+
+    def __init__(self, tmp_path, make_audio, titles, **options):
+        self.api = make(tmp_path, make_audio, tracks=titles, **options)
+        self.source, self.asked, self.act = self.api._make_source(None), [], lambda title: None
+        self.source.candidates = [Candidate("p", "B", tracks=tuple(SourceTrack(t, t, 1) for t in titles))]
+        good = self.source.download
+
+        def download(track, *args):
+            self.asked.append(track.title)
+            self.act(track.title)
+            return good(track, *args)
+
+        self.source.download = download
+        self.api.artists("A")
+        self.api.albums(0)
+
+    def fails(self, *titles, error="Video unavailable"):
+        def act(title):
+            if title in titles:
+                raise RuntimeError(error)
+
+        self.act = act
+
+
+def test_a_video_that_is_gone_does_not_hold_the_queue(tmp_path, make_audio):
+    songs = Songs(tmp_path, make_audio, ("One", "Two", "Three"))
+    songs.api._soon = 0.01
+    songs.fails("Two")
+    songs.api.download([0], False)
+    finish(songs.api)
+    assert songs.api.status()["items"][0]["state"] == "partial"
+
+
+def test_the_first_song_that_fails_tells_there_is_no_internet(tmp_path, make_audio, monkeypatch):
+    songs, there = Songs(tmp_path, make_audio, ("One", "Two", "Three")), []
+    monkeypatch.setattr("megam.gui.api._online", lambda: bool(there))
+    songs.fails("Two", "Three")
+    songs.api.download([0], False)
+    waiting_for(songs.api)
+    assert songs.asked == ["One", "Two"]
+    there.append(1)
+    songs.api.resume()
+    finish(songs.api)
+    note = songs.api.status()["items"][0]["note"]
+    assert note.startswith("1 song.") and songs.asked.count("One") == 1  # it counts, though it came before the wait
+
+
+def test_trying_again_after_a_stop_looks_for_every_song(tmp_path, make_audio, monkeypatch):
+    songs, there = Songs(tmp_path, make_audio, ("One", "Two")), []
+    songs.source.candidates, looked = [], []
+
+    def search(query):
+        looked.append(query)
+        if "Two" in query and not there:
+            raise OSError("no route to host")
+        return []
+
+    songs.source.search_videos = search
+    monkeypatch.setattr("megam.gui.api._online", lambda: bool(there))
+    songs.api.download([0], False)
+    waiting_for(songs.api)
+    songs.api.stop_all()
+    finish(songs.api)
+    there.append(1)
+    looked.clear()
+    songs.api.retry_all()
+    finish(songs.api)
+    assert "A One" in looked and "A Two" in looked
+
+
+def test_a_later_outage_is_notified_too(tmp_path, make_audio, monkeypatch):
+    told = []
+    songs = Songs(tmp_path, make_audio, ("One",), told=told)
+    monkeypatch.setattr("megam.gui.api._online", lambda: False)
+    songs.fails("One")
+    for start in (lambda: songs.api.download([0], False), songs.api.retry_all):
+        start()
+        waiting_for(songs.api)
+        songs.api.stop_all()
+        finish(songs.api)
+    assert sum("no connection" in text for text in told) == 2

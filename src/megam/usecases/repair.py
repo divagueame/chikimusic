@@ -89,8 +89,8 @@ def closest(album: Album, track: Track, found: list) -> list[tuple[Candidate, fl
         aside = set().union(*_asides(video.title)) - set(match_key(track.title).split())
         if aside & {"part", "parte", "version"} and not aside & {"album", "original"}:
             continue  # part 2, or in English: as long as the song, and not it
-        # of a live song, a video that does not say so may be the studio one: only the length tells
-        if "live" in versions(f"{track.title} {album.title}") - versions(video.title) and not (
+        # of a live or acoustic song, a video that does not say so may be the usual one: only the length tells
+        if versions(f"{track.title} {album.title}") - versions(video.title) and not (
             timed and abs(track.duration - timed) <= SAME_LENGTH
         ):
             continue

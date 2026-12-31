@@ -154,3 +154,11 @@ SUFJAN = "Riffs and Variations on a Single Note for Jelly Roll, Earl Hines, Loui
 def test_a_video_good_enough_not_to_ask_about(artist, title, seconds, video_, taken):
     album, track = Album(Artist(artist), "Album"), Track(title, 1, duration=seconds)
     assert repair.good_enough(album, track, [video_]) == ([video_] if taken else [])
+
+
+@pytest.mark.parametrize("title", ["Hits (Acoustic)", "Hits: The Remixes, Remix", "Early Demo", "Hits (Live)"])
+def test_of_another_recording_a_video_that_does_not_say_so_is_taken_only_by_its_length(title):
+    album, track = Album(Artist("Radiohead"), title), Track("Creep", 1, duration=240)
+    plain = lambda seconds: Source([video("Radiohead - Creep", "Radiohead", seconds)])
+    assert repair.closest(album, track, repair.find_song(plain(239), album, track))
+    assert not repair.closest(album, track, repair.find_song(plain(234), album, track))

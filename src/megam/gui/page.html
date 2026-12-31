@@ -20,7 +20,10 @@
     <button id="go-downloads" class="quiet" data-live><span data-t>Downloads</span> <b id="count" hidden></b></button>
     <button id="go-library" data-t class="quiet">Library</button>
     <button id="phone" class="quiet" data-live><i></i><span data-t>Phone</span></button>
-    <button id="go-settings" class="quiet icon tip" aria-label="Settings">&#9881;</button>
+    <button id="look-switch" class="quiet icon tip" data-live aria-label="Dark">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path id="look-switch-icon"/></svg>
+    </button>
+    <button id="go-settings"class="quiet icon tip" aria-label="Settings">&#9881;</button>
   </nav>
 </header>
 
@@ -113,13 +116,6 @@
   <h2 id="look-title" data-t>Custom theme</h2>
   <label><span data-t>Main colour</span> <input type="color" id="look-accent"></label>
   <label><span data-t>Second colour</span> <input type="color" id="look-accent2"></label>
-  <label><span data-t>Appearance</span>
-    <select id="look-appearance">
-      <option value="" data-t>Automatic</option>
-      <option value="light" data-t>Light</option>
-      <option value="dark" data-t>Dark</option>
-    </select>
-  </label>
   <small id="look-adjusted" data-t hidden>Colours adjusted a little so text stays readable.</small>
   <h3 data-t>Background picture</h3>
   <div class="buttons"><button id="look-choose" data-t>Choose picture…</button><button id="look-remove" class="quiet" data-t>Remove</button></div>

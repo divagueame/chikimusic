@@ -1158,8 +1158,9 @@ function fill(s) {
   $("language").value = s.language;
   $("theme").replaceChildren(...Object.entries(s.themes).map(([value, textContent]) => el("option", { value, textContent })));
   $("theme").value = theme = s.theme;
-  look = { accent: s.look?.accent || "#8b5cf6", accent2: s.look?.accent2 || "#ec4899", appearance: s.look?.appearance ?? "",
-    blur: s.look?.blur ?? 3, veil: s.look?.veil ?? 70, picture: s.look?.picture ?? "" };
+  appearance = s.appearance ?? "";
+  look = { accent: s.look?.accent || "#8b5cf6", accent2: s.look?.accent2 || "#ec4899",
+    blur:s.look?.blur ?? 3, veil: s.look?.veil ?? 70, picture: s.look?.picture ?? "" };
   paint(theme);
   translatePage();
   ffmpeg = s.ffmpeg;
@@ -1173,10 +1174,13 @@ const paint = (name, chosen = look) => {
   colour(name === "custom" ? chosen : name === "cover" ? coverLook : null);
   backdrop(name === "custom" ? chosen : null);
 };
-$("theme").onchange = () => paint($("theme").value);
+$("theme").onchange = () => {
+  paint($("theme").value);
+  if ($("theme").value === "custom") $("customize").click();  // its colours are chosen right away
+};
 $("customize").onclick = () => $("settings").close("customize");
 
-// -- the custom theme: two colours, light or dark and a picture are chosen, the rest follows --
+// -- the custom theme: two colours and a picture are chosen, the rest follows --
 
 const rgb = hex => [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16));
 const mix = (hex, other, part) => "#" + rgb(hex).map((v, i) => Math.round(v + (rgb(other)[i] - v) * part).toString(16).padStart(2, "0")).join("");
@@ -1193,25 +1197,53 @@ function readable(hex, background) {
   return mix(hex, towards, part);
 }
 
-const COLOURED = ["color-scheme", "--bg", "--card", "--line", "--accent", "--accent2", "--on-accent"];
+// -- light or dark: the computer's, until the button beside the gear says otherwise --
+
+let appearance = "";  // "light", "dark", or empty to follow the computer
+const isDark = () => appearance ? appearance === "dark" : darkComputer.matches;
+const SUN = "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.500 1.500M17.500 17.500 19 19M19 5l-1.500 1.500M6.500 17.500 5 19";
+const MOON = "M20 14.500A8 8 0 0 1 9.500 4a8 8 0 1 0 10.500 10.500";
+
+function showScheme() {
+  const paper = document.documentElement.dataset.theme === "paper";  // it is always light
+  document.documentElement.style.colorScheme = paper ? "" : appearance;
+  const dark = !paper && isDark();
+  $("look-switch").disabled = paper;
+  $("look-switch").ariaLabel = dark ? t("Light") : t("Dark");  // what a click brings
+  $("look-switch-icon").setAttribute("d", dark ? SUN : MOON);
+}
+
+// after light or dark changes, what is on screen is worked out again
+const repaint = () => $("look").hidden ? paint(document.documentElement.dataset.theme) : preview();
+darkComputer.onchange = repaint;
+
+$("look-switch").onclick = event => {
+  const wanted = isDark() ? "light" : "dark";
+  appearance = (wanted === "dark") === darkComputer.matches ? "" : wanted;  // back to the computer's: follow it again
+  repaint();
+  if (!tip.hidden) showTip(event);
+  api().set_appearance(appearance);
+};
+
+const COLOURED = ["--bg", "--card", "--line", "--accent", "--accent2", "--on-accent"];
 
 // with no colours, the page's own are back; with them, says whether they had to be adjusted
 function colour(chosen) {
+  showScheme();
   const style = document.documentElement.style;
   if (!chosen) return COLOURED.forEach(name => style.removeProperty(name));
-  const dark = chosen.appearance === "dark" || (!chosen.appearance && darkComputer.matches);
+  const dark = isDark();
   const background = mix(dark ? "#101016" : "#f7f7fa", chosen.accent, .05);
   const first = readable(chosen.accent, background), second = readable(chosen.accent2, background);
   const worst = text => Math.min(contrast(text, first), contrast(text, second));
   const deeper = chosen.deeper ?? 0;  // how much more of the colour cards and lines take
-  const values = [chosen.appearance || "light dark", background,
+  const values = [background,
     mix(dark ? "#1a1a23" : "#ffffff", first, (dark ? .06 : .02) + deeper / 2),
     mix(dark ? "#2a2a36" : "#e6e6ee", first, .12 + deeper),
     first, second, worst("#ffffff") >= 3 ? "#ffffff" : "#17171f"];  // white, as in the other themes, while it reads
   COLOURED.forEach((name, i) => style.setProperty(name, values[i]));
   return first !== chosen.accent.toLowerCase() || second !== chosen.accent2.toLowerCase();
 }
-darkComputer.onchange = () => $("look").hidden ? paint(theme) : preview();
 
 // -- the theme from the cover: its two colours are those of what is playing --
 
@@ -1254,7 +1286,7 @@ async function followCover(url) {
   const playing = playingAlbum;
   const found = url ? await coloursOf(url).catch(() => null) : null;
   if (playing !== playingAlbum) return;  // another one plays by now
-  coverLook = found && { accent: found[0], accent2: found[1], appearance: "", deeper: .05 };
+  coverLook = found && { accent: found[0], accent2: found[1], deeper: .05 };
   if (document.documentElement.dataset.theme === "cover") colour(coverLook);
 }
 
@@ -1272,8 +1304,8 @@ function backdrop(chosen) {
 
 let picture = "";  // the one in the panel, saved or not
 
-const chosenLook = () => ({ accent: $("look-accent").value, accent2: $("look-accent2").value, appearance: $("look-appearance").value,
-  blur: +$("look-blur").value, veil: +$("look-veil").value, picture });
+const chosenLook = () => ({ accent: $("look-accent").value, accent2: $("look-accent2").value,
+  blur:+$("look-blur").value, veil: +$("look-veil").value, picture });
 const preview = () => {
   const chosen = chosenLook();
   $("look-adjusted").hidden = !colour(chosen);
@@ -1281,7 +1313,7 @@ const preview = () => {
   $("look-remove").hidden = !picture;
   $("look-blur").disabled = $("look-veil").disabled = !picture;
 };
-$("look-accent").oninput = $("look-accent2").oninput = $("look-appearance").onchange = preview;
+$("look-accent").oninput = $("look-accent2").oninput = preview;
 $("look-blur").oninput = $("look-veil").oninput = preview;
 
 // no larger than a screen needs; done here, so Python only has to keep it
@@ -1315,12 +1347,12 @@ $("look-remove").onclick = () => { picture = ""; preview(); $("look-choose").foc
 function openLook() {
   $("look-accent").value = look.accent;
   $("look-accent2").value = look.accent2;
-  $("look-appearance").value = look.appearance;
   $("look-blur").value = look.blur;
   $("look-veil").value = look.veil;
   picture = look.picture;
   $("look-unreadable").hidden = true;
   $("look").hidden = false;
+  document.documentElement.dataset.theme = "custom";  // the saved one comes back on Cancel
   preview();
   $("look-accent").focus();
 }
@@ -1332,9 +1364,9 @@ function closeLook() {
 }
 $("look-cancel").onclick = closeLook;
 $("look-save").onclick = async () => {
-  const { accent, accent2, appearance, blur, veil } = chosenLook();
+  const { accent, accent2, blur, veil } = chosenLook();
   const changed = picture === look.picture ? null : picture;  // it is large: only sent when new
-  const s = await busy(t("Saving..."), () => api().save_look(accent, accent2, appearance, blur, veil, changed));
+  const s = await busy(t("Saving..."), () => api().save_look(accent, accent2, blur, veil, changed));
   if (s) { fill(s); closeLook(); say(t("Saved.")); }
 };
 
@@ -1352,7 +1384,8 @@ $("settings").onclose = async () => {
     paint(theme);
     return fill(await api().settings());  // other parts read the boxes
   }
-  const s = await busy(t("Saving..."), () => api().save_settings($("library-dir").value, $("host").value, $("small").checked, $("auto-copy").checked, $("language").value, $("theme").value, $("remove-sent").checked));
+  const kept = chosen === "customize" ? theme : $("theme").value;  // the custom one is kept by its own Save
+  const s = await busy(t("Saving..."), () => api().save_settings($("library-dir").value, $("host").value, $("small").checked, $("auto-copy").checked, $("language").value, kept, $("remove-sent").checked));
   if (s) { fill(s); redraw(); say(t("Saved.")); checkPhone(); }
   if (s && chosen === "customize") openLook();
 };

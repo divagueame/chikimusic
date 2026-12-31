@@ -395,10 +395,10 @@ class Api:
             "words": self._t.words,
             "theme": self._config.theme,
             "themes": {key: self._t(name) for key, name in THEMES.items()},
+            "appearance": self._config.appearance,
             "look": {
                 "accent": self._config.accent,
                 "accent2": self._config.accent2,
-                "appearance": self._config.appearance,
                 "blur": _within(self._config.blur, BLUR),
                 "veil": _within(self._config.veil, VEIL),
                 "picture": self._picture(),
@@ -425,12 +425,17 @@ class Api:
         partial.write_bytes(data)
         os.replace(partial, self._picture_file)
 
+    def set_appearance(self, appearance: str) -> None:
+        """Light or dark whatever the theme; empty follows the computer. Not a task: always at hand."""
+        values = {"appearance": appearance if appearance in ("light", "dark") else ""}
+        settings.save(values)
+        self._config = replace(self._config, **values)
+
     @_task
     def save_look(
         self,
         accent: str,
         accent2: str,
-        appearance: str = "",
         blur: int = BLUR[2],
         veil: int = VEIL[2],
         picture: str | None = None,
@@ -442,7 +447,6 @@ class Api:
             "theme": "custom",
             "accent": accent if _COLOUR.fullmatch(accent) else "",
             "accent2": accent2 if _COLOUR.fullmatch(accent2) else "",
-            "appearance": appearance if appearance in ("light", "dark") else "",
             "blur": str(_within(blur, BLUR)),
             "veil": str(_within(veil, VEIL)),
         }

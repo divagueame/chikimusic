@@ -138,29 +138,39 @@ def test_the_colours_of_the_custom_theme_are_kept_and_bad_ones_ignored(tmp_path,
     path = tmp_path / "c.toml"
     monkeypatch.setenv("MEGAM_CONFIG", str(path))
     api = make(tmp_path, make_audio)
-    shown = api.save_look("#112233", "#AABBCC", "dark")
+    shown = api.save_look("#112233", "#AABBCC")
     assert shown["theme"] == "custom"
-    assert shown["look"] == {"accent": "#112233", "accent2": "#AABBCC", "appearance": "dark",
-                             "blur": 3, "veil": 70, "picture": ""}
+    assert shown["look"] == {"accent": "#112233", "accent2": "#AABBCC", "blur": 3, "veil": 70, "picture": ""}
     assert settings.load({"MEGAM_CONFIG": str(path)}).accent == "#112233"
     # the settings dialog keeps them
     assert api.save_settings("", "", False, False, "", "custom")["look"]["accent2"] == "#AABBCC"
-    wrong = api.save_look("red", "url(x)", "neon", "much", 500)["look"]
-    assert wrong == {"accent": "", "accent2": "", "appearance": "", "blur": 3, "veil": 95, "picture": ""}
+    wrong = api.save_look("red", "url(x)", "much", 500)["look"]
+    assert wrong == {"accent": "", "accent2": "", "blur": 3, "veil": 95, "picture": ""}
+
+
+def test_light_or_dark_is_kept_and_anything_else_follows_the_computer(tmp_path, make_audio, monkeypatch):
+    path = tmp_path / "c.toml"
+    monkeypatch.setenv("MEGAM_CONFIG", str(path))
+    api = make(tmp_path, make_audio)
+    api.set_appearance("dark")
+    assert api.settings()["appearance"] == "dark"
+    assert settings.load({"MEGAM_CONFIG": str(path)}).appearance == "dark"
+    api.set_appearance("neon")
+    assert api.settings()["appearance"] == ""
 
 
 def test_the_background_picture_is_kept_until_removed(tmp_path, make_audio, monkeypatch):
     monkeypatch.setenv("MEGAM_CONFIG", str(tmp_path / "c.toml"))
     api = make(tmp_path, make_audio)
     picture = "data:image/jpeg;base64,/9j/2Q=="
-    look = api.save_look("#112233", "#445566", "", 0, 40, picture)["look"]
+    look = api.save_look("#112233", "#445566", 0, 40, picture)["look"]
     assert (look["picture"], look["blur"], look["veil"]) == (picture, 0, 40)
     assert (tmp_path / "m.background.jpg").read_bytes() == b"\xff\xd8\xff\xd9"
     assert api.save_look("#112233", "#445566")["look"]["picture"] == picture  # not sent: unchanged
     with pytest.raises(ValueError):
-        api.save_look("#112233", "#445566", "", 3, 70, "file:///etc/passwd")
+        api.save_look("#112233", "#445566", 3, 70, "file:///etc/passwd")
     assert api.settings()["look"]["picture"] == picture
-    assert api.save_look("#112233", "#445566", "", 3, 70, "")["look"]["picture"] == ""
+    assert api.save_look("#112233", "#445566", 3, 70, "")["look"]["picture"] == ""
     assert not (tmp_path / "m.background.jpg").exists()
 
 

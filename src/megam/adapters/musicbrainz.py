@@ -7,6 +7,7 @@ import urllib.error
 import urllib.request
 from collections import Counter
 from pathlib import Path
+from http.client import HTTPException
 from urllib.parse import urlencode, urlparse
 
 from megam.domain.models import Album, Artist, Track
@@ -33,7 +34,7 @@ def http_json(url: str, headers: dict) -> tuple[int, dict]:
             return response.status, json.load(response)
     except urllib.error.HTTPError as error:
         return error.code, {}
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, HTTPException) as error:
         host = urlparse(url).netloc
         raise MetadataError(f"{host} unreachable: {error}") from error
 

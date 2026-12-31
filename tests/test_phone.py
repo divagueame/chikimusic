@@ -259,3 +259,15 @@ def test_a_copy_from_the_phone_counts_its_songs_and_can_be_stopped(env):
     assert len(copy(cancelled=lambda: len(seen) == 2).verified) == 2
     assert seen == [(0, 3), (1, 3)]
     assert len(copy().verified) == 1 and len(env.mac_files()) == 3
+
+
+def test_a_file_there_without_a_record_is_taken_note_of(env):
+    """It was put back by hand, say: the Library would go on saying it is only on the phone."""
+    env.phone("one.m4a", Tags("A", "B", "One", 1))
+    use.refresh(env.store, env.device)
+    use.download(env.store, env.device, env.library, "A", "B", apply=True)
+    (record,) = env.store.files("mac")
+    env.store.mark_deleted(record.id)
+    report = use.download(env.store, env.device, env.library, "A", "B", apply=True)
+    assert [f.path for f in env.store.files("mac")] == [record.path] and len(report.verified) == 1
+    assert env.mac_files() == ["01 - One.m4a"]

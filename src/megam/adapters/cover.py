@@ -5,6 +5,7 @@ import json
 import struct
 import urllib.request
 import zlib
+from http.client import HTTPException
 from urllib.parse import parse_qs, urlencode, urlparse
 
 from megam.domain.match import match_key
@@ -18,7 +19,7 @@ def http_bytes(url: str) -> bytes | None:
         request = urllib.request.Request(url, headers={"User-Agent": "megam/0.1"})
         with urllib.request.urlopen(request, timeout=20) as response:
             return response.read(10 * 1024 * 1024)
-    except OSError:
+    except (OSError, HTTPException):  # the second when it is cut short
         return None
 
 

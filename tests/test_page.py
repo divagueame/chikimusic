@@ -401,3 +401,15 @@ def test_the_play_bar_has_a_mode_button_and_a_volume(drive):
         fake.change_mode = async () => { state.player.mode = "one"; };
         fake.set_volume = async volume => { state.player.volume = volume; };""") == [
         "Repeat all 70 Mute", "Repeat one", "0 Unmute true", "70", "volume", "false"]
+
+
+def test_space_pauses_except_while_typing_or_selecting(drive):
+    assert drive("""
+        const paused = () => calls.filter(c => c.startsWith("pause")).length;
+        await wait(); at("artist").focus(); press(" "); note(paused());
+        at("go-library").click(); await wait(); at("go-library").focus(); press(" "); note(paused());
+        at("volume").focus(); press(" "); note(paused());
+        await search("Ana"); one(".card").click(); await wait();
+        one(".card").focus(); press(" "); note(paused(), one(".card").getAttribute("aria-pressed"));
+    """, """state.player = { title: "One", artist: "Ana", album: "Uno", seconds: 60, elapsed: 5, paused: false, mode: "all", volume: 70 };
+        fake.cover = async () => "";""") == ["0", "1", "2", "2 true"]

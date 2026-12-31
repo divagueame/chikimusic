@@ -25,7 +25,8 @@ from pathlib import Path
 from megam import __version__
 from megam import config as settings
 from megam.adapters import releases
-from megam.adapters.deezer import DeezerCatalog
+from megam.adapters.deezer import DeezerCatalog, artist_photo
+from megam.adapters.musicbrainz import MetadataError
 from megam.adapters.tags import TagError, audio_length, read_cover
 from megam.cli import common
 from megam.config import Config
@@ -172,6 +173,20 @@ def _write(file: Path, data) -> None:
         os.replace(partial, file)
 
 
+def _write_bytes(file: Path, data: bytes) -> None:
+    """Like `_write`, for a picture."""
+    with suppress(OSError):
+        file.parent.mkdir(parents=True, exist_ok=True)
+        partial = file.with_suffix(".tmp")
+        partial.write_bytes(data)
+        os.replace(partial, file)
+
+
+def _picture_url(data: bytes) -> str:
+    kind = "png" if data.startswith(b"\x89PNG") else "jpeg"
+    return f"data:image/{kind};base64,{base64.b64encode(data).decode()}"
+
+
 @dataclass
 class Item:
     """One album of the download queue."""
@@ -257,8 +272,10 @@ class Api:
         open_folder=open_in_file_manager,
         notify=notify_desktop,
         player=start_player,
+        photo=artist_photo,
     ):
         self._config = config
+        self._photo = photo
         self._t = Translator(config.language)
         self._make_metadata, self._make_source = metadata, source
         self._open_web = webbrowser.open
@@ -1386,10 +1403,22 @@ class Api:
             kept.write_bytes(data)
         elif kept.is_file():
             data = kept.read_bytes()
-        if not data:
-            return ""
-        kind = "png" if data.startswith(b"\x89PNG") else "jpeg"
-        return f"data:image/{kind};base64,{base64.b64encode(data).decode()}"
+        return _picture_url(data) if data else ""
+
+    def artist_picture(self, artist: str) -> str:
+        """The artist's photo as a data URL, "" if there is none. Asked of Deezer once, then kept."""
+        key = match_key(artist) or artist
+        kept = self._config.db_path.parent / "artists" / hashlib.sha1(key.encode()).hexdigest()
+        if kept.is_file():
+            data = kept.read_bytes()
+        else:
+            try:
+                data = self._photo(artist)
+            except (OSError, ValueError, MetadataError) as error:  # no network: asked again next time
+                log.warning("cannot get the photo of %s: %s", artist, error)
+                return ""
+            _write_bytes(kept, data)  # empty too: an artist with no photo is not asked about again
+        return _picture_url(data) if data else ""
 
     def _copy(self, pairs: list, one) -> dict:
         """Run `one(store, device, artist, album, progress)` for each album."""

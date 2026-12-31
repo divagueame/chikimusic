@@ -248,5 +248,10 @@
  "Choose picture…": "Elegir imagen…",
  "This picture could not be opened.": "No se pudo abrir esta imagen.",
  "Blur": "Desenfoque",
- "Veil": "Velo"
+ "Veil": "Velo",
+ "All": "Todos",
+ "Artists": "Artistas",
+ "Player": "Reproductor",
+ "Album details": "Detalles del álbum",
+ "Missing": "Falta"
 }

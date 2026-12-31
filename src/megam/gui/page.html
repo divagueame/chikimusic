@@ -56,6 +56,20 @@
   <div id="content"></div>
 </main>
 
+<!-- Library on a wide window: what plays, and the songs of the album chosen. The play bar moves in here -->
+<aside id="side" aria-label="Player" hidden>
+  <div id="side-idle">
+    <span id="side-art"></span>
+    <span class="what"><b id="side-album"></b><small id="side-artist"></small></span>
+    <button id="side-play" class="primary" data-t>Play</button>
+  </div>
+  <div id="side-player"></div>
+  <div id="side-of">
+    <div id="side-head"><h2 id="side-title"></h2><button id="side-details" class="quiet" data-t>Album details</button></div>
+    <div id="side-songs" class="list"></div>
+  </div>
+</aside>
+
 <section id="sheet" aria-labelledby="sheet-title">
   <div id="sheet-head">
     <span id="sheet-art"></span>

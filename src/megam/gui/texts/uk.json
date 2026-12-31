@@ -248,5 +248,10 @@
  "Choose picture…": "Вибрати зображення…",
  "This picture could not be opened.": "Не вдалося відкрити це зображення.",
  "Blur": "Розмиття",
- "Veil": "Вуаль"
+ "Veil": "Вуаль",
+ "All": "Усі",
+ "Artists": "Виконавці",
+ "Player": "Програвач",
+ "Album details": "Про альбом",
+ "Missing": "Бракує"
 }

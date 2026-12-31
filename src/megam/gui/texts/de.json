@@ -248,5 +248,10 @@
  "Choose picture…": "Bild wählen…",
  "This picture could not be opened.": "Dieses Bild konnte nicht geöffnet werden.",
  "Blur": "Unschärfe",
- "Veil": "Schleier"
+ "Veil": "Schleier",
+ "All": "Alle",
+ "Artists": "Künstler",
+ "Player": "Player",
+ "Album details": "Albumdetails",
+ "Missing": "Fehlt"
 }

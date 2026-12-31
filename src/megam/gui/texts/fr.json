@@ -248,5 +248,10 @@
  "Choose picture…": "Choisir une image…",
  "This picture could not be opened.": "Impossible d'ouvrir cette image.",
  "Blur": "Flou",
- "Veil": "Voile"
+ "Veil": "Voile",
+ "All": "Tous",
+ "Artists": "Artistes",
+ "Player": "Lecteur",
+ "Album details": "Détails de l'album",
+ "Missing": "Manquant"
 }

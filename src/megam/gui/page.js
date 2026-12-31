@@ -148,6 +148,7 @@ function redraw() {
   actions();
   $("back").hidden = history.length < 2;
   markTab();
+  dock();
   return history.at(-1)();
 }
 
@@ -284,6 +285,7 @@ function showVolume(volume) {
 
 function showPlayer(now) {
   $("player").hidden = !now;
+  $("side-idle").hidden = !!now;
   if (!now) { playingAlbum = null; followCover(""); closeSheet(); return; }
   const album = `${now.artist}|${now.album}`;
   if (album !== playingAlbum) {
@@ -395,6 +397,7 @@ function openFull() {
   document.body.classList.add("full");
   $("full").hidden = false;
   document.querySelector("header").inert = true;
+  $("side-of").inert = true;
   $("now-art").disabled = true;  // there it is only the picture
   $("now-what").tabIndex = -1;
   tip.hidden = true;
@@ -405,6 +408,7 @@ function leaveFull() {
   document.body.classList.remove("full");
   $("full").hidden = true;
   document.querySelector("header").inert = false;
+  $("side-of").inert = false;
   $("now-art").disabled = false;
   $("now-what").tabIndex = 0;
   fitSongs();
@@ -432,12 +436,20 @@ function closeSheet() {
   $("sheet").classList.remove("instant");
 }
 
+// the songs of what is playing: beside the Library they are there already, so its album is chosen
+function showPlaying() {
+  if (!docked()) return openSheet();
+  followed = undefined;
+  library.live?.();
+}
 $("player").onclick = event => {
-  if (!isFull() && !event.target.closest("button, progress, input")) sheetOpen() ? closeSheet() : openSheet();
+  if (isFull() || event.target.closest("button, progress, input")) return;
+  if (sheetOpen()) closeSheet();
+  else if (!docked() || event.target.closest("#now-what")) showPlaying();
 };
 $("now-art").onclick = openFull;
 $("full-close").onclick = closeSheet;
-$("now-what").onkeydown = event => { if (event.key === "Enter") { event.preventDefault(); openSheet(); } };
+$("now-what").onkeydown = event => { if (event.key === "Enter") { event.preventDefault(); showPlaying(); } };
 $("sheet-close").onclick = closeSheet;
 document.querySelector("header").addEventListener("click", closeSheet);
 
@@ -726,7 +738,7 @@ function marks(video, song) {
 const listen = (id, song, video) => button(`\u25b6\ufe0e ${t("Listen")}`, () => api().listen(id, song.id, video.number));
 
 const ICONS = { have: ["\u25b6\ufe0e", "Play"], phone: ["\ud83d\udcf1", "On your phone"] };
-const SONG = { waiting: "Waiting", unwanted: "Left out" };
+const SONG = { waiting: "Waiting", unwanted: "Left out", missing: "Missing" };
 
 async function play(id) {
   try {
@@ -1016,17 +1028,108 @@ function device(title, rows, place, size) {
       count(total(place), "{n} song", "{n} songs"), some.length ? megabytes(total(size)) : ""].filter(Boolean).join("  \u00b7  ") }));
 }
 
-// what each device holds, and the albums on this computer to play
+// -- beside the Library, on a wide window: what plays, and the songs of the album chosen --
+
+const narrow = matchMedia("(max-width: 860px)");  // no room for a column: the play bar stays below
+const docked = () => !$("side").hidden;
+let chosen;        // the album whose songs are beside the Library
+let followed;      // the album playing that was chosen already
+let onlyArtist = "";  // whose albums the Library shows; empty for all
+let bare = false;  // a Library with nothing to play has no column
+let sideSongs;     // what the column's list was drawn from
+
+const sameAlbum = (a, b) => !!a && !!b && a.artist === b.artist && a.album === b.album;
+
+// the play bar is one: it moves into the column, and back below the screen
+function dock() {
+  const on = history.at(-1) === library && !narrow.matches && !bare;
+  $("stage").classList.toggle("library", history.at(-1) === library);
+  $("stage").classList.toggle("split", on);
+  $("side").hidden = !on;
+  if (on) $("side-player").append($("player"));
+  else if ($("player").parentElement === $("side-player")) $("stage").after($("player"));
+}
+
+narrow.onchange = () => {
+  if (!isFull()) closeSheet();
+  dock();
+  showSide();
+};
+
+function choose(album) {
+  chosen = album;
+  for (const node of document.querySelectorAll(".album")) {
+    node.firstChild.toggleAttribute("aria-current", sameAlbum(node.album, album));
+  }
+  showSide();
+}
+
+async function showSide() {
+  const album = chosen;
+  if (!docked() || !album) return;
+  if (!sameAlbum($("side-of").album, album)) {
+    $("side-of").album = album;
+    const box = art(album.artist, album.album);
+    $("side-art").replaceChildren(box);
+    box.show();
+    $("side-album").textContent = $("side-title").textContent = album.album;
+    $("side-artist").textContent = album.artist;
+    $("side-songs").replaceChildren();
+    sideSongs = "";
+  }
+  const id = await api().open_album(album.artist, album.album);
+  const songs = id === null ? [] : await api().songs(id);
+  if (!sameAlbum(chosen, album)) return;  // another one was chosen meanwhile
+  const paused = !!latest.player?.paused;
+  const drawing = JSON.stringify([songs, latest.playing, paused, t("Playing")]);
+  if (drawing === sideSongs) return;
+  sideSongs = drawing;
+  const focused = document.activeElement?.closest?.("#side-songs [data-song]")?.dataset.song;
+  const rows = songs.map((s, n) => {
+    const now = s.id === latest.playing, here = s.state === "have";
+    const row = el("button", { className: `row${now ? " now" : ""}${now && !paused ? " playing" : ""}${here ? "" : " absent"}`,
+      onclick: () => here ? play(s.id) : openSongs(album) },
+      el("span", { className: "number", textContent: s.number }),
+      el("span", { className: "what" },
+        el("b", { textContent: s.title }),
+        el("small", { textContent: length(s.seconds) })),
+      now ? stateMark(paused) : here ? null : s.state === "phone" ? mark(ICONS.phone[0], t(ICONS.phone[1]))
+        : el("span", { className: "badge", textContent: t(SONG[s.state] ?? "Missing") }));
+    row.dataset.song = n;
+    return row;
+  });
+  $("side-songs").replaceChildren(...(rows.length ? rows
+    : [el("p", { className: "empty", textContent: t("The songs of this album are not known. Search the artist to download it.") })]));
+  if (focused) $("side-songs").querySelector(`[data-song="${focused}"]`)?.focus();
+}
+
+$("side-play").onclick = () => chosen && playAlbum(chosen);
+$("side-details").onclick = () => chosen && openSongs(chosen);
+
+// a round photo, or a cover of one of their albums when there is none
+function face(artist, album) {
+  const box = el("span", { className: "face", textContent: [...artist][0].toUpperCase() });
+  box.show = async () => {
+    const url = await api().artist_picture(artist) || await api().cover(artist, album);
+    if (url) box.replaceChildren(image(url, ""));
+  };
+  return box;
+}
+
+// what each device holds, the artists, and the albums on this computer to play
 async function library() {
   $("heading").textContent = t("Library");
   $("filter").hidden = false;
   $("more").hidden = false;
   $("duplicates").hidden = true;
   $("suspects").hidden = false;
+  library.live = null;  // the last visit's
   const mine = drawn;
   const all = await api().library();
   if (drawn !== mine) return;
   const rows = all.filter(r => r.computer), lacking = all.filter(r => r.missing), left = lacking.filter(r => !coming(r));
+  bare = !rows.length;
+  dock();
   const devices = all.length ? el("div", { className: "devices" },
     device("\ud83d\udcbb " + t("On this computer"), all, "computer", "computer_total"),
     phoneSet || all.some(r => r.phone) ? device("\ud83d\udcf1 " + t("On your phone"), all, "phone", "phone_size") : null) : "";
@@ -1042,26 +1145,67 @@ async function library() {
     }, true) : null) : "";
   $("content").replaceChildren(devices, summary);
   if (!rows.length) return say(t("Nothing here yet. Search an artist to start."));
-  const row = r => {
+  seenCovers.disconnect();
+  // built once, then only shown and hidden
+  const cards = rows.map(r => {
     const picture = art(r.artist, r.album);
     seenCovers.observe(picture);
-    const node = el("button", { className: "row" }, picture,
-      el("span", { className: "what" },
-        el("b", { textContent: r.album }),
-        el("small", { textContent: about(r, r.computer) })));
-    node.open = node.onclick = () => openSongs(r);
-    return el("div", { className: "entry" }, node,
-      iconButton("\u25b6\ufe0e", t("Play"), () => playAlbum(r)));
+    const card = el("button", { className: "card", onclick: () => narrow.matches ? openSongs(r) : choose(r) },
+      picture,
+      el("b", { textContent: r.album }),
+      el("small", { textContent: r.artist }),
+      r.missing ? el("small", { textContent: t("{n} missing", { n: r.missing }) }) : null);
+    const start = el("button", { className: "play tip side", ariaLabel: t("Play"), tabIndex: -1,
+      onclick: () => { choose(r); playAlbum(r); } });
+    start.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${PLAY}"/></svg>`;
+    const node = el("div", { className: "album" }, card, start);
+    node.album = r;
+    return node;
+  });
+  const names = [...new Set(rows.map(r => r.artist))].sort((a, b) => a.localeCompare(b));
+  if (!names.includes(onlyArtist)) onlyArtist = "";
+  const who = (name, picture, label) => {
+    const node = el("button", { onclick: () => { onlyArtist = name; draw(); } }, picture, el("span", { textContent: label }));
+    node.artist = name;
+    return node;
   };
+  const people = names.map(name => {
+    const picture = face(name, rows.find(r => r.artist === name).album);
+    seenCovers.observe(picture);
+    return who(name, picture, name);
+  });
+  const artists = el("div", { id: "artists", role: "group", ariaLabel: t("Artists") },
+    who("", el("span", { className: "face", textContent: rows.length }), t("All")), ...people);
+  artists.onwheel = event => {  // a mouse wheel only goes up and down
+    if (artists.scrollWidth <= artists.clientWidth || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+    event.preventDefault();
+    artists.scrollLeft += event.deltaY;
+  };
+  const nothing = el("p", { className: "empty", textContent: t("Nothing matches.") });
   const draw = () => {
     const wanted = $("filter").value.trim().toLowerCase();
-    const shown = rows.filter(r => `${r.artist} ${r.album}`.toLowerCase().includes(wanted));
-    seenCovers.disconnect();
-    $("content").replaceChildren(devices, summary, shown.length ? el("div", { className: "list" }, ...shown.map(row))
-      : el("p", { className: "empty", textContent: t("Nothing matches.") }));
+    for (const node of cards) {
+      const r = node.album;
+      node.hidden = !(`${r.artist} ${r.album}`.toLowerCase().includes(wanted) && (!onlyArtist || r.artist === onlyArtist));
+    }
+    for (const node of artists.children) node.setAttribute("aria-pressed", node.artist === onlyArtist);
+    nothing.hidden = cards.some(node => !node.hidden);
   };
+  // the album playing is chosen when it changes; after that the choice is the user's
+  const follow = () => {
+    const now = latest.player && { artist: latest.player.artist, album: latest.player.album };
+    const key = now ? `${now.artist}|${now.album}` : "";
+    if (key !== followed) {
+      followed = key;
+      chosen = rows.find(r => sameAlbum(r, now)) ?? chosen;
+    }
+    choose(rows.find(r => sameAlbum(r, chosen)) ?? rows[0]);
+  };
+  $("content").replaceChildren(devices, summary, artists, el("div", { className: "grid" }, ...cards), nothing);
   $("filter").oninput = draw;
+  library.live = follow;
   draw();
+  follow();
 }
 
 // moving music to the iPhone, apart from playing it
@@ -1503,7 +1647,10 @@ $("back").onclick = back;
 
 // -- keyboard --
 
-const focusable = () => [...$(sheetOpen() ? "sheet-list" : "content").querySelectorAll("button:not(:disabled):not(.remove):not(.side)")];
+// the list the arrows move in
+const area = () => sheetOpen() ? "sheet-list" : document.activeElement?.closest?.("#side-songs") ? "side-songs" : "content";
+const focusable = () => [...$(area()).querySelectorAll("button:not(:disabled):not(.remove):not(.side)")]
+  .filter(node => !node.closest("[hidden]"));
 
 function move(key) {
   const all = focusable();

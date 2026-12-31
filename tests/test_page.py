@@ -59,14 +59,14 @@ addEventListener("load", async () => {
 def drive(tmp_path):
     """Run JavaScript steps on the page; what they `note` comes back, page errors included."""
 
-    def run(steps: str, before: str = "") -> list[str]:
+    def run(steps: str, before: str = "", size: str = "800,600") -> list[str]:
         script = FAKE.replace("/*BEFORE*/", before).replace("/*STEPS*/", steps)
         file = tmp_path / "page.html"
         file.write_text(page().replace("<style>", script + "<style>", 1), encoding="utf-8")
         for _ in range(2):  # now and then Chrome starts and says nothing at all
             shown = subprocess.run(
                 [CHROME, "--headless=new", "--disable-gpu", f"--user-data-dir={tmp_path / 'chrome'}",
-                 "--virtual-time-budget=30000", "--dump-dom", file.as_uri()],
+                 f"--window-size={size}", "--virtual-time-budget=30000", "--dump-dom", file.as_uri()],
                 capture_output=True, encoding="utf-8", timeout=30,  # not the Windows code page
             ).stdout
             if found := re.search(r"<title>RESULT(.*?)END</title>", shown, re.S):
@@ -113,7 +113,7 @@ def test_the_phone_screen_notices_the_phone_coming_and_going(drive):
 
 def test_progress_does_not_take_the_keyboard_from_the_search_box(drive):
     assert drive("""
-        at("go-library").click(); await wait(); one("#content .row").click(); await wait();
+        at("go-library").click(); await wait(); one("#content .album .card").click(); await wait();
         note(document.activeElement.dataset.song);
         at("artist").focus();
         state.copy = { running: true, to: "phone", text: "A", album: 1, albums: 1, done: 1, total: 2 }; await wait();
@@ -140,8 +140,8 @@ def test_a_missing_ffmpeg_is_said_at_the_start(drive):
 def test_escape_empties_the_filter_first(drive):
     assert drive("""
         at("go-library").click(); await wait(); at("filter").focus(); at("filter").value = "zzz"; at("filter").oninput();
-        note(document.querySelectorAll("#content .row").length); press("Escape");
-        note(document.querySelectorAll("#content .row").length, "filter:" + at("filter").value);
+        note(document.querySelectorAll("#content .album:not([hidden])").length); press("Escape");
+        note(document.querySelectorAll("#content .album:not([hidden])").length, "filter:" + at("filter").value);
     """) == ["0", "1 filter:"]
 
 
@@ -156,15 +156,15 @@ def test_an_unfinished_copy_is_offered_at_the_start(drive):
 
 def test_missing_songs_are_shown_warned_about_and_found_together(drive):
     assert drive("""
-        at("go-library").click(); await wait(); note(one("#content .row small").textContent);
-        one("#content .row").click(); await wait(); note(one("#actions button").textContent);
+        at("go-library").click(); await wait(); note(one("#content .card small:last-child").textContent);
+        one("#content .album .card").click(); await wait(); note(one("#actions button").textContent);
         one("#actions button").click(); await wait(); note(calls.findLast(c => c.startsWith("find_missing")));
         at("phone").click(); await wait(); note(one(".summary.todo small").textContent);
     """, """
         const all = fake.library, songs = fake.songs;
         fake.library = async () => (await all()).map(a => ({ ...a, missing: 1 }));
         fake.songs = async () => [...await songs(), { id: 3, number: 3, title: "Lost", seconds: 1, state: "missing" }];
-    """) == ["Ana  ·  2 songs  ·  1 missing", "Find the missing songs", "find_missing [1]",
+    """) == ["1 missing", "Find the missing songs", "find_missing [1]",
              "1 MB  ·  1 with songs missing  ·  then removed from this computer"]
 
 
@@ -299,7 +299,7 @@ def test_the_library_sums_up_each_device_and_completes_all_albums_at_once(drive)
 def test_missing_songs_are_fixed_on_one_screen(drive):
     assert drive("""
         const labels = root => [...root.querySelectorAll("button:not(.row)")].map(b => b.ariaLabel ?? b.textContent).join();
-        at("go-library").click(); await wait(); one("#content .list .row").click(); await wait();
+        at("go-library").click(); await wait(); one("#content .album .card").click(); await wait();
         const entries = () => [...document.querySelectorAll("#content .entry")];
         note(at("status").textContent);
         for (const e of entries()) note([...e.querySelectorAll(".row b, .row small, .time")].map(n => n.textContent).filter(Boolean).join(" / ") + " | " + labels(e));
@@ -509,3 +509,48 @@ def test_a_background_picture_is_chosen_previewed_and_removed(drive):
         fake.save_look = async (...args) => { if (args[4] !== null) look = { picture: args[4] }; return fake.settings(); };""") == [
         "false true true", "false false", "true true false blur(3px) 0.7", "[]", "2560 1280", "false",
         "true", "true", "false", "true false"]
+
+
+WIDE = "1536,700"
+SHELF = """fake.library = async () => [album("Ana", "Uno", 2, 0), album("Ana", "Dos", 2, 0), album("Bob", "Tres", 2, 0)];
+    fake.cover = async () => ""; fake.artist_picture = async () => "";
+    fake.open_album = async (artist, title) => ["Uno", "Dos", "Tres"].indexOf(title) + 1;
+    fake.songs = async id => [1, 2].map(n => ({ id: id * 10 + n, number: n, title: `Song ${id}.${n}`, seconds: 60, state: n === 1 ? "have" : "missing" }));
+    fake.play = async id => { state.playing = id;
+        state.player = { title: "Song", artist: "Bob", album: "Tres", seconds: 60, elapsed: 1, paused: false, mode: "all", volume: 70 }; };"""
+
+
+def test_on_a_wide_window_the_songs_and_the_player_are_beside_the_albums(drive):
+    assert drive("""
+        const side = () => [at("side").hidden, at("side-title").textContent, at("player").parentElement.id || "body"].join(" ");
+        const songs = () => [...document.querySelectorAll("#side-songs b")].map(b => b.textContent).join();
+        at("go-library").click(); await wait(); note(side()); note(songs()); note(at("side-idle").hidden);
+        document.querySelectorAll(".album .card")[1].click(); await wait(); note(at("heading").textContent, songs());
+        document.querySelectorAll(".album .play")[2].click(); await wait(); note(side()); note(at("side-idle").hidden);
+        note(document.querySelector("#side-songs .row").className);
+        document.querySelector(".album .card").click(); await wait(); note(songs());
+        at("now-what").click(); await wait(); note(songs(), at("sheet").classList.contains("open"));
+        at("go-downloads").click(); await wait(); note(side());
+        at("go-library").click(); await wait(); at("side-details").click(); await wait(); note(at("heading").textContent, side());
+    """, SHELF, WIDE) == [
+        "false Uno side-player", "Song 1.1,Song 1.2", "false", "Library Song 2.1,Song 2.2",
+        "false Tres side-player", "true", "row now playing", "Song 1.1,Song 1.2", "Song 3.1,Song 3.2 false",
+        "true Tres body", "Bob – Tres true Tres body"]
+
+
+def test_a_narrow_window_keeps_the_play_bar_below(drive):
+    assert drive("""
+        at("go-library").click(); await wait(); note(at("side").hidden, at("player").parentElement.tagName);
+    """, SHELF) == ["true BODY"]
+
+
+def test_an_artist_shows_only_their_albums(drive):
+    assert drive("""
+        const shown = () => [...document.querySelectorAll(".album:not([hidden]) b")].map(b => b.textContent).join();
+        const names = () => [...document.querySelectorAll("#artists button > span:last-child")].map(n => n.textContent).join();
+        at("go-library").click(); await wait(); note(names()); note(shown());
+        document.querySelectorAll("#artists button")[2].click(); note(shown());
+        at("filter").value = "uno"; at("filter").oninput(); note("[" + shown() + "]", document.querySelector("#content .empty").hidden);
+        document.querySelector("#artists button").click(); note(shown());
+        note(calls.some(c => c.startsWith("artist_picture")));
+    """, SHELF, WIDE) == ["All,Ana,Bob", "Uno,Dos,Tres", "Tres", "[] false", "Uno", "true"]

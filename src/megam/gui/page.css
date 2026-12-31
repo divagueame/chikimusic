@@ -270,6 +270,74 @@ body.pictured .card { backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(
 @media (prefers-reduced-motion: reduce) { .playing .state rect { animation: none; } }
 #sheet.instant { transition: none; }
 
+/* -- the Library: the filter beside its name, the devices in one line, the artists, then the albums -- */
+#stage.library main { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: start; column-gap: 12px; }
+#stage.library main > * { grid-column: 1 / -1; min-width: 0; }
+#stage.library #title-row { grid-area: 1 / 1; }
+#stage.library #filter { grid-area: 1 / 2; width: 260px; margin: 0; }
+#stage.library #status:empty { min-height: 0; margin: 0 0 14px; }
+.library .devices { gap: 6px 18px; color: var(--dim); }
+.library .device { flex: none; padding: 0; border: 0; background: none; }
+.library .device b, .library .device small { display: inline; margin: 0 8px 0 0; }
+.library .summary { flex-wrap: wrap; gap: 8px 14px; padding: 0; border: 0; background: none; }
+.library .summary > span { flex: none; font-size: 14px; color: var(--accent); }
+.library .summary small { display: inline; margin-left: 8px; }
+.library .summary button { padding: 4px 12px; }
+/* one line of artists above the albums: it scrolls sideways when they are many */
+#artists { display: flex; gap: 6px; overflow-x: auto; padding: 4px 4px 10px; margin-bottom: 8px; scrollbar-width: thin; }
+#artists button { flex: none; width: 84px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 4px 0;
+  border: 0; background: none; color: var(--dim); font-size: 12px; }
+.face { width: 62px; height: 62px; border-radius: 50%; border: 2px solid var(--line); overflow: hidden; display: grid;
+  place-items: center; font-size: 18px; font-weight: 700; }
+.face img { width: 100%; height: 100%; object-fit: cover; }
+#artists button > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#artists [aria-pressed=true] { color: var(--text); font-weight: 700; }
+#artists [aria-pressed=true] .face { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.album { position: relative; display: flex; }
+.album .card { flex: 1; min-width: 0; }
+.album .art-box { width: 100%; height: auto; aspect-ratio: 1; margin-bottom: 6px; border-radius: 10px; font-size: 48px; }
+.card[aria-current] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
+.play { position: absolute; top: 20px; right: 20px; width: 40px; height: 40px; padding: 0; display: grid; place-items: center; border: 0;
+  border-radius: 50%; color: var(--on-accent); background: linear-gradient(120deg, var(--accent), var(--accent2)); box-shadow: 0 6px 16px #0006; }
+.play svg { width: 20px; height: 20px; fill: currentColor; }
+
+/* -- the column beside the Library: the player, then the songs of the album chosen -- */
+#stage.split { display: flex; }
+#stage.split main { flex: 1; min-width: 0; }
+#side { flex: none; width: clamp(300px, 30vw, 440px); display: flex; flex-direction: column; gap: 12px; overflow: auto;
+  padding: 18px 20px; border-left: 1px solid var(--line); background: var(--card); }
+body.pictured #side { background: color-mix(in srgb, var(--card) 82%, transparent); }
+#side .what { min-width: 0; }
+#side-idle { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px 14px; align-items: center; }
+#side-idle .art-box { width: 96px; height: 96px; border-radius: 12px; font-size: 36px; }
+#side-idle b, #side-idle small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#side-idle b { font-size: 18px; }
+#side-idle small { color: var(--dim); }
+#side-idle button { grid-column: 1 / -1; }
+/* the play bar, stood up in the column */
+body:not(.full) #side #player { flex-wrap: wrap; justify-content: center; gap: 10px; padding: 0; border: 0; background: none; cursor: default; }
+body:not(.full) #side #now-art { order: -3; }
+body:not(.full) #side #now-art .art-box { width: 96px; height: 96px; border-radius: 12px; font-size: 36px; }
+body:not(.full) #side #now-what { order: -3; flex: 1; width: 0; cursor: pointer; }
+body:not(.full) #side #now-title { font-size: 18px; }
+body:not(.full) #side #close-player { order: -3; align-self: flex-start; padding: 4px 8px; }
+body:not(.full) #side #now-bar { order: -2; flex: 1 0 100%; }
+body:not(.full) #side #now-time { order: -1; flex: 1 0 100%; margin-top: -6px; text-align: center; }
+body:not(.full) #side #player::after { content: ""; order: 1; flex-basis: 100%; }  /* the volume takes a line of its own */
+body:not(.full) #side #mute, body:not(.full) #side #volume { order: 2; }
+body:not(.full) #side #volume { width: 140px; }
+#side-of { flex: 1; min-height: 180px; display: flex; flex-direction: column; }
+#side-head { display: flex; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+#side-head h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px;
+  text-transform: uppercase; letter-spacing: .08em; color: var(--dim); }
+#side-songs { flex: 1; min-height: 0; overflow: auto; padding: 4px; }
+#side-songs .row { flex: none; padding: 7px 10px; background: none; }
+#side-songs .row:not(.now) { border-color: transparent; }
+#side-songs .row > span.what { flex-direction: row; align-items: baseline; gap: 10px; }
+#side-songs b { flex: 1; min-width: 0; font-weight: 500; }
+#side-songs .number { flex: none; width: 1.6em; text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
+#side-songs .absent b { color: var(--dim); }
+
 /* -- now playing, on the whole window: the player on the left, the songs take the rest -- */
 #full { position: fixed; inset: 0; z-index: 3; overflow: hidden; background: var(--bg); isolation: isolate; }
 #full-wash { position: absolute; inset: -60px; z-index: -1; background: center / cover no-repeat; filter: blur(48px) saturate(1.3); opacity: .28; }

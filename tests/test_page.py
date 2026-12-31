@@ -65,7 +65,9 @@ def drive(tmp_path):
         file.write_text(page().replace("<style>", script + "<style>", 1), encoding="utf-8")
         for _ in range(2):  # now and then Chrome starts and says nothing at all
             shown = subprocess.run(
-                [CHROME, "--headless=new", "--disable-gpu", f"--user-data-dir={tmp_path / 'chrome'}",
+                [CHROME, "--headless=new", "--disable-gpu",
+                 "--blink-settings=preferredColorScheme=1",  # light, whatever this computer is set to
+                 f"--user-data-dir={tmp_path / 'chrome'}",
                  f"--window-size={size}", "--virtual-time-budget=30000", "--dump-dom", file.as_uri()],
                 capture_output=True, encoding="utf-8", timeout=30,  # not the Windows code page
             ).stdout
@@ -579,5 +581,7 @@ def test_an_artist_shows_only_their_albums(drive):
         document.querySelectorAll("#artists button")[2].click(); note(shown());
         at("filter").value = "uno"; at("filter").oninput(); note("[" + shown() + "]", document.querySelector("#content .empty").hidden);
         document.querySelector("#artists button").click(); note(shown());
+        // without frames to draw, Chrome may never say what is on screen: a face is shown by hand
+        await document.querySelectorAll("#artists .face")[1].show();
         note(calls.some(c => c.startsWith("artist_picture")));
     """, SHELF, WIDE) == ["All,Ana,Bob", "Uno,Dos,Tres", "Tres", "[] false", "Uno", "true"]

@@ -19,8 +19,10 @@ from .musicbrainz import MetadataError, http_json
 WINDOWS_PARTS = ("ChikiMusic.exe", "_internal")  # all of ours in that folder; the rest is the user's
 _QUIET = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
+# Only one of these may work on a stage, which holds the only copy of an app while names change.
 _MAC = r"""
 pid=$1 app=$2 stage=$3 reopen=$4 n=0
+mkdir "$stage/claimed" || exit 1
 while kill -0 "$pid" 2>/dev/null; do
   n=$((n + 1)); [ $n -gt 300 ] && exit 1
   sleep 0.2
@@ -28,36 +30,49 @@ done
 if mv "$app" "$stage/old.app"; then
   mv "$stage/new.app" "$app" || mv "$stage/old.app" "$app"
 fi
+[ -d "$app" ] || exit 1
 [ "$reopen" = yes ] && open "$app"
-[ -d "$app" ] && rm -rf "$stage"
+rm -rf "$stage"
 """
 
+# Values come in the environment: no quoting, and no script file for a policy to refuse.
 _WINDOWS = r"""
-param([int]$ProcessId, [string]$App, [string]$Stage, [string]$Reopen)
-$ErrorActionPreference = "Stop"
-Set-Location $env:TEMP
-Wait-Process -Id $ProcessId -Timeout 60 -ErrorAction SilentlyContinue
-if (Get-Process -Id $ProcessId -ErrorAction SilentlyContinue) { exit 1 }
-function Move-Patiently($from, $to) {  # an antivirus may still be reading it
+$ErrorActionPreference = 'Stop'
+$app = $env:CHIKI_APP; $stage = $env:CHIKI_STAGE; $id = [int]$env:CHIKI_PID
+$parts = 'ChikiMusic.exe', '_internal'
+[IO.File]::Open([IO.Path]::Combine($stage, 'claimed'), 'CreateNew').Close()
+Wait-Process -Id $id -Timeout 60 -ErrorAction SilentlyContinue
+if (Get-Process -Id $id -ErrorAction SilentlyContinue) { exit 1 }
+function Move-Part($from, $to, $part) {
   for ($n = 1; ; $n++) {
-    try { Move-Item -LiteralPath $from -Destination $to; return }
-    catch { if ($n -ge 30) { throw }; Start-Sleep 1 }
+    try { [IO.Directory]::Move([IO.Path]::Combine($from, $part), [IO.Path]::Combine($to, $part)); return }
+    catch { if ($n -ge 20) { throw }; Start-Sleep 1 }  # an antivirus may still be reading it
   }
 }
-$parts = "ChikiMusic.exe", "_internal"
-$moved = @()
-New-Item -ItemType Directory -Force "$Stage\old" | Out-Null
+function Test-Part($folder, $part) {
+  $path = [IO.Path]::Combine($folder, $part)
+  [IO.File]::Exists($path) -or [IO.Directory]::Exists($path)
+}
+$old = [IO.Path]::Combine($stage, 'old'); $new = [IO.Path]::Combine($stage, 'new'); $bad = [IO.Path]::Combine($stage, 'bad')
+[void][IO.Directory]::CreateDirectory($old); [void][IO.Directory]::CreateDirectory($bad)
 try {
-  foreach ($part in $parts) { Move-Patiently "$App\$part" "$Stage\old\$part"; $moved += $part }
-  foreach ($part in $parts) { Move-Patiently "$Stage\new\$part" "$App\$part" }
+  foreach ($part in $parts) { if (-not (Test-Part $new $part)) { throw "no new $part" } }
+  foreach ($part in $parts) { Move-Part $app $old $part }
+  foreach ($part in $parts) { Move-Part $new $app $part }
 } catch {
-  foreach ($part in $moved) {
-    if (Test-Path -LiteralPath "$App\$part") { Move-Patiently "$App\$part" "$Stage\new\$part" }
-    Move-Patiently "$Stage\old\$part" "$App\$part"
+  Write-Output "$_"
+  foreach ($part in $parts) {
+    if (-not (Test-Part $old $part)) { continue }
+    try {
+      if (Test-Part $app $part) { Move-Part $app $bad $part }
+      Move-Part $old $app $part
+    } catch { Write-Output "$_" }
   }
 }
-if ($Reopen -eq "yes") { Start-Process -FilePath "$App\ChikiMusic.exe" }
-Remove-Item -LiteralPath $Stage -Recurse -Force -ErrorAction SilentlyContinue
+foreach ($part in $parts) { if (-not (Test-Part $app $part)) { exit 1 } }
+if ($env:CHIKI_REOPEN -eq 'yes') { [void][Diagnostics.Process]::Start([IO.Path]::Combine($app, 'ChikiMusic.exe')) }
+Start-Sleep 1
+[IO.Directory]::Delete($stage, $true)
 """
 
 
@@ -136,14 +151,13 @@ def _clean() -> dict:
 
 def swap(app: Path, pid: int | None = None, reopen: bool = True) -> None:
     """Once the process `pid` (this one) has ended, change `app` for what `prepare` left."""
-    stage, wait_for = _stage(app), str(pid or os.getpid())
+    stage, wait_for, again = _stage(app), str(pid or os.getpid()), "yes" if reopen else "no"
+    env = _clean()
     if sys.platform == "win32":
-        script = Path(tempfile.gettempdir()) / "ChikiMusic-update.ps1"
-        script.write_text(_WINDOWS, encoding="utf-8")
-        command = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script]
+        env |= {"CHIKI_APP": str(app), "CHIKI_STAGE": str(stage), "CHIKI_PID": wait_for, "CHIKI_REOPEN": again}
+        command = ["powershell", "-NoProfile", "-NonInteractive", "-Command", _WINDOWS]
     else:
-        command = ["/bin/sh", "-c", _MAC, "sh"]
-    subprocess.Popen(
-        [*command, wait_for, app, stage, "yes" if reopen else "no"], env=_clean(), start_new_session=True,
-        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=_QUIET,
-    )
+        command = ["/bin/sh", "-c", _MAC, "sh", wait_for, app, stage, again]
+    with (Path(tempfile.gettempdir()) / "ChikiMusic-update.log").open("w") as said:
+        subprocess.Popen(command, env=env, cwd=tempfile.gettempdir(), start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=said, stderr=said, creationflags=_QUIET)

@@ -263,6 +263,44 @@ def test_songs_are_not_given_up_when_their_download_fails(tmp_path, make_audio):
     assert item["state"] == "partial" and "not in your country" in item["note"]
 
 
+def test_a_song_whose_playlist_download_failed_is_not_said_to_be_missing_from_youtube(tmp_path, make_audio):
+    api = make(tmp_path, make_audio, tracks=("One", "Two"))
+    source = api._make_source(None)
+    source.candidates = [Candidate("p", "B", tracks=(SourceTrack("1", "One", 1), SourceTrack("2", "Two", 1)))]
+    source.videos, download = [video("Something else", "A")], source.download
+
+    def failing(track, *args):
+        if track.title == "Two":
+            raise OSError("403")
+        return download(track, *args)
+
+    source.download = failing
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    item = api.status()["items"][0]
+    assert item["state"] == "partial" and [s["title"] for s in missing_of(api, item["id"])] == ["Two"]
+
+
+def test_half_a_search_is_no_proof_that_a_song_is_missing(tmp_path, make_audio):
+    api = make(tmp_path, make_audio, tracks=("One", "Two"))
+    asked = []
+
+    def search(query):
+        asked.append(query)
+        if len(asked) > 1:
+            raise OSError("no network")
+        return [video("Something else", "A")]
+
+    api._make_source(None).search_videos = search
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    assert len(asked) == 2 and api.status()["items"][0]["state"] == "partial"
+
+
 def test_an_album_missing_more_than_half_is_for_the_user_to_decide(tmp_path, make_audio):
     api = make(tmp_path, make_audio, tracks=("One", "Two", "Three"))
     api._make_source(None).videos = [video("Something else", "A")]
@@ -1763,7 +1801,40 @@ def test_an_update_restarts_the_app_when_nothing_is_under_way(tmp_path, make_aud
     assert click() == ["99.0.0", "swap", "close"]  # once
 
 
-@pytest.mark.parametrize("busy", ["music", "copy", "download"])
+def test_two_restarts_at_once_swap_only_once(tmp_path, make_audio, monkeypatch):
+    api, click = updating(tmp_path, make_audio, monkeypatch)
+    api._copy_status["running"] = True
+    click()
+    place = api._updater.place
+    api._updater.place = lambda: time.sleep(0.05) or place()
+    both = [threading.Thread(target=api.restart) for _ in range(2)]
+    for thread in both:
+        thread.start()
+    for thread in both:
+        thread.join()
+    assert api._updater.done == ["99.0.0", "swap", "close"]
+
+
+def test_a_swap_that_cannot_start_leaves_the_app_open_and_says_so(tmp_path, make_audio, monkeypatch):
+    api, click = updating(tmp_path, make_audio, monkeypatch)
+
+    def swap(app):
+        raise OSError("not allowed")
+
+    api._updater.swap = swap
+    assert click() == ["99.0.0"] and api.status()["updating"]["error"] == "not allowed"
+
+
+def test_an_update_that_did_not_take_leads_to_the_download_page(tmp_path, make_audio, monkeypatch):
+    api, click = updating(tmp_path, make_audio, monkeypatch)
+    click()
+    again = reopen(api)  # as the same version
+    assert again.status()["updating"]["error"]
+    monkeypatch.setattr(gui_api, "__version__", "99.0.0")
+    assert reopen(api).status()["updating"] is None
+
+
+@pytest.mark.parametrize("busy", ["music", "copy", "phone", "download"])
 def test_an_update_never_interrupts_what_is_under_way(tmp_path, make_audio, monkeypatch, busy):
     api, click = updating(tmp_path, make_audio, monkeypatch)
     if busy == "music":
@@ -1771,6 +1842,8 @@ def test_an_update_never_interrupts_what_is_under_way(tmp_path, make_audio, monk
         api._album_names, api._since = {1: "B"}, time.monotonic()
     elif busy == "copy":
         api._copy_status["running"] = True
+    elif busy == "phone":
+        api._phone_busy.acquire()
     else:
         api._start_worker = lambda: None
         api.artists("A")

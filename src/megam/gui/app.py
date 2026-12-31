@@ -52,12 +52,15 @@ def only_one(db_path: Path):
     db_path.parent.mkdir(parents=True, exist_ok=True)
     held = db_path.with_suffix(".gui.lock").open("w")
     try:
-        import fcntl
-    except ImportError:  # shortcut: no such lock on Windows, when two windows bite there
-        return held
-    try:
-        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
+        try:
+            import fcntl
+        except ImportError:  # Windows
+            import msvcrt
+
+            msvcrt.locking(held.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
         held.close()
         return None
     return held
@@ -77,7 +80,12 @@ def quit_now(code: int = 0) -> None:
 def run(config: Config) -> None:
     held = only_one(config.db_path)
     if not held:
-        notify_desktop(Translator(config.language)("It is already open."))
+        said = Translator(config.language)("It is already open.")
+        notify_desktop(said)
+        if sys.platform == "win32":  # which has no such notification yet
+            import ctypes
+
+            ctypes.windll.user32.MessageBoxW(None, said, NAME, 0x40)
         print("ChikiMusic is already open")
         return
     api = Api(config)

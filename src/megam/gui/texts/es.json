@@ -268,5 +268,6 @@
  "Downloading: {done} of {total} MB": "Descargando: {done} de {total} MB",
  "Getting it ready...": "Preparándola...",
  "You have {version}. ChikiMusic downloads it, closes and opens again by itself.": "Tienes la {version}. ChikiMusic la descarga, se cierra y se vuelve a abrir solo.",
- "Update": "Actualizar"
+ "Update": "Actualizar",
+ "the app could not be replaced": "no se ha podido reemplazar la aplicación"
 }

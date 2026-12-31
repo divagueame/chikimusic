@@ -2,6 +2,7 @@ import hashlib
 import io
 import subprocess
 import sys
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -23,8 +24,8 @@ class Answer(io.BytesIO):
 
 @pytest.fixture
 def app(tmp_path):
-    app = tmp_path / ("ChikiMusic" if sys.platform == "win32" else "ChikiMusic.app")
-    app.mkdir()
+    app = tmp_path / "Música [mía] & 'co'" / ("ChikiMusic" if sys.platform == "win32" else "ChikiMusic.app")
+    app.mkdir(parents=True)
     (app / "old").touch()
     return app
 
@@ -88,9 +89,8 @@ def test_the_app_is_swapped_once_the_process_ends_or_stays(app, complete):
         (folder / "_internal").mkdir()
     (app / "mine.txt").touch()
     running = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE)
-    import time
-
     updater.swap(app, running.pid, reopen=False)
+    updater.swap(app, running.pid, reopen=False)  # the second finds it taken
     time.sleep(1)
     assert (app / "ChikiMusic.exe").read_text() == "old"  # still open
     running.communicate(b"\n")

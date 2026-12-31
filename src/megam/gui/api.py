@@ -205,6 +205,7 @@ class Item:
     left_out: list = field(default_factory=list)  # titles given up just now: YouTube does not have them
     videos: dict = field(default_factory=dict)  # per missing track, what was found
     searched: set = field(default_factory=set)  # tracks looked for since the download began
+    doubtful: set = field(default_factory=set)  # tracks whose search or download failed: no proof of anything
     picked: list = field(default_factory=list)  # (track, video) the user chose
     got: int = 0  # songs downloaded so far
     error: str = ""  # why a download did not work, the last time
@@ -360,6 +361,8 @@ class Api:
         with suppress(OSError, ValueError, KeyError, TypeError):
             values = json.loads(self._update_file.read_text(encoding="utf-8"))
             self._update = {key: str(values[key]) for key in self._update}
+            if self._newer_release() and values.get("tried") == self._update["version"]:  # still the old one
+                self._updating = {"done": 0, "total": 0, "ready": False, "error": self._t("the app could not be replaced")}
         try:
             for values in json.loads(self._queue_file.read_text(encoding="utf-8")):
                 values["album"], values["saved"] = _album(values["album"]), _album(values["saved"])
@@ -674,16 +677,24 @@ class Api:
         self._updating |= {"ready": True}
         with self._lock:
             busy = any(i.pending for i in self._queue)
-        if not busy and not self._copy_status["running"] and (self._playing() is None or self._now()["paused"]):
+        if not busy and not self._phone_busy.locked() and not self._copy_status["running"] and (self._playing() is None or self._now()["paused"]):
             self.restart()
 
     def restart(self) -> None:
-        """Close, and open as the new version. What is under way goes on there."""
-        if self._updating and self._updating["ready"] and (app := self._updater.place()):
+        """Close, and open as the new version. Downloads go on there, and a copy cut short is offered."""
+        with self._lock:
+            if not self._updating or not self._updating["ready"]:
+                return
             self._updating |= {"ready": False}  # not twice
-            self.note_player()
-            self._updater.swap(app)
-            self._close()
+        self.note_player()
+        try:
+            self._updater.swap(self._updater.place())
+        except Exception as error:
+            log.warning("cannot replace the app: %s", error)
+            self._updating |= {"error": _reason(error)}
+            return
+        _write(self._update_file, self._update | {"tried": self._update["version"]})
+        self._close()
 
     # What the artists of the Library released is looked up once a day, on a thread of its own.
 
@@ -1023,10 +1034,11 @@ class Api:
     def _give_up(self, item: Item, store, tracks) -> None:
         """Do without the songs YouTube was searched for and does not have, as the user would.
 
-        Not when the search gave nothing at all, or half the album is missing: something else is wrong then."""
+        Not when a search or a download failed, the search gave nothing at all, or half the album is
+        missing: something else is wrong then."""
         gone = [
             t for t in item.missing
-            if (found := item.videos.get(t.id)) and not repair.closest(item.saved, t, found)
+            if t.id not in item.doubtful and (found := item.videos.get(t.id)) and not repair.closest(item.saved, t, found)
             and not repair.good_enough(item.saved, t, [video for video, _ in found])
         ]
         if not gone or 2 * len(item.missing) > len(tracks):
@@ -1066,19 +1078,22 @@ class Api:
         )
         if report.failed:
             item.error = _reason(report.failed[-1][1])
+            item.doubtful |= {track.id for track, _ in report.failed}
         item.got += len(report.downloaded)
         item.done = before + len(report.downloaded)
         return report
 
     def _find_alone(self, item: Item, store, tracks, track) -> bool:
         """Take the song from a video of its own, if one is close enough."""
-        found, got = repair.fetch_alone(
+        found, got, whole = repair.fetch_alone(
             self._make_source(self._config),
             item.saved,
             track,
             lambda matching, url: self._download_songs(item, store, tracks, matching, url),
         )
         item.found(track.id, found)
+        if not whole:
+            item.doubtful.add(track.id)
         if got:
             self._note("auto", item, track, _source(store, track))
         return got

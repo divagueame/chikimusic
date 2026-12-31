@@ -1,8 +1,10 @@
 """Replace a built app with the one in its package, as an update does, in a temporary folder.
 
-`python try_update.py APP PACKAGE`. "Closed" is a process that ends; the app is not opened after."""
+`python try_update.py APP PACKAGE`. "Closed" is a process that ends. On a build server the app
+also has to open again; elsewhere it would open on your own music."""
 
 import hashlib
+import os
 import shutil
 import subprocess
 import sys
@@ -43,7 +45,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
     assert old.exists(), "changed too early"
     print("new version downloaded, unpacked and started:", version)
     running = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(2)"])
-    updater.swap(app, running.pid, reopen=False)
+    updater.swap(app, running.pid, reopen=bool(os.environ.get("CI")))
     running.wait()
     for _ in range(600):
         if not updater._stage(app).exists():
@@ -52,3 +54,15 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
     assert not updater._stage(app).exists() and not old.exists(), "not replaced"
     subprocess.run([app / program.relative_to(built), "--check", version], check=True, timeout=120)
     print("replaced, and it starts")
+    if os.environ.get("CI"):
+        windows = sys.platform == "win32"
+        for _ in range(60):
+            seen = subprocess.run(["tasklist"] if windows else ["ps", "-axo", "comm"], capture_output=True, text=True).stdout
+            if "ChikiMusic.exe" in seen if windows else str(app) in seen:
+                break
+            time.sleep(0.5)
+        else:
+            raise SystemExit("it did not open again")
+        print("and it opened again")
+        subprocess.run(["taskkill", "/F", "/IM", "ChikiMusic.exe"] if windows else ["pkill", "-f", str(app)])
+        time.sleep(2)

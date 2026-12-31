@@ -145,6 +145,10 @@ SUFJAN = "Riffs and Variations on a Single Note for Jelly Roll, Earl Hines, Loui
     ("José González", "Suggestions", 160, video("José González - Against the Dying of the Light", "José González", 160), False),
     ("Junip", "Dilettante", 234, video("Junip- Dilettante vinyl", "David Stefanow", 249), True),
     ("Public Works", "Follow Me", 320, video("Maddy O'Neal - Follow Me @ Public Works SF", "JesSTS9", 220), False),
+    ("Radiohead", "Just", 234, video("Radiohead - Just (Karaoke Version)", "Sing King", 236), False),
+    ("Radiohead", "Just", 234, video("Radiohead - Just instrumental", "Radiohead", 234), False),
+    ("Radiohead", "Just", 234, video("Radiohead - Just guitar cover", "Bob", 250), False),
+    ("Radiohead", "Just", 234, video("Radiohead - Just (Live at Glastonbury)", "A fan", 250), True),  # it is them
     ("James", "Say", 220, video("Say - James", "James", 300), True),  # their own, whatever its length
 ])
 def test_a_video_good_enough_not_to_ask_about(artist, title, seconds, video_, taken):

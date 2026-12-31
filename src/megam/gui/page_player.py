@@ -32,7 +32,13 @@ class PagePlayer:
         return self._window.evaluate_js(f"(() => {{ {body} }})()")
 
     def kill(self) -> None:
-        self._run("window.megamAudio?.pause(); window.megamAudio?.removeAttribute('src');")
+        # the song stays loaded: with nothing in the element, even for the moment it takes to send
+        # the next one, the system gives the media keys to another app
+        self._run("window.megamAudio?.pause();")
+
+    def release(self) -> None:
+        """Nothing more to play: let go of the song, and of the media keys."""
+        self._run("window.megamAudio?.removeAttribute('src'); window.megamAudio?.load();")
 
     def send_signal(self, number) -> None:
         if number == signal_of("SIGSTOP"):

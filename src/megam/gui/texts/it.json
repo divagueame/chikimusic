@@ -114,6 +114,8 @@
  "Unmute": "Riattiva l'audio",
  "Volume": "Volume",
  "YouTube is refusing for now. Trying again at {time}.": "YouTube per ora rifiuta. Riprovo alle {time}.",
+ "There is no internet. Trying again at {time}.": "Non c'è internet. Riprovo alle {time}.",
+ "The disk is full. Trying again at {time}.": "Il disco è pieno. Riprovo alle {time}.",
  "Downloader updated from {before} to {after}. Close ChikiMusic and open it again.": "Downloader aggiornato da {before} a {after}. Chiudi e riapri ChikiMusic.",
  "{added} new, {gone} gone, {unreadable} unreadable": "{added} nuovi, {gone} spariti, {unreadable} illeggibili",
  "{n} album ready": "{n} album pronto",

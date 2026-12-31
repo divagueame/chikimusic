@@ -42,3 +42,9 @@ def own_config(monkeypatch, tmp_path):
 def english(monkeypatch):
     """Tests read the window's messages; the computer running them may speak anything."""
     monkeypatch.setattr("megam.gui.i18n.system_language", lambda: "en")
+
+
+@pytest.fixture(autouse=True)
+def online(monkeypatch):
+    """Whether there is internet is asked for real when a download fails."""
+    monkeypatch.setattr("megam.gui.api._online", lambda: True, raising=False)

@@ -2141,3 +2141,91 @@ def test_an_album_that_only_waits_in_the_queue_can_be_brought_back(tmp_path, mak
     api._start_worker()
     finish(api)
     assert api.library()[0]["computer"] == 1
+
+
+def waiting_for(api):
+    """What the queue says it waits for, once it does."""
+    for _ in range(500):
+        if api.status()["blocked"]:
+            break
+        time.sleep(0.01)
+    return api.status()["blocked"].split(".")[0], api.status()["items"][0]["state"]
+
+
+@pytest.mark.parametrize("where", ["tracks", "search_playlists", "search_videos", "download"])
+def test_without_internet_the_queue_waits_instead_of_failing(tmp_path, make_audio, monkeypatch, where):
+    api = make(tmp_path, make_audio)
+    source, there = api._make_source(None), []
+    if where == "search_videos":
+        source.candidates = []
+        source.videos = [Candidate("v", "One", "A", (SourceTrack("v", "One", 1),))]
+    api.artists("A")
+    api.albums(0)
+    owner = api._metadata if where == "tracks" else source
+    good = getattr(owner, where)
+
+    def broken(*args):
+        if not there:
+            raise OSError("no route to host")
+        return good(*args)
+
+    setattr(owner, where, broken)
+    monkeypatch.setattr("megam.gui.api._online", lambda: bool(there))
+    api.download([0], False)
+    assert waiting_for(api) == ("There is no internet", "waiting")
+    there.append(1)
+    api.resume()
+    finish(api)
+    assert api.status()["items"][0]["state"] == "done" and not api.status()["blocked"]
+
+
+def test_with_a_full_disk_the_queue_waits_and_says_so_once(tmp_path, make_audio, monkeypatch):
+    api = make(tmp_path, make_audio)
+    source, said, free = api._make_source(None), [], [0]
+    api._notify, api._soon = said.append, 0.01
+    good = source.download
+
+    def full(*args):
+        if not free[0]:
+            raise OSError(28, "No space left on device")
+        return good(*args)
+
+    source.download = full
+    monkeypatch.setattr("megam.gui.api.shutil.disk_usage", lambda path: SimpleNamespace(free=free[0]))
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    assert waiting_for(api) == ("The disk is full", "waiting")
+    time.sleep(0.1)  # several tries more
+    free[0] = 10**10
+    finish(api)
+    assert api.status()["items"][0]["state"] == "done"
+    assert [text.split(".")[0] for text in said] == ["The disk is full", "1 album ready"]
+
+
+def test_a_picked_video_is_still_picked_after_the_internet_was_gone(tmp_path, make_audio, monkeypatch):
+    api = make(tmp_path, make_audio)
+    source, there = api._make_source(None), []
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    source.videos = [Candidate("v", "Something else", "C", (SourceTrack("v", "Something else", 90),))]
+    good = source.download
+
+    def broken(*args):
+        if not there:
+            raise OSError("no route to host")
+        return good(*args)
+
+    source.download = broken
+    monkeypatch.setattr("megam.gui.api._online", lambda: bool(there))
+    item = api.status()["items"][0]["id"]
+    song = api.songs(item)[0]["id"]
+    api.videos(item, song)
+    api.pick_video(item, song, 0)
+    assert waiting_for(api)[1] == "waiting"
+    there.append(1)
+    api.resume()
+    finish(api)
+    assert api.status()["items"][0]["note"] == "Replaced One"

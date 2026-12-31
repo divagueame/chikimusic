@@ -141,7 +141,7 @@ SUFJAN = "Riffs and Variations on a Single Note for Jelly Roll, Earl Hines, Loui
 
 @pytest.mark.parametrize(("artist", "title", "seconds", "video_", "taken"), [
     ("Sufjan Stevens", SUFJAN, 47, video(SUFJAN[:88] + "...", "Sufjan Stevens", 47), True),  # cut by YouTube
-    ("Dope Lemon", "The Midnight Slow", 204, video("DOPE LEMON - Midnight Slow", "Dope Lemon", 205), True),
+    ("Dope Lemon", "The Midnight Slow", 204, video("DOPE LEMON - Midnight Slow (Official Visualiser)", "Dope Lemon", 205), True),
     ("José González", "Suggestions", 160, video("José González - Against the Dying of the Light", "José González", 160), False),
     ("Junip", "Dilettante", 234, video("Junip- Dilettante vinyl", "David Stefanow", 249), True),
     ("Public Works", "Follow Me", 320, video("Maddy O'Neal - Follow Me @ Public Works SF", "JesSTS9", 220), False),

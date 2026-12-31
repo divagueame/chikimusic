@@ -1,3 +1,7 @@
+import os
+import time
+from pathlib import Path
+
 import pytest
 
 from megam.adapters.tags import TagError, has_cover, read_tags, write_tags
@@ -169,3 +173,18 @@ def test_a_failed_copy_leaves_nothing_behind(env, monkeypatch, breaks):
     report = import_folder(env.store, env.library, env.old, apply=True)
     assert len(report.skipped) == 1 and not report.copies
     assert not [p for p in env.library.rglob("*") if p.is_file()]
+
+
+def test_old_half_downloads_are_removed_and_recent_ones_kept(env):
+    parts = env.library / ".tmp" / ".part"
+    for name in ("old", "new"):
+        (parts / name).mkdir(parents=True)
+        (parts / name / "x.m4a.part").write_bytes(b"half")
+    (parts / "empty").mkdir()
+    long_ago = (time.time() - 8 * 86400,) * 2
+    for path in (parts / "old" / "x.m4a.part", parts / "old", parts / "empty"):
+        os.utime(path, long_ago)
+    library.tidy(env.store, env.library)
+    library.tidy(env.store, env.library / "unplugged")
+    left = {str(p.relative_to(parts)) for p in parts.rglob("*") if p.is_file()}
+    assert left == {str(Path("new") / "x.m4a.part")} and not (parts / "empty").exists()

@@ -5,6 +5,10 @@
 <title>ChikiMusic</title>
 <style>/*CSS*/</style>
 
+<!-- the background picture of the custom theme, and the theme's colour over it -->
+<div id="wallpaper" hidden></div>
+<div id="veil" hidden></div>
+
 <header>
   <button id="home" class="brand" title="Start">
     <!--LOGO-->
@@ -117,7 +121,13 @@
     </select>
   </label>
   <small id="look-adjusted" data-t hidden>Colours adjusted a little so text stays readable.</small>
-  <div><button id="look-cancel" data-t>Cancel</button><button id="look-save" class="primary" data-t>Save</button></div>
+  <h3 data-t>Background picture</h3>
+  <div class="buttons"><button id="look-choose" data-t>Choose picture…</button><button id="look-remove" class="quiet" data-t>Remove</button></div>
+  <input type="file" id="look-file" accept="image/*" hidden>
+  <small id="look-unreadable" data-t hidden>This picture could not be opened.</small>
+  <label><span data-t>Blur</span> <input type="range" id="look-blur" min="0" max="20"></label>
+  <label><span data-t>Veil</span> <input type="range" id="look-veil" min="30" max="95"></label>
+  <div class="end"><button id="look-cancel" data-t>Cancel</button><button id="look-save" class="primary" data-t>Save</button></div>
 </aside>
 
 <script>//JS</script>

@@ -439,4 +439,36 @@ def test_the_custom_theme_is_shown_while_chosen_and_dropped_on_cancel(drive):
         fake.save_settings = async (...args) => { saved = args[5]; return fake.settings(); };
         fake.save_look = async () => fake.settings();""") == [
         "true", "false #8b5cf6", "false false look-accent", "true false light",
-        "true #8b5cf6", 'save_look ["#8b5cf6","#ec4899",""] true #8b5cf6']
+        "true #8b5cf6", 'save_look ["#8b5cf6","#ec4899","",3,70,null] true #8b5cf6']
+
+
+def test_a_background_picture_is_chosen_previewed_and_removed(drive):
+    assert drive("""
+        const wall = at("wallpaper"), shown = () => !wall.hidden && document.body.classList.contains("pictured");
+        const sent = () => calls.findLast(c => c.startsWith("save_look"));
+        const open = async () => { at("go-settings").click(); await wait(); at("customize").click(); await closed(); await wait(); };
+        const closed = at("settings").onclose;
+        at("settings").onclose = null;
+        await open(); note(shown(), at("look-blur").disabled, at("look-remove").hidden);
+        const choose = file => at("look-file").onchange({ target: { files: [file], value: "" } });
+        await choose(new Blob(["not a picture"])); note(at("look-unreadable").hidden, shown());
+        const canvas = Object.assign(document.createElement("canvas"), { width: 3000, height: 1500 });
+        // not toBlob, which may never answer without frames to draw
+        const photo = await (await fetch(canvas.toDataURL())).blob();
+        await choose(photo);
+        note(shown(), at("look-unreadable").hidden, at("look-blur").disabled, wall.style.filter, at("veil").style.opacity);
+        at("look-blur").value = 0; at("look-blur").oninput(); note("[" + wall.style.filter + "]");
+        const size = new Image();
+        await new Promise(done => { size.onload = done; size.src = wall.style.backgroundImage.slice(5, -2); });
+        note(size.width, size.height);
+        press("Escape"); note(shown());
+        await open(); await choose(photo);
+        at("look-save").click(); await wait(); note(sent().includes('3,70,"data:image/jpeg;base64,'));
+        await open(); note(shown()); at("look-remove").click(); note(shown());
+        at("look-save").click(); await wait(); note(sent().endsWith(',3,70,""]'), shown());
+    """, """let look = { picture: "" };
+        const all = fake.settings; fake.settings = async () => ({ ...await all(), theme: "custom", themes: { custom: "Custom" }, look });
+        fake.save_settings = async () => fake.settings();
+        fake.save_look = async (...args) => { if (args[5] !== null) look = { picture: args[5] }; return fake.settings(); };""") == [
+        "false true true", "false false", "true true false blur(3px) 0.7", "[]", "2560 1280", "false",
+        "true", "true", "false", "true false"]

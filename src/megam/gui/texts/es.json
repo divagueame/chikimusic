@@ -241,5 +241,10 @@
  "Appearance": "Apariencia",
  "Light": "Claro",
  "Dark": "Oscuro",
- "Colours adjusted a little so text stays readable.": "Colores algo ajustados para que el texto se lea bien."
+ "Colours adjusted a little so text stays readable.": "Colores algo ajustados para que el texto se lea bien.",
+ "Background picture": "Imagen de fondo",
+ "Choose picture…": "Elegir imagen…",
+ "This picture could not be opened.": "No se pudo abrir esta imagen.",
+ "Blur": "Desenfoque",
+ "Veil": "Velo"
 }

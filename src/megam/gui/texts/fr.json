@@ -241,5 +241,10 @@
  "Appearance": "Apparence",
  "Light": "Clair",
  "Dark": "Sombre",
- "Colours adjusted a little so text stays readable.": "Couleurs un peu ajustées pour que le texte reste lisible."
+ "Colours adjusted a little so text stays readable.": "Couleurs un peu ajustées pour que le texte reste lisible.",
+ "Background picture": "Image de fond",
+ "Choose picture…": "Choisir une image…",
+ "This picture could not be opened.": "Impossible d'ouvrir cette image.",
+ "Blur": "Flou",
+ "Veil": "Voile"
 }

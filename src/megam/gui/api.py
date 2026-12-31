@@ -40,8 +40,19 @@ log = logging.getLogger(__name__)
 THEMES = {"": "Violet", "ocean": "Ocean", "forest": "Forest", "sunset": "Sunset", "paper": "Paper",
           "custom": "Custom"}
 _COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
+_JPEG = "data:image/jpeg;base64,"  # how the page hands over a background picture, and gets it back
+BLUR, VEIL = (0, 20, 3), (30, 95, 70)  # of the picture: least, most, and at first
 PAUSE = 30 * 60  # seconds to leave YouTube alone once it refuses
 MODES = ("all", "one", "shuffle")  # what the play bar does after a song, in the order of its button
+
+
+def _within(value, limits: tuple[int, int, int]) -> int:
+    """A whole number between the limits, or the first one when it is not a number."""
+    least, most, first = limits
+    try:
+        return min(max(int(value), least), most)
+    except (TypeError, ValueError, OverflowError):
+        return first
 
 
 def signal_of(name: str):
@@ -289,6 +300,7 @@ class Api:
         self._looked, self._look_error = (0, 0), None
         self._update = {"date": "", "version": ""}  # the newest release seen
         self._update_file = config.db_path.with_suffix(".update.json")
+        self._picture_file = config.db_path.with_suffix(".background.jpg")  # a copy, not the user's file
         self._latest_release = releases.latest
         library.forget_removed(config.library_dir)
         self._tidy()
@@ -387,17 +399,52 @@ class Api:
                 "accent": self._config.accent,
                 "accent2": self._config.accent2,
                 "appearance": self._config.appearance,
+                "blur": _within(self._config.blur, BLUR),
+                "veil": _within(self._config.veil, VEIL),
+                "picture": self._picture(),
             },
         }
 
+    def _picture(self) -> str:
+        """The background picture as the page can show it: it cannot read the disk."""
+        try:
+            return _JPEG + base64.b64encode(self._picture_file.read_bytes()).decode()
+        except OSError:
+            return ""
+
+    def _keep_picture(self, picture: str) -> None:
+        """The one the page made of the chosen file; empty takes it away."""
+        if not picture:
+            self._picture_file.unlink(missing_ok=True)
+            return
+        if not picture.startswith(_JPEG):
+            raise ValueError("not a picture")
+        data = base64.b64decode(picture.removeprefix(_JPEG), validate=True)
+        self._picture_file.parent.mkdir(parents=True, exist_ok=True)
+        partial = self._picture_file.with_suffix(".tmp")
+        partial.write_bytes(data)
+        os.replace(partial, self._picture_file)
+
     @_task
-    def save_look(self, accent: str, accent2: str, appearance: str = "") -> dict:
-        """Keep the colours of the custom theme, and switch to it."""
+    def save_look(
+        self,
+        accent: str,
+        accent2: str,
+        appearance: str = "",
+        blur: int = BLUR[2],
+        veil: int = VEIL[2],
+        picture: str | None = None,
+    ) -> dict:
+        """Keep the custom theme, and switch to it. No `picture` leaves the one there is."""
+        if picture is not None:
+            self._keep_picture(picture)
         values = {
             "theme": "custom",
             "accent": accent if _COLOUR.fullmatch(accent) else "",
             "accent2": accent2 if _COLOUR.fullmatch(accent2) else "",
             "appearance": appearance if appearance in ("light", "dark") else "",
+            "blur": str(_within(blur, BLUR)),
+            "veil": str(_within(veil, VEIL)),
         }
         settings.save(values)
         self._config = replace(self._config, **values)

@@ -241,5 +241,10 @@
  "Appearance": "Вигляд",
  "Light": "Світлий",
  "Dark": "Темний",
- "Colours adjusted a little so text stays readable.": "Кольори трохи змінено, щоб текст лишався читабельним."
+ "Colours adjusted a little so text stays readable.": "Кольори трохи змінено, щоб текст лишався читабельним.",
+ "Background picture": "Фонове зображення",
+ "Choose picture…": "Вибрати зображення…",
+ "This picture could not be opened.": "Не вдалося відкрити це зображення.",
+ "Blur": "Розмиття",
+ "Veil": "Вуаль"
 }

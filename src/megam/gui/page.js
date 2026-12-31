@@ -94,7 +94,7 @@ document.documentElement.addEventListener("pointerleave", () => { tip.hidden = t
 
 // the second click of a double one: it would pause the song just played, or press what has taken that place
 document.addEventListener("click", event => {
-  if (event.detail > 1 && event.target.closest("#content, #actions, #sheet-list, #side-songs") && !event.target.closest(".heart, .remove")) event.stopPropagation();
+  if (event.detail > 1 && event.target.closest("#content, #actions, #sheet-list, #side-songs, #side-play") && !event.target.closest(".heart, .remove")) event.stopPropagation();
 }, true);
 
 // Each tab keeps its own screens, scroll and filter.
@@ -155,7 +155,10 @@ function redraw() {
   $("back").hidden = history.length < 2;
   markTab();
   dock();
-  return history.at(-1)();
+  const mine = drawn;
+  return Promise.resolve(history.at(-1)()).catch(error => {  // or it would only stay empty
+    if (drawn === mine) say(t("Something went wrong: {error}", { error: error.message }));
+  });
 }
 
 async function updateDownloader() {

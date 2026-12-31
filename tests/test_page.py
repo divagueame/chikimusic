@@ -771,3 +771,19 @@ def test_send_pressed_twice_sends_once(drive):
         for (const detail of [1, 2]) send.dispatchEvent(new MouseEvent("click", { bubbles: true, detail }));
         await wait(); note(calls.filter(c => c.startsWith("to_phone")).length);
     """)[1:] == ["1"]
+
+
+def test_a_screen_that_cannot_load_says_why(drive):
+    assert drive("""
+        at("go-library").click(); await wait(); note(at("status").textContent);
+        fake.library = async () => [album("Ana", "Uno", 1, 0)];
+        at("go-library").click(); await wait(); note(at("status").textContent, document.querySelectorAll(".album .card").length);
+    """, "fake.library = async () => { throw new Error('the disk is asleep'); };") == ["Something went wrong: the disk is asleep", " 1"]
+
+
+def test_play_beside_the_library_pressed_twice_plays(drive):
+    assert drive("""
+        for (const detail of [1, 2]) at("side-play").dispatchEvent(new MouseEvent("click", { bubbles: true, detail }));
+        await wait(); note(calls.filter(c => c.startsWith("play [")).length);
+    """, "const all = fake.settings; fake.settings = async () => ({ ...await all(), side_column: true });"
+         "addEventListener('pywebviewready', () => setTimeout(() => document.getElementById('go-library').click(), 100));", "1200,800") == ["1"]

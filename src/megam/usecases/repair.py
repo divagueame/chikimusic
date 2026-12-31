@@ -5,14 +5,13 @@ from dataclasses import replace
 from difflib import SequenceMatcher
 
 from megam.domain.match import BRACKETS, match_key, same_alphabet, without_brackets
-from megam.domain.matching import CLOSE, MAX_SECONDS_OFF, NOISE, Matching, Pair, match_tracks, versions
+from megam.domain.matching import CLOSE, MAX_SECONDS_OFF, NOISE, SAME_LENGTH, Matching, Pair, doubtful, match_tracks, versions
 from megam.domain.models import Album, Candidate, SourceBlocked, Track
 from megam.domain.ports import AudioSource
 
 SURE = 0.95  # so close that it need not say who is playing
 EXACT = 0.75  # the score of an exact title when there is no length to compare
 STRANGER_OFF = 60  # seconds: beyond this, a video that is not the artist's is likely another song
-SAME_LENGTH = 2.5  # seconds: hardly two recordings of a song are this alike
 _ABOUT = {"tutorial", "lesson", "reaction", "reaccion"}  # videos about a song
 # what a video often leaves out of its title; the rest (part 2, instrumental) is another recording
 _UNSAID = {"live", "vivo", "directo", "demo", "unplugged", "bonus", "edit"}
@@ -89,10 +88,7 @@ def closest(album: Album, track: Track, found: list) -> list[tuple[Candidate, fl
         aside = set().union(*_asides(video.title)) - set(match_key(track.title).split())
         if aside & {"part", "parte", "version"} and not aside & {"album", "original"}:
             continue  # part 2, or in English: as long as the song, and not it
-        # of a live or acoustic song, a video that does not say so may be the usual one: only the length tells
-        if versions(f"{track.title} {album.title}") - versions(video.title) and not (
-            timed and abs(track.duration - timed) <= SAME_LENGTH
-        ):
+        if doubtful(track, video.tracks[0], album.title):
             continue
         if (named and score >= (CLOSE if timed else EXACT)) or (timed and score >= SURE):
             ranked.append((not named, -score, len(ranked), video, score))

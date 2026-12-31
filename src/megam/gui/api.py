@@ -1116,7 +1116,7 @@ class Api:
         if not item.tracks:
             raise RuntimeError(self._t("no track list found"))
         ranked = playlists.rank_candidates(self._make_source(config), item.album, item.tracks)
-        matching, url = playlists.usable(ranked, item.tracks)
+        matching, url = playlists.usable(ranked, item.album, item.tracks)
         if item.cancel.is_set():
             return
         item.state, item.note, item.done = "downloading", self._t("starting"), 0

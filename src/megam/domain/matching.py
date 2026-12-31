@@ -16,8 +16,8 @@ NOISE |= set(same_alphabet(" ".join(NOISE))[0].split())  # as compared with othe
 # a different recording, unless the track or album says so itself
 _VERSIONS = set("live remix instrumental karaoke cover acoustic demo".split())
 _ELSEWHERE = {
-    "live": r"\b(наживо|вживу|живьем|живьём|концерт)\b|(?<!ド)ライブ(?!ラ)", "remix": r"\bрем[іи]кс\b|リミックス",
-    "karaoke": r"\bкараоке\b|カラオケ", "cover": r"\bкавер\b|カバー", "instrumental": r"\b[іи]нструментал\b",
+    "live": r"\b(наживо|вживу|живьем|живьём|концерт)\b|(?<!ド)ライブ(?!ラ)", "remix": r"\bremixes\b|\bрем[іи]кс\b|リミックス",
+    "karaoke": r"\bкараоке\b|カラオケ", "cover": r"\bкавер\b|カバー", "instrumental": r"\binstrumentals\b|\b[іи]нструментал\b",
     "acoustic": r"\b(acoustique|acustic[oa]|akustik|akustisch|акустик\w*|акустичн\w*)\b",
     "sped up": r"\b(sped up|speed up|nightcore)\b", "slowed": r"\bslowed\b",
 }
@@ -25,6 +25,7 @@ _LIVE = re.compile(  # as `match_key` writes it
     r"\b(live|unplugged|tour|(en|dal|ao|al) vivo|en direct[oe]?|en concierto|en concert|in concerto)\b"
 )
 MAX_SECONDS_OFF = 30
+SAME_LENGTH = 2.5  # seconds: hardly two recordings of a song are this alike
 CLOSE = 0.8  # title and length near enough to take without asking
 # who else plays on it, or which pressing: catalogues and videos rarely say it alike
 _ASIDE = re.compile(
@@ -56,6 +57,14 @@ def versions(text: str) -> set[str]:
     return _VERSIONS & set(key.split()) | ({"live"} if _LIVE.search(key) else set()) | {
         name for name, said in _ELSEWHERE.items() if re.search(said, key)
     }
+
+
+def doubtful(track: Track, source: SourceTrack, album: str, said: str = "") -> bool:
+    """The song is live, acoustic... and neither the source nor `said` tells it is: it may be the
+    usual recording. Only the length can show it is not, and for one without the voice not even that."""
+    unsaid = versions(f"{track.title} {album}") - versions(f"{source.title} {said}")
+    timed = track.duration and source.duration and abs(track.duration - source.duration) <= SAME_LENGTH
+    return bool(unsaid & {"instrumental", "karaoke"} or unsaid and not timed)
 
 
 def _score(track: Track, source: SourceTrack, artist: str, album: str) -> float:

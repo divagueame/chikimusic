@@ -52,6 +52,7 @@ function art(artist, album) {
     const url = await covers.get(key);
     if (url) box.replaceChildren(image(url, ""));
     else covers.delete(key);  // it may turn up after a download
+    return url;
   };
   return box;
 }
@@ -147,6 +148,7 @@ function redraw() {
   actions();
   $("back").hidden = history.length < 2;
   markTab();
+  dock();
   return history.at(-1)();
 }
 
@@ -199,6 +201,7 @@ async function heartbeat() {
   const before = latest;
   latest = await api().status();
   showPlayer(latest.player);
+  tellSystem(latest.player);
   const { items, copy } = latest;
   const pending = pendingItems(items);
   listed = new Map(items.map(i => [`${i.artist}|${i.title}`, i.state]));
@@ -267,6 +270,7 @@ function markQueued() {
 let playingAlbum;  // whose cover the bar shows
 let loud = 100;  // the volume to come back to after muting
 const LOOP = "M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4";
+const PLAY = "M8 5l11 7-11 7z", PAUSE = "M7 5h3.5v14H7zM13.5 5H17v14h-3.5z";
 const MODES = {
   all: () => [t("Repeat all"), LOOP],
   one: () => [t("Repeat one"), `${LOOP}M11 10.500l1.500-1v5`],
@@ -280,26 +284,102 @@ function showVolume(volume) {
   $("mute").ariaLabel = volume ? t("Mute") : t("Unmute");
 }
 
+// -- favourites --
+
+const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-8-4.9-8-11a4.4 4.4 0 0 1 8-2.5A4.4 4.4 0 0 1 20 9c0 6.1-8 11-8 11z"/></svg>';
+const FAVOURITES = { artist: "", album: "", favourites: true };  // chosen like an album, in the Library
+
+function setHeart(node, on) {
+  node.classList.toggle("on", !!on);
+  node.ariaLabel = on ? t("Remove from favourites") : t("Add to favourites");
+}
+
+// `side`: the arrow keys pass it by, Tab reaches it
+function heart(on, onclick) {
+  const node = el("button", { className: "quiet heart side tip", innerHTML: HEART, onclick });
+  setHeart(node, on);
+  return node;
+}
+
+async function likeSong(id) {
+  await api().like_song(id);
+  await heartbeat();
+  await history.at(-1).live?.();
+  if (sheetOpen()) await showSheet();
+}
+
+function songHeart(id, on) {
+  const node = heart(on, () => likeSong(id));
+  node.dataset.heart = id;
+  return node;
+}
+
+// a redrawn list gives the keyboard back to the heart that had it
+function heldHeart(box) {
+  const id = box.contains(document.activeElement) && document.activeElement.dataset.heart;
+  return () => id && box.querySelector(`[data-heart="${id}"]`)?.focus();
+}
+
+const withHeart = (row, s) => el("div", { className: "song" }, row, songHeart(s.id, s.liked));
+
+// a song of the column beside the Library, or of the favourites
+function songRow(s, n, favourites, absent) {
+  const now = s.id === latest.playing, here = s.state === "have", paused = !!latest.player?.paused;
+  const row = el("button", { className: `row${now ? " now" : ""}${now && !paused ? " playing" : ""}${here ? "" : " absent"}`,
+    onclick: () => here ? play(s.id, favourites) : absent() },
+    el("span", { className: "number", textContent: s.number }),
+    el("span", { className: "what" },
+      el("b", { textContent: s.title }, favourites ? el("span", { className: "by", textContent: `  \u00b7  ${s.artist}` }) : null),
+      el("small", { textContent: length(s.seconds) })),
+    now ? stateMark(paused) : here ? null : s.state === "phone" ? mark(ICONS.phone[0], t(ICONS.phone[1]))
+      : el("span", { className: "badge", textContent: t(SONG[s.state] ?? "Missing") }));
+  row.dataset.song = n;
+  return here ? withHeart(row, s) : row;
+}
+
+// where the window is too narrow for the column, the favourites have a screen of their own
+function favouritesScreen() {
+  $("heading").textContent = t("Favourites");
+  showFavourites();
+}
+favouritesScreen.live = showFavourites;
+
+async function showFavourites() {
+  const songs = await api().favourite_songs();
+  if (history.at(-1) !== favouritesScreen) return;
+  const refocus = heldHeart($("content"));
+  const focused = document.activeElement?.closest?.("#content [data-song]")?.dataset.song;
+  $("content").replaceChildren(el("div", { className: "list" }, ...songs.map((s, n) => songRow(s, n, true))));
+  if (focused) $("content").querySelector(`[data-song="${focused}"]`)?.focus();
+  refocus();
+}
+
+$("now-heart").onclick = () => latest.player && likeSong(latest.player.id);
+
 function showPlayer(now) {
   $("player").hidden = !now;
-  if (!now) { playingAlbum = null; closeSheet(); return; }
+  $("side-idle").hidden = !!now;
+  if (!now) { playingAlbum = null; followCover(""); closeSheet(); return; }
   const album = `${now.artist}|${now.album}`;
   if (album !== playingAlbum) {
     playingAlbum = album;
-    for (const id of ["now-art", "sheet-art"]) {
+    const [shown] = ["now-art", "sheet-art"].map(id => {
       const box = art(now.artist, now.album);
       $(id).replaceChildren(box);
-      box.show();
-    }
+      return box.show();
+    });
+    shown.then(url => { if (album === playingAlbum) followCover(url); });  // a late answer is for an old one
   }
   $("sheet-artist").textContent = now.artist;
   $("now-title").textContent = now.title;
   $("now-artist").textContent = now.artist;
-  $("pause").textContent = now.paused ? "\u25b6\ufe0e" : "\u23f8\ufe0e";
+  $("now-album").textContent = `  \u00b7  ${now.album}`;  // seen on the whole window only
+  $("pause-icon").setAttribute("d", now.paused ? PLAY : PAUSE);
   const [mode, icon] = MODES[now.mode]();
   $("mode").ariaLabel = mode;
   $("mode-icon").setAttribute("d", icon);
   showVolume(now.volume);
+  setHeart($("now-heart"), now.liked);
   $("now-bar").value = now.seconds ? Math.min(1, now.elapsed / now.seconds) : 0;
   $("now-time").textContent = [length(now.elapsed) || "0:00", length(now.seconds)].filter(Boolean).join(" / ");
 }
@@ -316,28 +396,127 @@ $("previous").onclick = () => playerDoes(() => api().skip(-1));
 $("next").onclick = () => playerDoes(() => api().skip(1));
 $("close-player").onclick = () => playerDoes(() => api().stop());
 
+// Where the sound is made by the page, the computer's media keys would act on it behind our back:
+// they go through the same calls as the buttons, and the system is told what is playing.
+let toldSystem;  // the song it knows
+
+async function tellSystem(now) {
+  const media = navigator.mediaSession;
+  if (!media) return;
+  media.playbackState = !now ? "none" : now.paused ? "paused" : "playing";
+  const song = now ? `${now.artist}|${now.album}|${now.title}` : "";
+  if (song === toldSystem) return;
+  toldSystem = song;
+  if (!now) return;
+  const keys = {
+    play: () => latest.player?.paused && api().pause(),
+    pause: () => latest.player && !latest.player.paused && api().pause(),
+    previoustrack: () => api().skip(-1),
+    nexttrack: () => api().skip(1),
+    stop: () => api().stop(),
+  };
+  for (const [key, action] of Object.entries(keys)) media.setActionHandler(key, () => playerDoes(async () => action()));
+  const cover = await api().cover(now.artist, now.album);
+  if (song !== toldSystem) return;  // another one plays by now
+  media.metadata = new MediaMetadata({ title: now.title, artist: now.artist, album: now.album,
+    artwork: cover ? [{ src: cover }] : [] });
+}
+
 $("now-bar").onclick = event => playerDoes(() => api().seek(event.offsetX / event.target.clientWidth));
 
 // the songs of what is playing: a sheet over the screen, opened by a click anywhere else on the bar
 const sheetOpen = () => $("sheet").classList.contains("open");
+
+// beside the song playing: three bars that move, or two still ones when it is paused
+function stateMark(paused) {
+  const mark = el("span", { className: "state", role: "img", ariaLabel: t(paused ? "Paused" : "Playing") });
+  const bars = (paused ? [3, 9.5] : [1, 6.25, 11.5]).map(x => `<rect x="${x}" y="2" width="3.5" height="12"/>`);
+  mark.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true">${bars.join("")}</svg>`;
+  return mark;
+}
+
+let shownSongs;  // what the list was drawn from: redrawn only on a change, or the bars would start over
 
 async function showSheet(first = false) {
   const list = await api().playlist();
   if (!sheetOpen()) return;
   const focused = document.activeElement?.closest?.("#sheet [data-song]")?.dataset.song;
   if (!list.songs.length) return closeSheet();
-  $("sheet-title").textContent = list.album;
-  $("sheet-list").replaceChildren(...list.songs.map((s, n) => {
-    const now = s.id === latest.playing;
-    const row = el("button", { className: `row${now ? " now" : ""}`, onclick: () => play(s.id) },
-      el("span", { className: "what" },
-        el("b", { textContent: s.title }),
-        el("small", { textContent: length(s.seconds) })),
-      el("span", { className: "badge", textContent: now ? t(latest.player?.paused ? "Paused" : "Playing") : "" }));
-    row.dataset.song = n;
-    return row;
-  }));
-  if (first || focused) $("sheet-list").querySelector(focused ? `[data-song="${focused}"]` : ".now, .row")?.focus();
+  const paused = !!latest.player?.paused;
+  const drawing = JSON.stringify([list, latest.playing, paused, t("Playing")]);
+  if (drawing !== shownSongs) {
+    shownSongs = drawing;
+    $("sheet-title").textContent = list.album;
+    const refocus = heldHeart($("sheet-list"));
+    $("sheet-list").replaceChildren(...list.songs.map((s, n) => {
+      const now = s.id === latest.playing;
+      const row = el("button", { className: `row${now ? " now" : ""}${now && !paused ? " playing" : ""}`,
+        onclick: () => play(s.id, list.favourites) },
+        el("span", { className: "number", textContent: n + 1 }),
+        el("span", { className: "what" },
+          el("b", { textContent: s.title }),
+          el("small", { textContent: [list.favourites ? s.artist : "", length(s.seconds)].filter(Boolean).join("  \u00b7  ") })),
+        ...(now ? [stateMark(paused)] : []));
+      row.dataset.song = n;
+      return withHeart(row, s);
+    }));
+    fitSongs();
+    if (focused) $("sheet-list").querySelector(`[data-song="${focused}"]`)?.focus();
+    refocus();
+  }
+  if (first) {
+    fitSongs();
+    ($("sheet-list").querySelector(".now") ?? $("sheet-list").querySelector(".row"))?.focus();
+  }
+}
+
+const isFull = () => document.body.classList.contains("full");
+
+// on the whole window: two columns when there is room, the first filled before the second,
+// and one line for each song only when the album would not fit otherwise
+function fitSongs() {
+  const list = $("sheet-list"), rows = list.children;
+  list.classList.remove("compact");
+  list.style.gridTemplateRows = list.style.gridTemplateColumns = "";
+  if (!isFull() || !rows.length) return;
+  const columns = list.clientWidth >= 430 ? 2 : 1;
+  const holds = () => {
+    const gap = parseFloat(getComputedStyle(list).rowGap);
+    return Math.max(1, Math.floor((list.clientHeight - 8 + gap) / (rows[0].offsetHeight + gap)));
+  };
+  let fits = holds();
+  if (rows.length > fits * columns) { list.classList.add("compact"); fits = holds(); }
+  const deep = Math.max(Math.min(fits, rows.length), Math.ceil(rows.length / columns));
+  const used = Math.ceil(rows.length / deep);
+  list.style.gridTemplateRows = `repeat(${deep}, auto)`;
+  list.style.gridTemplateColumns = used > 1 ? `repeat(${used}, minmax(0, 1fr))` : "minmax(0, 40rem)";
+}
+addEventListener("resize", fitSongs);
+
+// the cover in the bar gives what is playing the whole window
+function openFull() {
+  if (working) return;
+  closeSheet();
+  document.body.classList.add("full");
+  $("full").hidden = false;
+  document.querySelector("header").inert = true;
+  $("side-of").inert = true;
+  $("now-art").disabled = true;  // there it is only the picture
+  $("now-what").tabIndex = -1;
+  tip.hidden = true;
+  openSheet();
+}
+
+function leaveFull() {
+  document.body.classList.remove("full");
+  $("full").hidden = true;
+  document.querySelector("header").inert = false;
+  $("side-of").inert = false;
+  $("now-art").disabled = false;
+  $("now-what").tabIndex = 0;
+  fitSongs();
+  $("now-art").focus();
+  tip.hidden = true;
 }
 
 function openSheet() {
@@ -350,15 +529,30 @@ function openSheet() {
 
 function closeSheet() {
   if (!sheetOpen()) return;
+  const full = isFull();
+  $("sheet").classList.toggle("instant", full);  // or the sheet would be seen sliding away after it
   $("sheet").classList.remove("open");
   document.querySelector("main").inert = false;
   $("actions").hidden = false;
+  if (full) leaveFull();
+  $("sheet").offsetHeight;  // the change is applied before the slide comes back
+  $("sheet").classList.remove("instant");
 }
 
+// the songs of what is playing: beside the Library they are there already, so its album is chosen
+function showPlaying() {
+  if (!docked()) return openSheet();
+  followed = undefined;
+  library.live?.();
+}
 $("player").onclick = event => {
-  if (!event.target.closest("button, progress, input")) sheetOpen() ? closeSheet() : openSheet();
+  if (isFull() || event.target.closest("button, progress, input")) return;
+  if (sheetOpen()) closeSheet();
+  else if (!docked() || event.target.closest("#now-what")) showPlaying();
 };
-$("now-what").onkeydown = event => { if (event.key === "Enter") { event.preventDefault(); openSheet(); } };
+$("now-art").onclick = openFull;
+$("full-close").onclick = closeSheet;
+$("now-what").onkeydown = event => { if (event.key === "Enter") { event.preventDefault(); showPlaying(); } };
 $("sheet-close").onclick = closeSheet;
 document.querySelector("header").addEventListener("click", closeSheet);
 
@@ -647,11 +841,11 @@ function marks(video, song) {
 const listen = (id, song, video) => button(`\u25b6\ufe0e ${t("Listen")}`, () => api().listen(id, song.id, video.number));
 
 const ICONS = { have: ["\u25b6\ufe0e", "Play"], phone: ["\ud83d\udcf1", "On your phone"] };
-const SONG = { waiting: "Waiting", unwanted: "Left out" };
+const SONG = { waiting: "Waiting", unwanted: "Left out", missing: "Missing" };
 
-async function play(id) {
+async function play(id, favourites) {
   try {
-    await api().play(id);
+    await api().play(id, !!favourites);
   } catch (error) {
     return say(t("Cannot play it: {error}", { error: error.message }));
   }
@@ -663,6 +857,7 @@ function songs(id, of, replace = false) {
   const show = async (first = false) => {
     const found = await api().songs(id);
     if (history.at(-1) !== draw) return;
+    const refocus = heldHeart($("content"));
     const focused = document.activeElement?.closest?.("#content [data-song]")?.dataset.song;
     const item = latest.items.find(i => i.id === id), pending = item && pendingItems([item]).length;
     const without = (list, yes = true) => api().do_without(id, list.map(s => s.id), yes).then(heartbeat).then(() => history.at(-1) === draw && show());
@@ -695,7 +890,7 @@ function songs(id, of, replace = false) {
       if (s.state !== "have") return row;
       row.other_ = () => videos(id, s, of, true);
       return el("div", { className: "entry" }, row,
-        iconButton("\u21c4", t("Wrong song?"), row.other_));
+        songHeart(s.id, s.liked), iconButton("\u21c4", t("Wrong song?"), row.other_));
     });
     $("content").replaceChildren(el("div", { className: "list" }, ...rows));
     say(todo.length ? [t("Songs to fix: {n}. Use the video found, choose another, or do without the song.", { n: todo.length }),
@@ -711,6 +906,7 @@ function songs(id, of, replace = false) {
       !pending && good.length ? button(t("Use the suggestions ({n})", { n: good.length }), () => use(good), true) : null,
       item ? fixNext("Next album to fix ({n}) \u2192", id, pending || !missing.length) : null);
     if (first || focused) $("content").querySelector(`[data-song="${focused ?? 0}"]`)?.focus();
+    refocus();
   };
   const draw = () => {
     $("heading").textContent = `${of.artist} \u2013 ${of.album}`;
@@ -788,11 +984,13 @@ async function openSongs({ artist, album }) {
   if (drawn === mine) songs(id, { artist, album });
 }
 
-async function playAlbum({ artist, album }) {
-  const id = await api().open_album(artist, album);
-  const first = id !== null && (await api().songs(id)).find(s => s.state === "have");
+async function playAlbum({ artist, album, favourites }) {
+  const id = favourites ? null : await api().open_album(artist, album);
+  const songs = favourites ? await api().favourite_songs() : id === null ? [] : await api().songs(id);
+  const first = songs.find(s => s.state === "have");
   if (!first) return say(t("No song of this album can be played."));
-  if (first.id !== latest.playing) await play(first.id);
+  // the same song may be playing as part of the other list
+  if (first.id !== latest.playing || !!latest.player?.favourites !== !!favourites) await play(first.id, favourites);
 }
 
 async function toComputer(pairs) {
@@ -937,17 +1135,102 @@ function device(title, rows, place, size) {
       count(total(place), "{n} song", "{n} songs"), some.length ? megabytes(total(size)) : ""].filter(Boolean).join("  \u00b7  ") }));
 }
 
-// what each device holds, and the albums on this computer to play
+// -- beside the Library, on a wide window: what plays, and the songs of the album chosen --
+
+const narrow = matchMedia("(max-width: 860px)");  // no room for a column: the play bar stays below
+const docked = () => !$("side").hidden;
+let chosen;        // the album whose songs are beside the Library
+let followed;      // the album playing that was chosen already
+let onlyArtist = "";  // whose albums the Library shows; empty for all
+let bare = false;  // a Library with nothing to play has no column
+let sideSongs;     // what the column's list was drawn from
+
+const sameAlbum = (a, b) => !!a && !!b && a.artist === b.artist && a.album === b.album;
+
+// the play bar is one: it moves into the column, and back below the screen
+function dock() {
+  const on = history.at(-1) === library && !narrow.matches && !bare;
+  $("stage").classList.toggle("library", history.at(-1) === library);
+  $("stage").classList.toggle("split", on);
+  $("side").hidden = !on;
+  if (on) $("side-player").append($("player"));
+  else if ($("player").parentElement === $("side-player")) $("stage").after($("player"));
+}
+
+narrow.onchange = () => {
+  if (!isFull()) closeSheet();
+  dock();
+  showSide();
+};
+
+function choose(album) {
+  chosen = album;
+  for (const node of document.querySelectorAll(".album")) {
+    node.firstChild.toggleAttribute("aria-current", sameAlbum(node.album, album));
+  }
+  showSide();
+}
+
+async function showSide() {
+  const album = chosen;
+  if (!docked() || !album) return;
+  if (!sameAlbum($("side-of").album, album)) {
+    $("side-of").album = album;
+    if (album.favourites) {
+      $("side-art").replaceChildren(el("span", { className: "art-box", innerHTML: HEART }));
+    } else {
+      const box = art(album.artist, album.album);
+      $("side-art").replaceChildren(box);
+      box.show();
+    }
+    $("side-album").textContent = $("side-title").textContent = album.favourites ? t("Favourites") : album.album;
+    $("side-artist").textContent = album.artist;
+    $("side-songs").replaceChildren();
+    sideSongs = "";
+  }
+  const id = album.favourites ? null : await api().open_album(album.artist, album.album);
+  const songs = album.favourites ? await api().favourite_songs() : id === null ? [] : await api().songs(id);
+  if (!sameAlbum(chosen, album)) return;  // another one was chosen meanwhile
+  const paused = !!latest.player?.paused;
+  const drawing = JSON.stringify([songs, latest.playing, paused, t("Playing")]);
+  if (drawing === sideSongs) return;
+  sideSongs = drawing;
+  const focused = document.activeElement?.closest?.("#side-songs [data-song]")?.dataset.song;
+  const rows = songs.map((s, n) => songRow(s, n, album.favourites, () => openSongs(album)));
+  const refocus = heldHeart($("side-songs"));
+  $("side-songs").replaceChildren(...(rows.length ? rows
+    : [el("p", { className: "empty", textContent: t("The songs of this album are not known. Search the artist to download it.") })]));
+  if (focused) $("side-songs").querySelector(`[data-song="${focused}"]`)?.focus();
+  refocus();
+}
+
+$("side-play").onclick = () => chosen && playAlbum(chosen);
+$("side-details").onclick = () => chosen && openSongs(chosen);
+
+// a round photo, or a cover of one of their albums when there is none
+function face(artist, album) {
+  const box = el("span", { className: "face", textContent: [...artist][0].toUpperCase() });
+  box.show = async () => {
+    const url = await api().artist_picture(artist) || await api().cover(artist, album);
+    if (url) box.replaceChildren(image(url, ""));
+  };
+  return box;
+}
+
+// what each device holds, the artists, and the albums on this computer to play
 async function library() {
   $("heading").textContent = t("Library");
   $("filter").hidden = false;
   $("more").hidden = false;
   $("duplicates").hidden = true;
   $("suspects").hidden = false;
+  library.live = null;  // the last visit's
   const mine = drawn;
   const all = await api().library();
   if (drawn !== mine) return;
   const rows = all.filter(r => r.computer), lacking = all.filter(r => r.missing), left = lacking.filter(r => !coming(r));
+  bare = !rows.length;
+  dock();
   const devices = all.length ? el("div", { className: "devices" },
     device("\ud83d\udcbb " + t("On this computer"), all, "computer", "computer_total"),
     phoneSet || all.some(r => r.phone) ? device("\ud83d\udcf1 " + t("On your phone"), all, "phone", "phone_size") : null) : "";
@@ -963,26 +1246,106 @@ async function library() {
     }, true) : null) : "";
   $("content").replaceChildren(devices, summary);
   if (!rows.length) return say(t("Nothing here yet. Search an artist to start."));
-  const row = r => {
+  seenCovers.disconnect();
+  // built once, then only shown and hidden
+  const cards = rows.map(r => {
     const picture = art(r.artist, r.album);
     seenCovers.observe(picture);
-    const node = el("button", { className: "row" }, picture,
-      el("span", { className: "what" },
-        el("b", { textContent: r.album }),
-        el("small", { textContent: about(r, r.computer) })));
-    node.open = node.onclick = () => openSongs(r);
-    return el("div", { className: "entry" }, node,
-      iconButton("\u25b6\ufe0e", t("Play"), () => playAlbum(r)));
+    const card = el("button", { className: "card", onclick: () => narrow.matches ? openSongs(r) : choose(r) },
+      picture,
+      el("b", { textContent: r.album }),
+      el("small", { textContent: r.artist }),
+      r.missing ? el("small", { textContent: t("{n} missing", { n: r.missing }) }) : null);
+    const start = el("button", { className: "play tip side", ariaLabel: t("Play"), tabIndex: -1,
+      onclick: () => { choose(r); playAlbum(r); } });
+    start.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${PLAY}"/></svg>`;
+    const like = heart(r.liked, async () => {
+      r.liked = await api().like_album(r.artist, r.album);
+      setHeart(like, r.liked);
+      arrange();
+    });
+    const node = el("div", { className: "album" }, card, start, like);
+    node.album = r;
+    return node;
+  });
+  const names = [...new Set(rows.map(r => r.artist))].sort((a, b) => a.localeCompare(b));
+  if (!names.includes(onlyArtist)) onlyArtist = "";
+  const who = (name, picture, label) => {
+    const node = el("button", { onclick: () => { onlyArtist = name; draw(); } }, picture, el("span", { textContent: label }));
+    node.artist = name;
+    return node;
   };
+  const people = names.map(name => {
+    const picture = face(name, rows.find(r => r.artist === name).album);
+    seenCovers.observe(picture);
+    return who(name, picture, name);
+  });
+  const artists = el("div", { id: "artists", role: "group", ariaLabel: t("Artists") },
+    who("", el("span", { className: "face", textContent: rows.length }), t("All")), ...people);
+  artists.onwheel = event => {  // a mouse wheel only goes up and down
+    if (artists.scrollWidth <= artists.clientWidth || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+    event.preventDefault();
+    artists.scrollLeft += event.deltaY;
+  };
+  // the favourite songs come first, as one more album, while there are any
+  const count = el("small");
+  const favourite = el("div", { className: "album" },
+    el("button", { className: "card favourites",
+      onclick: () => narrow.matches ? screen(favouritesScreen) : choose(FAVOURITES) },
+      el("span", { className: "art-box", innerHTML: HEART }), el("b", { textContent: t("Favourites") }), count),
+    el("button", { className: "play tip side", ariaLabel: t("Play"), tabIndex: -1,
+      innerHTML: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${PLAY}"/></svg>`,
+      onclick: () => { choose(FAVOURITES); playAlbum(FAVOURITES); } }));
+  favourite.album = FAVOURITES;
+  let liked = 0;  // favourite songs on this computer
+  const grid = el("div", { className: "grid" }, ...cards);
+  const nothing = el("p", { className: "empty", textContent: t("Nothing matches.") });
   const draw = () => {
     const wanted = $("filter").value.trim().toLowerCase();
-    const shown = rows.filter(r => `${r.artist} ${r.album}`.toLowerCase().includes(wanted));
-    seenCovers.disconnect();
-    $("content").replaceChildren(devices, summary, shown.length ? el("div", { className: "list" }, ...shown.map(row))
-      : el("p", { className: "empty", textContent: t("Nothing matches.") }));
+    for (const node of cards) {
+      const r = node.album;
+      node.hidden = !(`${r.artist} ${r.album}`.toLowerCase().includes(wanted) && (!onlyArtist || r.artist === onlyArtist));
+    }
+    favourite.hidden = !!wanted || !!onlyArtist;
+    for (const node of artists.children) node.setAttribute("aria-pressed", node.artist === onlyArtist);
+    nothing.hidden = cards.some(node => !node.hidden);
   };
+  // the favourite albums go before the others, each group in the Library's order
+  const arrange = () => {
+    // without a favourite song its card is not there at all
+    const order = [...(liked ? [favourite] : []), ...cards.filter(n => n.album.liked), ...cards.filter(n => !n.album.liked)];
+    if (!liked) favourite.remove();
+    if (order.every((node, i) => grid.children[i] === node)) return;
+    const focused = document.activeElement;  // moving a card would lose it
+    grid.append(...order);
+    if (grid.contains(focused)) focused.focus();
+  };
+  const tally = async () => {
+    liked = (await api().favourite_songs()).length;
+    count.textContent = t(liked > 1 ? "{n} songs" : "{n} song", { n: liked });
+    arrange();
+    draw();
+  };
+  // the album playing is chosen when it changes; after that the choice is the user's
+  const follow = () => {
+    const player = latest.player;
+    const now = player && (player.favourites ? FAVOURITES : { artist: player.artist, album: player.album });
+    const key = now ? `${now.artist}|${now.album}|${!!now.favourites}` : "";
+    if (key !== followed) {
+      followed = key;
+      chosen = now?.favourites ? FAVOURITES : rows.find(r => sameAlbum(r, now)) ?? chosen;
+    }
+    choose(chosen?.favourites && liked ? FAVOURITES : rows.find(r => sameAlbum(r, chosen))
+      ?? rows.find(r => r.liked) ?? rows[0]);  // else the first one on screen
+  };
+  arrange();
+  $("content").replaceChildren(devices, summary, artists, grid, nothing);
   $("filter").oninput = draw;
   draw();
+  await tally();
+  if (drawn !== mine) return;
+  library.live = async () => { await tally(); if (drawn === mine) follow(); };
+  follow();
 }
 
 // moving music to the iPhone, apart from playing it
@@ -1156,29 +1519,237 @@ function fill(s) {
   $("language").value = s.language;
   $("theme").replaceChildren(...Object.entries(s.themes).map(([value, textContent]) => el("option", { value, textContent })));
   $("theme").value = theme = s.theme;
+  appearance = s.appearance ?? "";
+  look = { accent: s.look?.accent || "#8b5cf6", accent2: s.look?.accent2 || "#ec4899",
+    blur:s.look?.blur ?? 3, veil: s.look?.veil ?? 70, picture: s.look?.picture ?? "" };
   paint(theme);
   translatePage();
   ffmpeg = s.ffmpeg;
 }
 
 let theme = "";  // the saved one: the dialog shows others while choosing
-const paint = name => { document.documentElement.dataset.theme = name; };
-$("theme").onchange = () => paint($("theme").value);
+let look;        // the saved colours and picture of the custom theme
+const paint = (name, chosen = look) => {
+  document.documentElement.dataset.theme = name;
+  $("customize").hidden = name !== "custom";
+  colour(name === "custom" ? chosen : name === "cover" ? coverLook : null);
+  backdrop(name === "custom" ? chosen : null);
+};
+$("theme").onchange = () => {
+  paint($("theme").value);
+  if ($("theme").value === "custom") $("customize").click();  // its colours are chosen right away
+};
+$("customize").onclick = () => $("settings").close("customize");
+
+// -- the custom theme: two colours and a picture are chosen, the rest follows --
+
+const rgb = hex => [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16));
+const mix = (hex, other, part) => "#" + rgb(hex).map((v, i) => Math.round(v + (rgb(other)[i] - v) * part).toString(16).padStart(2, "0")).join("");
+const light = hex => rgb(hex).map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
+  .reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
+const contrast = (a, b) => (Math.max(light(a), light(b)) + .05) / (Math.min(light(a), light(b)) + .05);
+const darkComputer = matchMedia("(prefers-color-scheme: dark)");
+
+// towards black or white until it can be read on the background
+function readable(hex, background) {
+  const towards = light(background) > .5 ? "#000000" : "#ffffff";
+  let part = 0;
+  while (part < 1 && contrast(mix(hex, towards, part), background) < 3) part = Math.min(part + .05, 1);
+  return mix(hex, towards, part);
+}
+
+// -- light or dark: the computer's, until the button beside the gear says otherwise --
+
+let appearance = "";  // "light", "dark", or empty to follow the computer
+const isDark = () => appearance ? appearance === "dark" : darkComputer.matches;
+const SUN = "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.500 1.500M17.500 17.500 19 19M19 5l-1.500 1.500M6.500 17.500 5 19";
+const MOON = "M20 14.500A8 8 0 0 1 9.500 4a8 8 0 1 0 10.500 10.500";
+
+function showScheme() {
+  const paper = document.documentElement.dataset.theme === "paper";  // it is always light
+  document.documentElement.style.colorScheme = paper ? "" : appearance;
+  const dark = !paper && isDark();
+  $("look-switch").disabled = paper;
+  $("look-switch").ariaLabel = dark ? t("Light") : t("Dark");  // what a click brings
+  $("look-switch-icon").setAttribute("d", dark ? SUN : MOON);
+}
+
+// after light or dark changes, what is on screen is worked out again
+const repaint = () => $("look").hidden ? paint(document.documentElement.dataset.theme) : preview();
+darkComputer.onchange = repaint;
+
+$("look-switch").onclick = event => {
+  const wanted = isDark() ? "light" : "dark";
+  appearance = (wanted === "dark") === darkComputer.matches ? "" : wanted;  // back to the computer's: follow it again
+  repaint();
+  if (!tip.hidden) showTip(event);
+  api().set_appearance(appearance);
+};
+
+const COLOURED = ["--bg", "--card", "--line", "--accent", "--accent2", "--on-accent"];
+
+// with no colours, the page's own are back; with them, says whether they had to be adjusted
+function colour(chosen) {
+  showScheme();
+  const style = document.documentElement.style;
+  if (!chosen) return COLOURED.forEach(name => style.removeProperty(name));
+  const dark = isDark();
+  const background = mix(dark ? "#101016" : "#f7f7fa", chosen.accent, .05);
+  const first = readable(chosen.accent, background), second = readable(chosen.accent2, background);
+  const worst = text => Math.min(contrast(text, first), contrast(text, second));
+  const deeper = chosen.deeper ?? 0;  // how much more of the colour cards and lines take
+  const values = [background,
+    mix(dark ? "#1a1a23" : "#ffffff", first, (dark ? .06 : .02) + deeper / 2),
+    mix(dark ? "#2a2a36" : "#e6e6ee", first, .12 + deeper),
+    first, second, worst("#ffffff") >= 3 ? "#ffffff" : "#17171f"];  // white, as in the other themes, while it reads
+  COLOURED.forEach((name, i) => style.setProperty(name, values[i]));
+  return first !== chosen.accent.toLowerCase() || second !== chosen.accent2.toLowerCase();
+}
+
+// -- the theme from the cover: its two colours are those of what is playing --
+
+const loaded = async url => {
+  const picture = new Image();
+  await new Promise((done, failed) => { picture.onload = done; picture.onerror = failed; picture.src = url; });
+  return picture;
+};
+
+// the two colours that stand out in a picture, or none when it is grey
+async function coloursOf(url) {
+  const size = 48;  // small is enough to tell them, and quick
+  const draw = el("canvas", { width: size, height: size }).getContext("2d");
+  draw.drawImage(await loaded(url), 0, 0, size, size);
+  const data = draw.getImageData(0, 0, size, size).data;
+  const hues = Array.from({ length: 24 }, (_, at) => ({ at, weight: 0, sum: [0, 0, 0] }));
+  for (let i = 0; i < data.length; i += 4) {
+    const pixel = [...data.subarray(i, i + 3)];
+    const [r, g, b] = pixel;
+    const most = Math.max(...pixel), spread = most - Math.min(...pixel);
+    if (spread < 40 || most < 60) continue;  // greys and near black say nothing
+    const hue = most === r ? (g - b) / spread : most === g ? 2 + (b - r) / spread : 4 + (r - g) / spread;
+    const found = hues[Math.floor(((hue + 6) % 6) * 4) % 24];
+    const weight = spread / 255 * (most / 255) ** 2;  // vivid and bright ones count more than a large dark field
+    found.weight += weight;
+    pixel.forEach((v, n) => found.sum[n] += v * weight);
+  }
+  const ranked = hues.filter(h => h.weight > size * size * .002).sort((a, b) => b.weight - a.weight);
+  if (!ranked.length) return null;
+  const hex = h => "#" + h.sum.map(v => Math.round(v / h.weight).toString(16).padStart(2, "0")).join("");
+  const apart = h => Math.min(Math.abs(h.at - ranked[0].at), 24 - Math.abs(h.at - ranked[0].at)) >= 3;
+  const first = hex(ranked[0]), second = ranked.find(apart);
+  return [first, second ? hex(second) : mix(first, "#ffffff", .25)];
+}
+
+let coverLook = null;  // none leaves the violet: nothing playing, no cover, or a grey one
+
+// kept up to date with any theme, so it is there as soon as this one is chosen
+async function followCover(url) {
+  const playing = playingAlbum;
+  $("full-wash").style.backgroundImage = url ? `url("${url}")` : "";
+  const found = url ? await coloursOf(url).catch(() => null) : null;
+  if (playing !== playingAlbum) return;  // another one plays by now
+  coverLook = found && { accent: found[0], accent2: found[1], deeper: .05 };
+  if (document.documentElement.dataset.theme === "cover") colour(coverLook);
+}
+
+// with no picture, the plain background is back
+function backdrop(chosen) {
+  const url = chosen?.picture || "";
+  const wall = $("wallpaper");
+  wall.hidden = $("veil").hidden = !url;
+  document.body.classList.toggle("pictured", !!url);
+  wall.style.backgroundImage = url && `url("${url}")`;
+  wall.style.filter = url && chosen.blur ? `blur(${chosen.blur}px)` : "";
+  wall.style.inset = url ? `-${chosen.blur * 2}px` : "";  // no pale edges around a blurred picture
+  $("veil").style.opacity = url ? chosen.veil / 100 : "";
+}
+
+let picture = "";  // the one in the panel, saved or not
+
+const chosenLook = () => ({ accent: $("look-accent").value, accent2: $("look-accent2").value,
+  blur:+$("look-blur").value, veil: +$("look-veil").value, picture });
+const preview = () => {
+  const chosen = chosenLook();
+  $("look-adjusted").hidden = !colour(chosen);
+  backdrop(chosen);
+  $("look-remove").hidden = !picture;
+  $("look-blur").disabled = $("look-veil").disabled = !picture;
+};
+$("look-accent").oninput = $("look-accent2").oninput = preview;
+$("look-blur").oninput = $("look-veil").oninput = preview;
+
+// no larger than a screen needs; done here, so Python only has to keep it
+async function shrink(file) {
+  const url = URL.createObjectURL(file);
+  const bitmap = await loaded(url).finally(() => URL.revokeObjectURL(url));
+  const scale = Math.min(1, 2560 / Math.max(bitmap.width, bitmap.height));
+  const canvas = el("canvas", { width: Math.round(bitmap.width * scale), height: Math.round(bitmap.height * scale) });
+  const draw = canvas.getContext("2d");
+  draw.fillStyle = getComputedStyle(document.body).backgroundColor;  // what shows where it is see-through
+  draw.fillRect(0, 0, canvas.width, canvas.height);
+  draw.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/jpeg", .85);
+}
+
+$("look-choose").onclick = () => $("look-file").click();
+$("look-file").onchange = async event => {
+  const file = event.target.files[0];
+  event.target.value = "";  // the same file can be chosen again
+  if (!file) return;
+  $("look-unreadable").hidden = true;
+  try {
+    picture = await shrink(file);
+  } catch {
+    $("look-unreadable").hidden = false;
+  }
+  if (!$("look").hidden) preview();
+};
+$("look-remove").onclick = () => { picture = ""; preview(); $("look-choose").focus(); };
+
+function openLook() {
+  $("look-accent").value = look.accent;
+  $("look-accent2").value = look.accent2;
+  $("look-blur").value = look.blur;
+  $("look-veil").value = look.veil;
+  picture = look.picture;
+  $("look-unreadable").hidden = true;
+  $("look").hidden = false;
+  document.documentElement.dataset.theme = "custom";  // the saved one comes back on Cancel
+  preview();
+  $("look-accent").focus();
+}
+
+function closeLook() {
+  $("look").hidden = true;
+  paint(theme);
+  $("go-settings").focus();
+}
+$("look-cancel").onclick = closeLook;
+$("look-save").onclick = async () => {
+  const { accent, accent2, blur, veil } = chosenLook();
+  const changed = picture === look.picture ? null : picture;  // it is large: only sent when new
+  const s = await busy(t("Saving..."), () => api().save_look(accent, accent2, blur, veil, changed));
+  if (s) { fill(s); closeLook(); say(t("Saved.")); }
+};
 
 async function openSettings() {
   if (working) return;
+  if (!$("look").hidden) closeLook();
   fill(await api().settings());
   $("settings").returnValue = "";
   $("settings").showModal();
 }
 
 $("settings").onclose = async () => {
-  if ($("settings").returnValue !== "save") {
+  const chosen = $("settings").returnValue;  // customize saves too, then opens the colours
+  if (chosen !== "save" && chosen !== "customize") {
     paint(theme);
     return fill(await api().settings());  // other parts read the boxes
   }
-  const s = await busy(t("Saving..."), () => api().save_settings($("library-dir").value, $("host").value, $("small").checked, $("auto-copy").checked, $("language").value, $("theme").value, $("remove-sent").checked));
+  const kept = chosen === "customize" ? theme : $("theme").value;  // the custom one is kept by its own Save
+  const s = await busy(t("Saving..."), () => api().save_settings($("library-dir").value, $("host").value, $("small").checked, $("auto-copy").checked, $("language").value, kept, $("remove-sent").checked));
   if (s) { fill(s); redraw(); say(t("Saved.")); checkPhone(); }
+  if (s && chosen === "customize") openLook();
 };
 
 // -- phone --
@@ -1216,7 +1787,10 @@ $("back").onclick = back;
 
 // -- keyboard --
 
-const focusable = () => [...$(sheetOpen() ? "sheet-list" : "content").querySelectorAll("button:not(:disabled):not(.remove):not(.side)")];
+// the list the arrows move in
+const area = () => sheetOpen() ? "sheet-list" : document.activeElement?.closest?.("#side-songs") ? "side-songs" : "content";
+const focusable = () => [...$(area()).querySelectorAll("button:not(:disabled):not(.remove):not(.side)")]
+  .filter(node => !node.closest("[hidden]"));
 
 function move(key) {
   const all = focusable();
@@ -1230,6 +1804,11 @@ function move(key) {
     const other = $("content").querySelectorAll(".column")[key === "ArrowRight" ? 1 : 0];
     const far = n => Math.abs(n.getBoundingClientRect().top - from.top);
     next = other === column ? undefined : [...other.querySelectorAll(".row")].sort((a, b) => far(a) - far(b))[0];
+  }
+  else if (isFull() && (key === "ArrowLeft" || key === "ArrowRight")) {  // the songs run down their columns
+    const side = key === "ArrowRight" ? 1 : -1;
+    const far = n => { const box = n.getBoundingClientRect(); return Math.abs(box.top - from.top) * 1000 + Math.abs(box.left - from.left); };
+    next = all.filter(n => (n.getBoundingClientRect().left - from.left) * side > 4).sort((a, b) => far(a) - far(b))[0];
   }
   else if (key === "ArrowLeft") next = all[at - 1];
   else if (key === "ArrowRight") next = all[at + 1];
@@ -1245,7 +1824,12 @@ function move(key) {
   return true;
 }
 
+// a song only ready since the start leaves Space to the button in focus
+const spaceIsForMusic = () => !latest.player?.waiting || document.activeElement === document.body;
+let spacePauses = false;  // the Space now held down was taken for the music
+
 document.addEventListener("keydown", event => {
+  spacePauses = false;
   if (document.querySelector("dialog[open]")) return;  // dialogs handle Enter and Esc
   if (document.activeElement.tagName === "SELECT" && event.key !== "Escape") return;  // it has its own keys
   if (document.activeElement.type === "range" && event.key.startsWith("Arrow")) return;  // so does a slider
@@ -1253,7 +1837,8 @@ document.addEventListener("keydown", event => {
   const card = document.activeElement.closest?.("#content button, #sheet-list button");
   if (event.key === "Escape") {
     event.preventDefault();
-    if (sheetOpen()) closeSheet();
+    if (!$("look").hidden) closeLook();
+    else if (sheetOpen()) closeSheet();
     else if ($("more").open) $("more").open = false;
     else if (working) return;
     else if (!$("filter").hidden && $("filter").value) { $("filter").value = ""; $("filter").oninput?.(); }
@@ -1277,17 +1862,19 @@ document.addEventListener("keydown", event => {
   } else if (event.key === " " && card?.hasAttribute("aria-pressed")) {
     event.preventDefault();
     card.click();
-  } else if (event.key.toLowerCase() === "p" && !typing && !event.metaKey && !event.ctrlKey && latest.player) {
+  } else if ((event.key.toLowerCase() === "p" && !typing || event.key === " " && spaceIsForMusic() && (!typing || document.activeElement.type === "range"))
+      && !event.metaKey && !event.ctrlKey && latest.player) {
     event.preventDefault();
-    playerDoes(() => api().pause());
+    spacePauses = event.key === " ";
+    if (!event.repeat) playerDoes(() => api().pause());  // held down, it still counts once
   } else if (event.key === "/" && !typing) {
     event.preventDefault();
     $("artist").select();
   }
 });
-// a button also clicks when Space is released, which would undo the selection
+// a button also clicks when Space is released, which would undo the selection, or press it besides pausing
 document.addEventListener("keyup", event => {
-  if (event.key === " " && document.activeElement.hasAttribute("aria-pressed")) event.preventDefault();
+  if (event.key === " " && (spacePauses || document.activeElement.hasAttribute("aria-pressed"))) event.preventDefault();
 });
 
 window.addEventListener("pywebviewready", async () => {

@@ -8,6 +8,7 @@
   --accent: #8b5cf6;
   --accent2: #ec4899;
   --good: #22c55e;
+  --on-accent: #fff;  /* text on an accent; the custom theme may need it dark */
 }
 /* the other themes; each follows the computer's light or dark, but Paper is always light */
 :root[data-theme=ocean] {
@@ -40,10 +41,12 @@ button:disabled { opacity: .45; cursor: default; }
 select { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; width: 100%; margin-top: 4px; }
 input { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 9px 14px; width: 100%; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.primary { border: 0; color: #fff; font-weight: 600; background: linear-gradient(120deg, var(--accent), var(--accent2)); }
+.primary { border: 0; color: var(--on-accent); font-weight: 600; background: linear-gradient(120deg, var(--accent), var(--accent2)); }
 .quiet { background: none; border-color: transparent; color: var(--dim); }
 .quiet:hover { color: var(--text); background: var(--card); }
 .icon { font-size: 18px; padding: 6px 11px; }
+#look-switch { display: grid; place-items: center; }
+#look-switch svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
 header { display: flex; align-items: center; gap: 20px; padding: 14px 24px; border-bottom: 1px solid var(--line); }
 header form { flex: 1; max-width: 460px; margin: 0 auto; }
@@ -73,11 +76,11 @@ main { height: 100%; overflow: auto; padding: 18px 24px 24px; }
 #sheet-head .what { flex: 1; min-width: 0; }
 #sheet-head h2 { margin: 0; font-size: 22px; }
 #sheet-head small { color: var(--dim); font-size: 15px; }
-#sheet-close { font-size: 26px; }
+#sheet-close { font-size: 20px; }
 #sheet-list { flex: 1; overflow: auto; padding: 14px 24px 24px; }
 .row.now { border-color: var(--accent); }
 .row.now b, .row.now .badge { color: var(--accent); }
-.art-box { flex: none; display: grid; place-items: center; border-radius: 8px; color: #fff; font-weight: 700; overflow: hidden;
+.art-box { flex: none; display: grid; place-items: center; border-radius: 8px; color: var(--on-accent); font-weight: 700; overflow: hidden;
   background: linear-gradient(140deg, var(--accent), var(--accent2)); width: 52px; height: 52px; font-size: 20px; }
 .art-box img { width: 100%; height: 100%; object-fit: cover; border-radius: 0; }
 #sheet-art .art-box { width: 112px; height: 112px; font-size: 40px; border-radius: 12px; }
@@ -114,7 +117,7 @@ h1 { margin: 0; font-size: 22px; }
 .card .best { color: var(--accent); font-weight: 600; }
 .card[aria-pressed=true] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
 .card[aria-pressed=true]::after, .row[aria-pressed=true] .tick {
-  content: "\2713"; background: var(--accent); color: #fff; border-radius: 50%; width: 24px; height: 24px; display: grid; place-items: center; }
+  content: "\2713"; background: var(--accent); color: var(--on-accent); border-radius: 50%; width: 24px; height: 24px; display: grid; place-items: center; }
 .row[aria-pressed=true] .tick::after { content: "\2713"; }
 .card[aria-pressed=true]::after { position: absolute; top: 18px; right: 18px; }
 h3 { margin: 26px 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); }
@@ -165,7 +168,7 @@ dialog .check input { width: auto; margin-right: 6px; }
 dialog small { color: var(--dim); }
 dialog div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 
-#count { display: inline-block; min-width: 20px; margin-left: 4px; padding: 0 6px; border-radius: 10px; font-size: 12px; color: #fff;
+#count { display: inline-block; min-width: 20px; margin-left: 4px; padding: 0 6px; border-radius: 10px; font-size: 12px; color: var(--on-accent);
   background: linear-gradient(120deg, var(--accent), var(--accent2)); }
 #count.pop { animation: pop .45s ease-out; }
 @keyframes pop { 40% { transform: scale(1.45); } }
@@ -213,7 +216,7 @@ dialog div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18p
 #player .what * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #player small { color: var(--dim); font-variant-numeric: tabular-nums; }
 #player progress { flex: 1; height: 10px; accent-color: var(--accent); cursor: pointer; }
-#pause { width: 40px; height: 40px; padding: 0; border-radius: 50%; border: 0; color: #fff; background: linear-gradient(120deg, var(--accent), var(--accent2)); }
+#pause { width: 40px; height: 40px; padding: 0; border-radius: 50%; border: 0; color: var(--on-accent); background: linear-gradient(120deg, var(--accent), var(--accent2)); }
 #mode, #mute { display: grid; place-items: center; flex: none; width: 34px; height: 34px; padding: 0; }
 #player svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #volume { width: 90px; flex: none; padding: 0; border: 0; background: none; accent-color: var(--accent); cursor: pointer; }
@@ -229,3 +232,175 @@ span.tip { cursor: help; }
 #tip { position: fixed; z-index: 1001; display: block; margin: 0; max-width: 280px; padding: 8px 12px; border-radius: 10px; font-size: 12px; line-height: 1.5;
   white-space: pre-line; pointer-events: none; color: var(--text); background: var(--card); border: 1px solid var(--line); box-shadow: 0 8px 24px #0006; }
 #tip[hidden] { display: none; }
+/* the colours of the custom theme are chosen beside the app, which shows them as they change */
+#look { position: fixed; inset: 0 0 0 auto; z-index: 5; width: 290px; display: flex; flex-direction: column; gap: 14px;
+  overflow: auto; padding: 18px 20px; background: var(--card); border-left: 1px solid var(--line); box-shadow: -12px 0 30px #0003; }
+body:has(#look:not([hidden])) { padding-right: 290px; }
+#look h2 { margin: 0; font-size: 18px; }
+#look label { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+#look input[type=color] { width: 56px; height: 34px; padding: 3px; }
+#look select { width: auto; margin: 0; }
+#look small { color: var(--dim); }
+#look h3 { margin: 6px 0 0; }
+#look input[type=range] { width: 140px; padding: 0; border: 0; background: none; accent-color: var(--accent); }
+#look div { display: flex; flex-wrap: wrap; gap: 8px; }
+#look .end { justify-content: flex-end; margin-top: auto; }
+@media (max-width: 860px) { body:has(#look:not([hidden])) { padding-right: 0; } }  /* no room to share: the panel lies over */
+#settings #customize { display: block; margin-bottom: 10px; }
+/* the background picture lies behind everything, under a veil of the theme's colour */
+body { isolation: isolate; }
+#wallpaper, #veil { position: fixed; inset: 0; z-index: -1; pointer-events: none; }
+#wallpaper { background: center / cover no-repeat; }
+#veil { background: var(--bg); }
+body.pictured header, body.pictured .card, body.pictured #player { background: color-mix(in srgb, var(--card) 82%, transparent); }
+body.pictured .card { backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+
+/* -- the play bar's own icons, and the song playing in the sheet -- */
+#previous, #next, #pause { display: grid; place-items: center; flex: none; }
+#player svg.solid { fill: currentColor; stroke: none; }
+#now-art { flex: none; padding: 0; border: 0; background: none; }
+#now-art:disabled { opacity: 1; }
+#now-album, #sheet-list .number { display: none; }
+.state { flex: none; display: flex; color: var(--accent); }
+.state svg { width: 16px; height: 16px; fill: currentColor; }
+.playing .state rect { transform-box: fill-box; transform-origin: bottom; animation: beat .9s ease-in-out infinite alternate; }
+.playing .state rect:nth-child(2) { animation-delay: -.6s; }
+.playing .state rect:nth-child(3) { animation-delay: -.3s; }
+@keyframes beat { from { transform: scaleY(.3); } }
+@media (prefers-reduced-motion: reduce) { .playing .state rect { animation: none; } }
+#sheet.instant { transition: none; }
+
+/* -- the Library: the filter beside its name, the devices in one line, the artists, then the albums -- */
+#stage.library main { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: start; column-gap: 12px; }
+#stage.library main > * { grid-column: 1 / -1; min-width: 0; }
+#stage.library #title-row { grid-area: 1 / 1; }
+#stage.library #filter { grid-area: 1 / 2; width: 260px; margin: 0; }
+#stage.library #status:empty { min-height: 0; margin: 0 0 14px; }
+.library .devices { gap: 6px 18px; color: var(--dim); }
+.library .device { flex: none; padding: 0; border: 0; background: none; }
+.library .device b, .library .device small { display: inline; margin: 0 8px 0 0; }
+.library .summary { flex-wrap: wrap; gap: 8px 14px; padding: 0; border: 0; background: none; }
+.library .summary > span { flex: none; font-size: 14px; color: var(--accent); }
+.library .summary small { display: inline; margin-left: 8px; }
+.library .summary button { padding: 4px 12px; }
+/* one line of artists above the albums: it scrolls sideways when they are many */
+#artists { display: flex; gap: 6px; overflow-x: auto; padding: 4px 4px 10px; margin-bottom: 8px; scrollbar-width: thin; }
+#artists button { flex: none; width: 84px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 4px 0;
+  border: 0; background: none; color: var(--dim); font-size: 12px; }
+.face { width: 62px; height: 62px; border-radius: 50%; border: 2px solid var(--line); overflow: hidden; display: grid;
+  place-items: center; font-size: 18px; font-weight: 700; }
+.face img { width: 100%; height: 100%; object-fit: cover; }
+#artists button > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#artists [aria-pressed=true] { color: var(--text); font-weight: 700; }
+#artists [aria-pressed=true] .face { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.album { position: relative; display: flex; }
+.album .card { flex: 1; min-width: 0; }
+.album .art-box { width: 100%; height: auto; aspect-ratio: 1; margin-bottom: 6px; border-radius: 10px; font-size: 48px; }
+.card[aria-current] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
+.play { position: absolute; top: 20px; right: 20px; width: 40px; height: 40px; padding: 0; display: grid; place-items: center; border: 0;
+  border-radius: 50%; color: var(--on-accent); background: linear-gradient(120deg, var(--accent), var(--accent2)); box-shadow: 0 6px 16px #0006; }
+.play svg { width: 20px; height: 20px; fill: currentColor; }
+
+/* -- favourites: a heart on each song and album, and their songs as one more album -- */
+.heart { flex: none; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%;
+  background: none; color: var(--dim); }
+.heart svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+.heart.on, .heart.on:hover { color: var(--accent2); }
+.heart.on svg, #player .heart.on svg { fill: currentColor; }
+.song { position: relative; display: flex; min-width: 0; }
+.song > .row { flex: 1; min-width: 0; padding-right: 46px; }
+.song > .heart { position: absolute; right: 9px; top: calc(50% - 15px); }
+.album > .heart { position: absolute; right: 10px; bottom: 10px; }
+.album .card small { padding-right: 28px; }
+.art-box svg { width: 45%; height: 45%; fill: currentColor; }
+.by { font-weight: 400; color: var(--dim); }
+#stage:has(.favourites[aria-current]) #side-details { display: none; }
+
+/* -- the column beside the Library: the player, then the songs of the album chosen -- */
+#stage.split { display: flex; }
+#stage.split main { flex: 1; min-width: 0; }
+#side { flex: none; width: clamp(300px, 30vw, 440px); display: flex; flex-direction: column; gap: 12px; overflow: auto;
+  padding: 18px 20px; border-left: 1px solid var(--line); background: var(--card); }
+body.pictured #side { background: color-mix(in srgb, var(--card) 82%, transparent); }
+#side .what { min-width: 0; }
+#side-idle { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px 14px; align-items: center; }
+#side-idle .art-box { width: 96px; height: 96px; border-radius: 12px; font-size: 36px; }
+#side-idle b, #side-idle small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#side-idle b { font-size: 18px; }
+#side-idle small { color: var(--dim); }
+#side-idle button { grid-column: 1 / -1; }
+/* the play bar, stood up in the column */
+body:not(.full) #side #player { flex-wrap: wrap; justify-content: center; gap: 10px; padding: 0; border: 0; background: none; cursor: default; }
+body:not(.full) #side #now-art { order: -3; }
+body:not(.full) #side #now-art .art-box { width: 96px; height: 96px; border-radius: 12px; font-size: 36px; }
+body:not(.full) #side #now-what { order: -3; flex: 1; width: 0; cursor: pointer; }
+body:not(.full) #side #now-title { font-size: 18px; }
+body:not(.full) #side #close-player { order: -3; align-self: flex-start; padding: 4px 8px; }
+body:not(.full) #side #now-bar { order: -2; flex: 1 0 100%; }
+body:not(.full) #side #now-time { order: -1; flex: 1 0 100%; margin-top: -6px; text-align: center; }
+body:not(.full) #side #player::after { content: ""; order: 1; flex-basis: 100%; }  /* the volume takes a line of its own */
+body:not(.full) #side #mute, body:not(.full) #side #volume { order: 2; }
+body:not(.full) #side #now-heart { order: 3; }
+body:not(.full) #side #volume { width: 140px; }
+#side-of { flex: 1; min-height: 180px; display: flex; flex-direction: column; }
+#side-head { display: flex; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+#side-head h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px;
+  text-transform: uppercase; letter-spacing: .08em; color: var(--dim); }
+#side-songs { flex: 1; min-height: 0; overflow: auto; padding: 4px; }
+#side-songs .row { flex: none; padding: 7px 10px; background: none; }
+#side-songs .song > .row { flex: 1; padding-right: 46px; }  /* the heart lies over its end */
+#side-songs .row:not(.now) { border-color: transparent; }
+#side-songs .row > span.what { flex-direction: row; align-items: baseline; gap: 10px; }
+#side-songs b { flex: 1; min-width: 0; font-weight: 500; }
+#side-songs .number { flex: none; width: 1.6em; text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
+#side-songs .absent b { color: var(--dim); }
+
+/* -- now playing, on the whole window: the player on the left, the songs take the rest -- */
+#full { position: fixed; inset: 0; z-index: 3; overflow: hidden; background: var(--bg); isolation: isolate; }
+#full-wash { position: absolute; inset: -60px; z-index: -1; background: center / cover no-repeat; filter: blur(48px) saturate(1.3); opacity: .28; }
+#full-close { position: absolute; top: 14px; right: 20px; font-size: 20px; }
+body.full { --edge: 40px; --between: 40px; --left: min(460px, 40vw); }
+body.full #player { position: fixed; inset: 62px auto 28px var(--edge); z-index: 4; width: var(--left);
+  display: grid; grid-template-columns: repeat(5, minmax(0, 64px)); place-content: safe center; place-items: center;
+  gap: 0 8px; padding: 0; border: 0; background: none; cursor: default; }
+body.full #now-art { grid-area: 1 / 1 / 2 / -1; }
+body.full #now-art .art-box { width: min(380px, 44vh, var(--left)); height: auto; aspect-ratio: 1; font-size: 96px; border-radius: 18px; box-shadow: 0 24px 60px #0007; }
+body.full #player .what { grid-area: 2 / 1 / 3 / -1; width: var(--left); margin-top: 22px; text-align: center; }
+body.full #now-title { font-size: 26px; line-height: 1.25; }
+body.full #player .what small { font-size: 16px; }
+body.full #now-album { display: inline; white-space: pre; }
+body.full #player progress { grid-area: 3 / 1 / 4 / -1; order: 0; width: 100%; height: 10px; margin-top: 20px; }
+body.full #now-time { grid-area: 4 / 1 / 5 / -1; margin-top: 6px; }
+body.full #mode { grid-area: 5 / 1; }
+body.full #previous { grid-area: 5 / 2; }
+body.full #pause { grid-area: 5 / 3; width: 60px; height: 60px; }
+body.full #next { grid-area: 5 / 4; }
+body.full #now-heart { grid-area: 5 / 5; }  /* the speaker goes down to its slider */
+body.full #mute { grid-area: 6 / 2; }
+body.full #mode, body.full #previous, body.full #next, body.full #mute, body.full #now-heart { width: 42px; height: 42px; padding: 0; margin-top: 12px; border-radius: 50%; }
+body.full #pause { margin-top: 12px; }
+body.full #pause svg { width: 28px; height: 28px; }
+body.full #volume { grid-area: 6 / 3 / 7 / 5; width: 130px; margin-top: 14px; }
+body.full #close-player { display: none; }
+body.full #sheet { position: fixed; inset: 62px var(--edge) 28px calc(var(--edge) + var(--left) + var(--between)); z-index: 4;
+  justify-content: center; background: none; border-radius: 0; box-shadow: none; transition: none; }
+body.full #sheet-art, body.full #sheet-artist, body.full #sheet-close { display: none; }
+body.full #sheet-head { padding: 0 0 10px; border: 0; }
+body.full #sheet-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; text-transform: uppercase;
+  letter-spacing: .08em; color: var(--dim); }
+body.full #sheet-list { display: grid; grid-auto-flow: column; align-content: start; justify-content: start; gap: 6px 10px; padding: 4px; }
+body.full #sheet-list .row { min-width: 0; background: color-mix(in srgb, var(--card) 80%, transparent); }
+body.full #sheet-list .number { display: block; flex: none; width: 1.6em; text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
+body.full #sheet-list.compact { row-gap: 4px; }
+body.full #sheet-list.compact .row { padding-block: 5px; border-radius: 9px; }
+body.full #sheet-list.compact .what { flex-direction: row; align-items: baseline; gap: 10px; }
+body.full #sheet-list.compact b { flex: 1; min-width: 0; font-weight: 500; }
+@media (max-width: 860px) { body.full { --edge: 20px; --between: 20px; --left: 46vw; } body.full #player { column-gap: 4px; } }
+@media (max-height: 560px) {
+  body.full #now-art .art-box { width: min(34vh, var(--left)); }
+  body.full #player .what { margin-top: 12px; }
+  body.full #now-title { font-size: 20px; }
+  body.full #player progress { margin-top: 10px; }
+  body.full #mode, body.full #previous, body.full #next, body.full #mute, body.full #now-heart, body.full #pause { margin-top: 6px; }
+  body.full #volume { margin-top: 8px; }
+}

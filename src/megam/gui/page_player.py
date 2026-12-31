@@ -20,8 +20,12 @@ class PagePlayer:
         data = base64.b64encode(path.read_bytes()).decode("ascii")
         source = f"data:{TYPES.get(path.suffix.lower(), 'audio/mp4')};base64,{data}"
         self._run(
-            "const audio = window.megamAudio ??= new Audio();"
+            # a new element for each song, and the old one let go only when the new one is sounding:
+            # loading into the same one leaves a moment with nothing, and the system then gives
+            # the media keys to another app
+            "const old = window.megamAudio, audio = window.megamAudio = new Audio();"
             f"audio.src = {json.dumps(source)}; audio.currentTime = {float(start)}; audio.volume = {float(volume)};"
+            "audio.addEventListener('playing', () => { old?.removeAttribute('src'); old?.load(); }, { once: true });"
             "audio.play().catch(() => {});"
         )
 
@@ -32,7 +36,12 @@ class PagePlayer:
         return self._window.evaluate_js(f"(() => {{ {body} }})()")
 
     def kill(self) -> None:
-        self._run("window.megamAudio?.pause(); window.megamAudio?.removeAttribute('src');")
+        # the song stays loaded until the next one sounds, or `release`
+        self._run("window.megamAudio?.pause();")
+
+    def release(self) -> None:
+        """Nothing more to play: let go of the song, and of the media keys."""
+        self._run("window.megamAudio?.removeAttribute('src'); window.megamAudio?.load();")
 
     def send_signal(self, number) -> None:
         if number == signal_of("SIGSTOP"):

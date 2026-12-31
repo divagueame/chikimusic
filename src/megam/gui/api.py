@@ -25,7 +25,8 @@ from pathlib import Path
 from megam import __version__
 from megam import config as settings
 from megam.adapters import releases
-from megam.adapters.deezer import DeezerCatalog
+from megam.adapters.deezer import DeezerCatalog, artist_photo
+from megam.adapters.musicbrainz import MetadataError
 from megam.adapters.tags import TagError, audio_length, read_cover
 from megam.cli import common
 from megam.config import Config
@@ -37,9 +38,23 @@ from megam.usecases import discover, get, library, phone, playlists, repair, sea
 from .i18n import LANGUAGES, Translator
 
 log = logging.getLogger(__name__)
-THEMES = {"": "Violet", "ocean": "Ocean", "forest": "Forest", "sunset": "Sunset", "paper": "Paper"}
+THEMES = {"": "Violet", "ocean": "Ocean", "forest": "Forest", "sunset": "Sunset", "paper": "Paper",
+          "cover": "From the cover", "custom": "Custom"}
+_COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
+_JPEG = "data:image/jpeg;base64,"  # how the page hands over a background picture, and gets it back
+BLUR, VEIL = (0, 20, 3), (30, 95, 70)  # of the picture: least, most, and at first
 PAUSE = 30 * 60  # seconds to leave YouTube alone once it refuses
 MODES = ("all", "one", "shuffle")  # what the play bar does after a song, in the order of its button
+KEEP_EVERY = 5  # seconds of a song between notes of where it is
+
+
+def _within(value, limits: tuple[int, int, int]) -> int:
+    """A whole number between the limits, or the first one when it is not a number."""
+    least, most, first = limits
+    try:
+        return min(max(int(value), least), most)
+    except (TypeError, ValueError, OverflowError):
+        return first
 
 
 def signal_of(name: str):
@@ -159,6 +174,20 @@ def _write(file: Path, data) -> None:
         os.replace(partial, file)
 
 
+def _write_bytes(file: Path, data: bytes) -> None:
+    """Like `_write`, for a picture."""
+    with suppress(OSError):
+        file.parent.mkdir(parents=True, exist_ok=True)
+        partial = file.with_suffix(".tmp")
+        partial.write_bytes(data)
+        os.replace(partial, file)
+
+
+def _picture_url(data: bytes) -> str:
+    kind = "png" if data.startswith(b"\x89PNG") else "jpeg"
+    return f"data:image/{kind};base64,{base64.b64encode(data).decode()}"
+
+
 @dataclass
 class Item:
     """One album of the download queue."""
@@ -244,21 +273,28 @@ class Api:
         open_folder=open_in_file_manager,
         notify=notify_desktop,
         player=start_player,
+        photo=artist_photo,
     ):
         self._config = config
+        self._photo = photo
         self._t = Translator(config.language)
         self._make_metadata, self._make_source = metadata, source
         self._open_web = webbrowser.open
         self._make_cover, self._make_device = cover, device
         self._open, self._notify = open_folder, notify
         self._start_player, self._player = player, None  # the process making sound
-        self._songs, self._at, self._album = [], 0, ""  # (id, title, artist, seconds, path) of what plays
+        self._songs, self._at = [], 0  # (id, title, artist, seconds, path) of what plays
         self._since, self._paused_at = 0.0, None
+        self._waiting, self._kept_at = None, 0  # where last time's song waits for Play; last point written
         self._order, self._failed = [], 0  # of `_songs`, as they play; songs in a row that would not
         self._quiet_from = None  # where the song playing has nothing more to say
         self._mode, self._volume = MODES[0], 100
         self._player_file = config.db_path.with_suffix(".player.json")
         self._player_lock = threading.RLock()
+        # apart from the database, which an older ChikiMusic could not open if it had a new table
+        self._favourites_file = config.db_path.with_suffix(".favourites.json")
+        self._favourites = {"songs": [], "albums": []}  # track ids, the last liked first; (artist, album)
+        self._from_favourites, self._album_names = False, {}  # what plays is that list; each song's album
         self._busy, self._cancel = threading.Lock(), threading.Event()
         self._metadata = None
         self._artists, self._albums = [], []  # the lists on screen
@@ -287,6 +323,7 @@ class Api:
         self._looked, self._look_error = (0, 0), None
         self._update = {"date": "", "version": ""}  # the newest release seen
         self._update_file = config.db_path.with_suffix(".update.json")
+        self._picture_file = config.db_path.with_suffix(".background.jpg")  # a copy, not the user's file
         self._latest_release = releases.latest
         library.forget_removed(config.library_dir)
         self._tidy()
@@ -301,9 +338,16 @@ class Api:
             self._unfinished = {key: values[key] for key in self._unfinished}
             self._copy_status["to"] = self._unfinished["to"]
         with suppress(OSError, ValueError, KeyError, TypeError):
+            values = json.loads(self._favourites_file.read_text(encoding="utf-8"))
+            self._favourites = {"songs": [int(i) for i in values["songs"]],
+                                "albums": [[str(artist), str(album)] for artist, album in values["albums"]]}
+        last = None
+        with suppress(OSError, ValueError, KeyError, TypeError):
             values = json.loads(self._player_file.read_text(encoding="utf-8"))
             self._mode = values["mode"] if values["mode"] in MODES else MODES[0]
             self._volume = min(max(int(values["volume"]), 0), 100)
+            last = values.get("last")
+        self._ready_bar(last)
         with suppress(OSError, ValueError, KeyError, TypeError):
             values = json.loads(self._new_file.read_text(encoding="utf-8"))
             [_album(a) for a in values["albums"]]  # all readable, or none
@@ -325,6 +369,31 @@ class Api:
         if any(i.pending for i in self._queue):
             self._metadata = self._make_metadata(self._config)
             self._start_worker()
+
+    def _ready_bar(self, last: dict | None) -> None:
+        """A song in the play bar from the start, paused: nothing sounds until Play.
+
+        Last time's, where it was; if there is none, or it is gone, one picked by chance."""
+        if sys.platform not in ("darwin", "win32") or not self._config.db_path.is_file():  # no bar, or no music
+            return
+        try:
+            with Store(self._config.db_path) as store:
+                here = [f.track_id for f in store.files("mac")
+                        if f.track_id is not None and (self._config.library_dir / f.path).is_file()]
+            if not here:
+                return
+            if last and last["track"] in here:
+                track, point = last["track"], max(float(last["at"]), 0)
+            else:
+                track, point = random.choice(here), 0
+            if last and last.get("favourites") and track in self._favourites["songs"]:
+                self._take_favourites(track)
+            else:
+                self._take_album(track)
+        except Exception:  # a database that will not open, a damaged note: an empty bar will do
+            logging.getLogger(__name__).info("no song to put in the play bar", exc_info=True)
+            return
+        self._waiting = self._kept_at = point
 
     def _save(self) -> None:
         """Call with the queue locked."""
@@ -381,7 +450,64 @@ class Api:
             "words": self._t.words,
             "theme": self._config.theme,
             "themes": {key: self._t(name) for key, name in THEMES.items()},
+            "appearance": self._config.appearance,
+            "look": {
+                "accent": self._config.accent,
+                "accent2": self._config.accent2,
+                "blur": _within(self._config.blur, BLUR),
+                "veil": _within(self._config.veil, VEIL),
+                "picture": self._picture(),
+            },
         }
+
+    def _picture(self) -> str:
+        """The background picture as the page can show it: it cannot read the disk."""
+        try:
+            return _JPEG + base64.b64encode(self._picture_file.read_bytes()).decode()
+        except OSError:
+            return ""
+
+    def _keep_picture(self, picture: str) -> None:
+        """The one the page made of the chosen file; empty takes it away."""
+        if not picture:
+            self._picture_file.unlink(missing_ok=True)
+            return
+        if not picture.startswith(_JPEG):
+            raise ValueError("not a picture")
+        data = base64.b64decode(picture.removeprefix(_JPEG), validate=True)
+        self._picture_file.parent.mkdir(parents=True, exist_ok=True)
+        partial = self._picture_file.with_suffix(".tmp")
+        partial.write_bytes(data)
+        os.replace(partial, self._picture_file)
+
+    def set_appearance(self, appearance: str) -> None:
+        """Light or dark whatever the theme; empty follows the computer. Not a task: always at hand."""
+        values = {"appearance": appearance if appearance in ("light", "dark") else ""}
+        settings.save(values)
+        self._config = replace(self._config, **values)
+
+    @_task
+    def save_look(
+        self,
+        accent: str,
+        accent2: str,
+        blur: int = BLUR[2],
+        veil: int = VEIL[2],
+        picture: str | None = None,
+    ) -> dict:
+        """Keep the custom theme, and switch to it. No `picture` leaves the one there is."""
+        if picture is not None:
+            self._keep_picture(picture)
+        values = {
+            "theme": "custom",
+            "accent": accent if _COLOUR.fullmatch(accent) else "",
+            "accent2": accent2 if _COLOUR.fullmatch(accent2) else "",
+            "blur": str(_within(blur, BLUR)),
+            "veil": str(_within(veil, VEIL)),
+        }
+        settings.save(values)
+        self._config = replace(self._config, **values)
+        return self.settings()
 
     @_task
     def save_settings(
@@ -975,8 +1101,10 @@ class Api:
                 return "unwanted"
             return "missing" if track.id in missing else "waiting"
 
+        liked = set(self._favourites["songs"])
         rows = [
-            {"id": t.id, "number": t.number, "title": t.title, "seconds": t.duration, "state": state(t)}
+            {"id": t.id, "number": t.number, "title": t.title, "seconds": t.duration, "state": state(t),
+             "liked": t.id in liked}
             for t in tracks
         ]
         for row in rows:  # what the search found for it, if there was one: None when nothing good
@@ -1037,32 +1165,104 @@ class Api:
 
     # -- the play bar --
 
-    def play(self, track_id: int) -> None:
-        """Play a song and go on through its album; on the one playing, pause or go on."""
+    def like_song(self, track_id: int) -> None:
+        """Put the song among the favourites, or take it out."""
         with self._player_lock:
-            if self._playing() == track_id:
+            songs = self._favourites["songs"]
+            if track_id in songs:
+                songs.remove(track_id)
+            else:
+                songs.insert(0, track_id)
+            _write(self._favourites_file, self._favourites)
+
+    def like_album(self, artist: str, album: str) -> bool:
+        """Keep the album at the top of the Library, or let it go; whether it is kept now."""
+        key = match_key(artist), match_key(album)
+        with self._player_lock:
+            albums = self._favourites["albums"]
+            kept = [pair for pair in albums if (match_key(pair[0]), match_key(pair[1])) != key]
+            if liked := len(kept) == len(albums):
+                kept.append([artist, album])
+            self._favourites["albums"] = kept
+            _write(self._favourites_file, self._favourites)
+        return liked
+
+    def _favourite_tracks(self) -> list[tuple]:
+        """(track, its album, its file) of the favourite songs on this computer, the last liked first."""
+        with self._player_lock:
+            liked = list(self._favourites["songs"])
+        if not liked:
+            return []
+        found = []
+        with Store(self._config.db_path) as store:
+            paths = {f.track_id: self._config.library_dir / f.path for f in store.files("mac")}
+            for ident in liked:
+                if ident in paths and paths[ident].is_file() and (album := store.album_of(ident)):
+                    track = next(t for t in store.tracks(album.id) if t.id == ident)
+                    found.append((track, album, paths[ident]))
+        return found
+
+    def favourite_songs(self) -> list[dict]:
+        return [
+            {"id": track.id, "number": number, "title": track.title, "artist": album.artist.name,
+             "seconds": track.duration, "state": "have", "liked": True}
+            for number, (track, album, _) in enumerate(self._favourite_tracks(), 1)
+        ]
+
+    def play(self, track_id: int, favourites: bool = False) -> None:
+        """Play a song and go on through its album, or through the favourites; on the one playing,
+        pause or go on."""
+        take = self._take_favourites if favourites else self._take_album
+        with self._player_lock:
+            if self._playing() != track_id:
+                self._start(take(track_id))
+            elif favourites == self._from_favourites:
                 return self.pause()
-            with Store(self._config.db_path) as store:
-                album = store.album_of(track_id)
-                paths = {f.track_id: self._config.library_dir / f.path for f in store.files("mac")}
-                tracks = store.tracks(album.id) if album else []
-            songs = [
-                # the file's own length: the catalogue's can be shorter, and `scan` and `import` record none
-                (t.id, t.title, album.artist.name, audio_length(paths[t.id]) or t.duration, paths[t.id])
-                for t in tracks
-                if t.id in paths and paths[t.id].is_file()
-            ]
-            at = next((i for i, song in enumerate(songs) if song[0] == track_id), None)
-            if at is None:
-                raise RuntimeError(self._t("that song is not on this computer"))
-            self._songs, self._album = songs, album.title
-            self._art[match_key(album.artist.name), match_key(album.title)] = songs[at][4]
-            self._failed = 0
-            self._reorder(at)
-            self._start(at)
+            else:
+                take(track_id)  # the same song goes on, and another list follows it
+            self._keep_player()
+
+    def _take_favourites(self, track_id: int) -> int:
+        """Put the favourites in the play bar; where the song is among them."""
+        found = self._favourite_tracks()
+        at = next((i for i, (track, _, _) in enumerate(found) if track.id == track_id), None)
+        if at is None:
+            raise RuntimeError(self._t("that song is not on this computer"))
+        for track, album, path in found:  # for the covers
+            self._art[match_key(album.artist.name), match_key(album.title)] = path
+        self._songs = [(track.id, track.title, album.artist.name, audio_length(path) or track.duration, path)
+                       for track, album, path in found]
+        self._album_names = {track.id: album.title for track, album, _ in found}
+        self._from_favourites = True
+        self._at, self._failed = at, 0
+        self._reorder(at)
+        return at
+
+    def _take_album(self, track_id: int) -> int:
+        """Put the song's album in the play bar; where the song is in it."""
+        with Store(self._config.db_path) as store:
+            album = store.album_of(track_id)
+            paths = {f.track_id: self._config.library_dir / f.path for f in store.files("mac")}
+            tracks = store.tracks(album.id) if album else []
+        songs = [
+            # the file's own length: the catalogue's can be shorter, and `scan` and `import` record none
+            (t.id, t.title, album.artist.name, audio_length(paths[t.id]) or t.duration, paths[t.id])
+            for t in tracks
+            if t.id in paths and paths[t.id].is_file()
+        ]
+        at = next((i for i, song in enumerate(songs) if song[0] == track_id), None)
+        if at is None:
+            raise RuntimeError(self._t("that song is not on this computer"))
+        self._songs, self._from_favourites = songs, False
+        self._album_names = {song[0]: album.title for song in songs}
+        self._art[match_key(album.artist.name), match_key(album.title)] = songs[at][4]
+        self._at, self._failed = at, 0
+        self._reorder(at)
+        return at
 
     def _start(self, at: int, start: float = 0) -> None:
         self._silence()
+        self._waiting = None
         self._at, self._since, self._paused_at = at, time.monotonic() - start, None
         path = self._songs[at][4]  # no player back: another app plays it
         self._quiet_from = _sound_end(path)
@@ -1093,12 +1293,28 @@ class Api:
 
     def stop(self) -> None:
         with self._player_lock:
+            player = self._player
             self._silence()
-            self._songs, self._paused_at = [], None
+            if release := getattr(player, "release", None):  # the page's player holds on to its song
+                release()
+            self._songs, self._paused_at, self._waiting = [], None, None
+            self._keep_player()  # closed by hand: that song is not the one brought back
+
+    def quit_player(self) -> None:
+        """The window is going: end the sound, and keep the song for next time."""
+        with self._player_lock:
+            self._keep_player()
+            self._silence()
 
     def pause(self) -> None:
         """Pause, or go on from there."""
         with self._player_lock:
+            if self._waiting is not None:  # brought back from last time: nothing sounds yet
+                if self._songs[self._at][4].is_file():
+                    self._start(self._at, self._waiting)
+                else:
+                    self.stop()
+                return
             if not self._player:
                 return
             if self._paused_at is None:
@@ -1108,16 +1324,22 @@ class Api:
                 self._player.send_signal(signal_of("SIGCONT"))
                 self._since += time.monotonic() - self._paused_at
                 self._paused_at = None
+            self._keep_player()
 
     def seek(self, fraction: float) -> None:
         """Go to that point of the song playing."""
         with self._player_lock:
             if self._playing() is None or not (seconds := self._songs[self._at][3]):
                 return
-            paused = self._paused_at is not None
-            self._start(self._at, round(min(max(fraction, 0), 0.99) * seconds, 1))
-            if paused:
-                self.pause()
+            point = round(min(max(fraction, 0), 0.99) * seconds, 1)
+            if self._waiting is not None:
+                self._waiting = point
+            else:
+                paused = self._paused_at is not None
+                self._start(self._at, point)
+                if paused:
+                    self.pause()
+            self._keep_player()
 
     def change_mode(self) -> None:
         """On to the next of: repeat all, repeat one, shuffle."""
@@ -1135,28 +1357,57 @@ class Api:
                 self._keep_player()
             if live := getattr(self._player, "set_volume", None):
                 live(self._volume / 100)
-            elif done and self._playing() is not None:  # `afplay` takes it only at the start
+            elif done and self._player and self._playing() is not None:  # `afplay` takes it only at the start
                 paused = self._paused_at is not None
-                elapsed = (self._paused_at or time.monotonic()) - self._since
-                self._start(self._at, round(elapsed, 1))
+                self._start(self._at, round(self._elapsed(), 1))
                 if paused:
                     self.pause()
 
+    def _elapsed(self) -> float:
+        """Seconds into the song in the bar."""
+        if self._waiting is not None:
+            return self._waiting
+        return (self._paused_at or time.monotonic()) - self._since
+
     def _keep_player(self) -> None:
-        _write(self._player_file, {"mode": self._mode, "volume": self._volume})
+        """The settings of the bar, and what is in it: it comes back when the window opens again."""
+        with self._player_lock:
+            last = None
+            if self._songs and (self._player or self._waiting is not None):
+                last = {"track": self._songs[self._at][0], "at": round(self._elapsed(), 1)}
+            self._kept_at = last["at"] if last else 0
+            if last and self._from_favourites:
+                last["favourites"] = True
+            _write(self._player_file, {"mode": self._mode, "volume": self._volume, "last": last})
+
+    def note_player(self) -> None:
+        """Keep the song as the window closes, unless the bar is busy.
+
+        The window waits for this, and on Windows a busy bar waits for the window: neither would
+        ever end. The point written some seconds before does as well then."""
+        if self._player_lock.acquire(blocking=False):
+            try:
+                self._keep_player()
+            finally:
+                self._player_lock.release()
 
     def playlist(self) -> dict:
-        """The songs of the album playing."""
+        """The songs of the list playing: an album, or the favourites."""
         with self._player_lock:
+            liked = set(self._favourites["songs"])
+            album = self._album_names[self._songs[0][0]] if self._songs else ""
             return {
-                "album": self._album if self._songs else "",
-                "songs": [{"id": i, "title": title, "seconds": s} for i, title, _, s, _ in self._songs],
+                "album": self._t("Favourites") if self._songs and self._from_favourites else album,
+                "favourites": self._from_favourites,
+                "songs": [{"id": i, "title": title, "artist": artist, "seconds": s, "liked": i in liked}
+                          for i, title, artist, s, _ in self._songs],
             }
 
     def skip(self, step: int) -> None:
         with self._player_lock:
-            if self._player and (at := self._following(step)) is not None:
+            if (self._player or self._waiting is not None) and (at := self._following(step)) is not None:
                 self._start(at)
+                self._keep_player()
 
     def _advance(self) -> None:
         """When a song has finished, what the mode says comes next."""
@@ -1166,6 +1417,8 @@ class Api:
             if (code := self._player.poll()) is None:
                 quiet = self._paused_at is None and self._quiet_from is not None
                 if not quiet or time.monotonic() - self._since < self._quiet_from:
+                    if abs(self._elapsed() - self._kept_at) >= KEEP_EVERY:  # should the app be killed
+                        self._keep_player()
                     return
                 code = 0  # only silence is left: as good as over
             self._failed = self._failed + 1 if code else 0
@@ -1175,10 +1428,11 @@ class Api:
                 self.stop()
             else:
                 self._start(at)
+                self._keep_player()
 
     def _playing(self) -> int | None:
         with self._player_lock:
-            if self._player and self._player.poll() is None:
+            if self._waiting is not None or (self._player and self._player.poll() is None):
                 return self._songs[self._at][0]
             return None
 
@@ -1186,15 +1440,18 @@ class Api:
         with self._player_lock:
             if self._playing() is None:
                 return None
-            _, title, artist, seconds, _path = self._songs[self._at]
-            until = self._paused_at or time.monotonic()
+            ident, title, artist, seconds, _path = self._songs[self._at]
             return {
+                "id": ident,
+                "liked": ident in self._favourites["songs"],
+                "favourites": self._from_favourites,
                 "title": title,
                 "artist": artist,
-                "album": self._album,
+                "album": self._album_names[ident],
                 "seconds": seconds,
-                "elapsed": int(until - self._since),
-                "paused": self._paused_at is not None,
+                "elapsed": int(self._elapsed()),
+                "paused": self._paused_at is not None or self._waiting is not None,
+                "waiting": self._waiting is not None,  # ready since the start, not played yet
                 "mode": self._mode,
                 "volume": self._volume,
             }
@@ -1238,8 +1495,11 @@ class Api:
         for h in found:
             if h.files:
                 self._art[match_key(h.artist), match_key(h.album)] = self._config.library_dir / h.files[-1].path
+        with self._player_lock:
+            liked = {(match_key(artist), match_key(album)) for artist, album in self._favourites["albums"]}
         return [
             {"artist": h.artist, "album": h.album, "computer": h.mac, "phone": h.phone,
+             "liked": (match_key(h.artist), match_key(h.album)) in liked,
              "both": h.both, "missing": h.missing, "songs": h.songs,
              "computer_size": h.to_copy_size, "phone_size": h.phone_size,
              "computer_total": sum(f.size or 0 for f in h.files)}
@@ -1315,10 +1575,22 @@ class Api:
             kept.write_bytes(data)
         elif kept.is_file():
             data = kept.read_bytes()
-        if not data:
-            return ""
-        kind = "png" if data.startswith(b"\x89PNG") else "jpeg"
-        return f"data:image/{kind};base64,{base64.b64encode(data).decode()}"
+        return _picture_url(data) if data else ""
+
+    def artist_picture(self, artist: str) -> str:
+        """The artist's photo as a data URL, "" if there is none. Asked of Deezer once, then kept."""
+        key = match_key(artist) or artist
+        kept = self._config.db_path.parent / "artists" / hashlib.sha1(key.encode()).hexdigest()
+        if kept.is_file():
+            data = kept.read_bytes()
+        else:
+            try:
+                data = self._photo(artist)
+            except (OSError, ValueError, MetadataError) as error:  # no network: asked again next time
+                log.warning("cannot get the photo of %s: %s", artist, error)
+                return ""
+            _write_bytes(kept, data)  # empty too: an artist with no photo is not asked about again
+        return _picture_url(data) if data else ""
 
     def _copy(self, pairs: list, one) -> dict:
         """Run `one(store, device, artist, album, progress)` for each album."""

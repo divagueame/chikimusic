@@ -81,19 +81,32 @@ uv run megam phone duplicates
 uv run pytest -q
 ```
 
-Settings also has five colour themes: Violet, Ocean, Forest, Sunset and Paper (always light).
+Settings also has five colour themes: Violet, Ocean, Forest, Sunset and Paper (always light); one
+whose colours come from the cover of what is playing; and a custom one: two colours of your choice
+and a picture of yours in the background, blurred and veiled as much as you like. The sun or moon
+beside the gear switches light and dark, whatever the theme (Paper stays light).
 
 The window speaks English, Spanish, German, French, Italian and Ukrainian: the computer's language,
 or the one chosen in Settings. A new one is a file in `gui/texts/` and a line in `gui/i18n.py`.
 
-Library is for listening: the albums on this computer, with covers; click one for its songs, ▶ to play it.
+Library is for listening: the albums on this computer, with covers, and above them a line of artists to show
+only one's albums. On a wide window a column beside them holds the player and the songs of the album you click
+("Album details" opens its full list, where songs can be fixed); on a narrow one a click opens that list.
+▶ plays an album. A heart on a song makes it a favourite (the play bar has one too): the favourites are the
+first album of the Library, the last one added on top, and play like any other. A heart on an album keeps it
+before the others. Both are kept next to the database, on this computer only. The artists' photos are asked of Deezer once and kept next to the database; without one, a
+cover of theirs is shown.
 Phone is for moving music: it shows the computer on one side and the phone on the other and
 says first what has not reached the phone yet. Sent files leave this computer, each after its copy is
-checked (a setting), so Library then holds only what was not sent. A play bar at the bottom plays an album (P pauses;
+checked (a setting), so Library then holds only what was not sent. A play bar at the bottom plays an album (Space or P pauses;
 on the Mac and Windows, elsewhere your usual player opens). Its first button switches between
 repeat all, repeat one and shuffle, and there is a volume slider (on the Mac the song restarts from the same
-point when you let go of it). A long silence at the end of a file is skipped. Click the progress line to jump, or the
-rest of the bar for the song list, which slides up over the screen (Esc closes it). Covers
+point when you let go of it). On the Mac and Windows the bar is there as soon as the app opens, paused on the
+last song where you left it, or on one picked by chance if there is none (closing the bar with its cross forgets
+the song). A long silence at the end of a file is skipped. Click the progress line to jump, or the
+rest of the bar for the song list, which slides up over the screen (Esc closes it). The small cover in the bar
+gives what is playing the whole window: a large cover and the controls, with the album's songs beside them,
+in two columns when there is room (Esc closes it). Covers
 come from the music files; a copy is kept next to the database for after they move.
 
 "New from your artists", on the first screen, lists what the artists you have released in the last year
@@ -123,7 +136,8 @@ How each missing song was resolved, by you or by itself, is written to `megam.ch
 database, with the videos offered: to find better rules from. It never leaves the computer.
 Folders the music has left are removed when the window opens. Settings can open the music folder.
 
-Keys: arrows move, Space selects, Enter opens or plays, Esc goes back, / searches, P pauses, Delete
+Keys: arrows move, Space selects, Enter opens or plays, Esc goes back, / searches, P pauses (so does
+Space, except on what it selects, and on a button while the song in the bar has not been played yet), Delete
 removes a download, Ctrl or ⌘ with Enter presses the main button.
 
 In the window: a song that turned out wrong can be swapped for another video (R in the

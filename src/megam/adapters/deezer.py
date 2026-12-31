@@ -1,8 +1,10 @@
 """Deezer's public catalogue: no key needed, no MusicBrainz ids."""
 
 import time
+import urllib.request
 from urllib.parse import urlencode
 
+from megam.domain.match import match_key
 from megam.domain.models import Album, Artist, Track
 
 from .musicbrainz import MetadataError, http_json
@@ -24,6 +26,21 @@ def _artist(a: dict) -> Artist:
         picture=a.get("picture_medium", ""),
         fans=a.get("nb_fan", 0),
     )
+
+
+def _download(url: str) -> bytes:
+    with urllib.request.urlopen(urllib.request.Request(url, headers=_HEADERS), timeout=20) as response:
+        return response.read()
+
+
+def artist_photo(name: str, catalog=None, download=_download) -> bytes:
+    """The photo of the artist called exactly that; empty when Deezer has none."""
+    wanted = match_key(name)
+    for artist in (catalog or DeezerCatalog()).search_artists(name):
+        # an address with no id in it is the grey silhouette of an artist with no photo
+        if match_key(artist.name) == wanted and artist.picture and "/artist//" not in artist.picture:
+            return download(artist.picture)
+    return b""
 
 
 class DeezerCatalog:

@@ -2,6 +2,7 @@ import json
 import signal
 import sqlite3
 import subprocess
+import sys
 import threading
 import time
 from contextlib import closing
@@ -75,7 +76,7 @@ def test_search_download_open_and_copy(tmp_path, make_audio, vlc):
     assert len(vlc.files) == 1 and list(opened[0].iterdir())
     row = api.library()[0]
     assert row.pop("phone_size") > 0
-    assert row == {"artist": "A", "album": "B [Deluxe]", "computer": 1, "phone": 1, "both": 1, "missing": 0, "songs": 1, "computer_size": 0,
+    assert row == {"artist": "A", "album": "B [Deluxe]", "liked": False, "computer": 1, "phone": 1, "both": 1, "missing": 0, "songs": 1, "computer_size": 0,
                    "computer_total": opened[0].joinpath("01 - One.m4a").stat().st_size}
     assert api.albums(0)[0]["have"] == ["computer", "phone"]
 
@@ -130,8 +131,48 @@ def test_the_theme_is_kept_and_an_unknown_one_ignored(tmp_path, make_audio, monk
     assert api.save_settings("", "", False, False, "", "forest")["theme"] == "forest"
     assert settings.load({"MEGAM_CONFIG": str(path)}).theme == "forest"
     assert api.save_settings("", "", False, False, "", "neon")["theme"] == ""
-    for theme in gui_api.THEMES:
-        assert not theme or f"[data-theme={theme}]" in page()
+    for theme in gui_api.THEMES:  # "cover" and "custom" are painted by the page itself
+        assert theme in ("", "cover", "custom") or f"[data-theme={theme}]" in page()
+
+
+def test_the_colours_of_the_custom_theme_are_kept_and_bad_ones_ignored(tmp_path, make_audio, monkeypatch):
+    path = tmp_path / "c.toml"
+    monkeypatch.setenv("MEGAM_CONFIG", str(path))
+    api = make(tmp_path, make_audio)
+    shown = api.save_look("#112233", "#AABBCC")
+    assert shown["theme"] == "custom"
+    assert shown["look"] == {"accent": "#112233", "accent2": "#AABBCC", "blur": 3, "veil": 70, "picture": ""}
+    assert settings.load({"MEGAM_CONFIG": str(path)}).accent == "#112233"
+    # the settings dialog keeps them
+    assert api.save_settings("", "", False, False, "", "custom")["look"]["accent2"] == "#AABBCC"
+    wrong = api.save_look("red", "url(x)", "much", 500)["look"]
+    assert wrong == {"accent": "", "accent2": "", "blur": 3, "veil": 95, "picture": ""}
+
+
+def test_light_or_dark_is_kept_and_anything_else_follows_the_computer(tmp_path, make_audio, monkeypatch):
+    path = tmp_path / "c.toml"
+    monkeypatch.setenv("MEGAM_CONFIG", str(path))
+    api = make(tmp_path, make_audio)
+    api.set_appearance("dark")
+    assert api.settings()["appearance"] == "dark"
+    assert settings.load({"MEGAM_CONFIG": str(path)}).appearance == "dark"
+    api.set_appearance("neon")
+    assert api.settings()["appearance"] == ""
+
+
+def test_the_background_picture_is_kept_until_removed(tmp_path, make_audio, monkeypatch):
+    monkeypatch.setenv("MEGAM_CONFIG", str(tmp_path / "c.toml"))
+    api = make(tmp_path, make_audio)
+    picture = "data:image/jpeg;base64,/9j/2Q=="
+    look = api.save_look("#112233", "#445566", 0, 40, picture)["look"]
+    assert (look["picture"], look["blur"], look["veil"]) == (picture, 0, 40)
+    assert (tmp_path / "m.background.jpg").read_bytes() == b"\xff\xd8\xff\xd9"
+    assert api.save_look("#112233", "#445566")["look"]["picture"] == picture  # not sent: unchanged
+    with pytest.raises(ValueError):
+        api.save_look("#112233", "#445566", 3, 70, "file:///etc/passwd")
+    assert api.settings()["look"]["picture"] == picture
+    assert api.save_look("#112233", "#445566", 3, 70, "")["look"]["picture"] == ""
+    assert not (tmp_path / "m.background.jpg").exists()
 
 
 def test_the_page_is_self_contained():
@@ -393,6 +434,102 @@ def test_the_volume_and_the_mode_are_remembered(tmp_path, make_audio):
     assert (again._mode, again._volume) == ("one", 20)
 
 
+def test_the_last_song_comes_back_paused_where_it_was(tmp_path, make_audio, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+    api, played, first, second = playing_two_songs(tmp_path, make_audio)
+    api.skip(1)
+    api._songs[1] = (*api._songs[1][:3], 100, api._songs[1][4])
+    api.seek(0.4)
+    api.quit_player()  # the window closes
+    assert played[-1].over
+
+    def opened():
+        again = Api(api._config)
+        again._start_player = lambda *a: played.append(Process(*a)) or played[-1]
+        return again
+
+    again, sounded = opened(), len(played)
+    state = again.status()
+    assert state["playing"] == second and state["player"]["paused"] and state["player"]["elapsed"] == 40
+    assert len(played) == sounded  # nothing sounds until asked
+    again.pause()
+    assert played[-1].start == pytest.approx(40, abs=2) and not again.status()["player"]["paused"]
+    again.skip(1)
+    assert again.status()["playing"] == first
+
+    again.stop()  # the cross: that song is forgotten, another one is ready next time
+    assert again.status()["player"] is None
+    assert opened().status()["player"]["elapsed"] == 0
+
+
+def test_closing_the_window_does_not_wait_for_a_busy_bar(tmp_path, make_audio):
+    """On Windows the busy bar may itself be waiting for the window."""
+    api, _, _, second = playing_two_songs(tmp_path, make_audio)
+    held, let_go = threading.Event(), threading.Event()
+
+    def busy():
+        with api._player_lock:
+            held.set()
+            let_go.wait(10)
+
+    threading.Thread(target=busy, daemon=True).start()
+    held.wait(5)
+    closing = threading.Thread(target=api.note_player, daemon=True)
+    closing.start()
+    closing.join(2)
+    stuck = closing.is_alive()
+    let_go.set()
+    assert not stuck
+    api.skip(1)
+    api._player_file.unlink()
+    api.note_player()  # with nothing in the way, the song is kept
+    assert json.loads(api._player_file.read_text(encoding="utf-8"))["last"]["track"] == second
+
+
+def test_with_no_last_song_one_by_chance_is_ready(tmp_path, make_audio, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+    api, _, first, second = playing_two_songs(tmp_path, make_audio)
+    api.stop()
+    state = Api(api._config).status()
+    assert state["playing"] in (first, second) and state["player"]["paused"] and state["player"]["elapsed"] == 0
+
+    api.play(first)
+    api.quit_player()
+    api._songs[0][4].unlink()  # the last one is gone meanwhile
+    assert Api(api._config).status()["playing"] == second
+    api._songs[1][4].unlink()  # and no music at all
+    assert Api(api._config).status()["player"] is None
+
+
+def test_favourite_songs_and_albums_are_kept_and_play_as_a_list(tmp_path, make_audio, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+    api, played, first, second = playing_two_songs(tmp_path, make_audio)
+    assert api.favourite_songs() == [] and not api.status()["player"]["liked"]
+    api.like_song(first)
+    api.like_song(second)
+    assert [s["id"] for s in api.favourite_songs()] == [second, first]  # the last liked first
+    assert api.status()["player"]["liked"] and all(s["liked"] for s in api.playlist()["songs"])
+
+    api.play(first, True)  # playing already: it goes on, and the favourites follow it
+    assert len(played) == 1 and api.status()["player"]["favourites"] and not api.status()["player"]["paused"]
+    assert [s["id"] for s in api.playlist()["songs"]] == [second, first]
+    assert api.status()["player"]["album"] != api.playlist()["album"] == "Favourites"  # its own album, for the cover
+    api.skip(1)
+    assert api.status()["playing"] == second
+
+    row = api.library()[0]
+    assert not row["liked"] and api.like_album(row["artist"], row["album"])
+    api.quit_player()
+    again = Api(api._config)  # the window opens again
+    again._start_player = lambda *a: Process(*a)
+    assert again.library()[0]["liked"] and again.status()["player"]["favourites"]
+    assert [s["id"] for s in again.favourite_songs()] == [second, first]
+    again.like_song(second)
+    assert not again.like_album(row["artist"], row["album"]) and not again.library()[0]["liked"]
+    api._songs[1][4].unlink()  # gone from the computer: not listed
+    assert again.favourite_songs() == []
+
+
 def sound(path, tone, silence):
     """A file with `tone` seconds of sound and `silence` seconds of nothing after it."""
     source = f"sine=frequency=440:duration={tone}" if tone else "anullsrc"
@@ -466,6 +603,24 @@ def test_the_cover_of_a_song_outlives_the_file(tmp_path, make_audio):
     file.unlink()  # moved to the phone
     assert api.cover(row["artist"], row["album"]) == shown
     assert api.cover("A", "Nothing") == ""
+
+
+def test_the_photo_of_an_artist_is_asked_once_and_kept(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    asked = []
+
+    def photo(name):
+        asked.append(name)
+        if name == "Offline":
+            raise OSError("no network")
+        return b"\x89PNG-face" if name == "A" else b""
+
+    api._photo = photo
+    assert api.artist_picture("A") == api.artist_picture("a")
+    assert api.artist_picture("A").startswith("data:image/png;base64,")
+    assert api.artist_picture("Nobody") == api.artist_picture("Nobody") == ""
+    assert api.artist_picture("Offline") == api.artist_picture("Offline") == ""
+    assert asked == ["A", "Nobody", "Offline", "Offline"]
 
 
 def test_starting_in_the_middle_plays_a_cut_of_the_song(make_audio, monkeypatch):

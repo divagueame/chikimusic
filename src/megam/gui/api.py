@@ -1276,6 +1276,15 @@ class Api:
         self._quiet_from = _sound_end(path)
         self._player = self._start_player(path, start, self._volume / 100)
 
+    def _start_again(self, point: float) -> None:
+        """The song playing, from that point; it goes on as it was if its file has left for the phone."""
+        if not self._songs[self._at][4].is_file():
+            return
+        paused = self._paused_at is not None
+        self._start(self._at, point)
+        if paused:
+            self.pause()
+
     def _reorder(self, at: int) -> None:
         """The album's order; shuffled, the song at `at` comes first and the others by chance."""
         self._order = list(range(len(self._songs)))
@@ -1343,10 +1352,7 @@ class Api:
             if self._waiting is not None:
                 self._waiting = point
             else:
-                paused = self._paused_at is not None
-                self._start(self._at, point)
-                if paused:
-                    self.pause()
+                self._start_again(point)
             self._keep_player()
 
     def change_mode(self) -> None:
@@ -1366,10 +1372,7 @@ class Api:
             if live := getattr(self._player, "set_volume", None):
                 live(self._volume / 100)
             elif done and self._player and self._playing() is not None:  # `afplay` takes it only at the start
-                paused = self._paused_at is not None
-                self._start(self._at, round(self._elapsed(), 1))
-                if paused:
-                    self.pause()
+                self._start_again(round(self._elapsed(), 1))
 
     def _elapsed(self) -> float:
         """Seconds into the song in the bar."""
@@ -1514,6 +1517,13 @@ class Api:
             for h in found
             if h.artist and h.album
         ]
+
+    def strays(self) -> dict:
+        """Songs on this computer that no known album has: `library` cannot show them, nor the phone get them."""
+        with Store(self._config.db_path) as store:
+            paths = [Path(f.path) for f in store.files("mac")
+                     if not f.track_id and (self._config.library_dir / f.path).is_file()]
+        return {"songs": len(paths), "folders": sorted({p.parent.as_posix() for p in paths})}
 
     def remove_files(self, pairs: list, sent: bool = False) -> int:
         """Take albums off this computer; how many songs went. `undo_remove_files` brings back the

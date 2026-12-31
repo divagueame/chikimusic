@@ -258,5 +258,7 @@
  "Add to favourites": "Aggiungi ai preferiti",
  "Remove from favourites": "Togli dai preferiti",
  "Favourites: hearts on songs and albums": "Preferiti: cuori su brani e album",
- "Player and songs beside the Library": "Player e brani accanto alla libreria"
+ "Player and songs beside the Library": "Player e brani accanto alla libreria",
+ "{n} song on this computer belongs to no known album, so it cannot be sent": "{n} brano su questo computer non appartiene a nessun album conosciuto e non può essere inviato",
+ "{n} songs on this computer belong to no known album, so they cannot be sent": "{n} brani su questo computer non appartengono a nessun album conosciuto e non possono essere inviati"
 }

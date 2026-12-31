@@ -1365,7 +1365,7 @@ async function phoneScreen() {
   const last = latest.copy;
   if (last.result) say([copied(last), ...last.result.failed.slice(0, 8)].join("\n"));
   const mine = drawn;
-  const rows = await api().library();
+  const [rows, strays] = await Promise.all([api().library(), api().strays()]);
   if (drawn !== mine) return;
   const waiting = rows.filter(r => r.computer && r.both < r.computer);
   const after = () => $("remove-sent").checked ? t("then removed from this computer") : "";
@@ -1395,7 +1395,7 @@ async function phoneScreen() {
       button(t("Set up your phone"), openSettings, true));
     if (!rows.some(r => r.computer)) return null;
     if (latest.copy.running || (latest.copy.left && latest.copy.to === "phone")) return null;
-    if (!waiting.length) return el("div", { className: "summary" },
+    if (!waiting.length) return strays.songs ? null : el("div", { className: "summary" },
       el("span", { textContent: t("\u2713 Everything on this computer is on your phone too.") }));
     const bytes = waiting.reduce((sum, r) => sum + r.computer_size, 0), lacking = waiting.filter(r => r.missing).length;
     return el("div", { className: "summary todo" },
@@ -1403,6 +1403,11 @@ async function phoneScreen() {
         el("small", { textContent: [bytes ? megabytes(bytes) : "", lacking ? t("{n} with songs missing", { n: lacking }) : "", after()].filter(Boolean).join("  \u00b7  ") })),
       button(t("Send to phone \u2192"), () => copyToPhone(waiting.map(pair)), true));
   };
+  const left = () => !strays.songs ? null : el("div", { className: "summary strays" },
+    el("span", {}, t(strays.songs > 1 ? "{n} songs on this computer belong to no known album, so they cannot be sent"
+      : "{n} song on this computer belongs to no known album, so it cannot be sent", { n: strays.songs }),
+      el("small", { textContent: strays.folders.slice(0, 3).join("  \u00b7  ") + (strays.folders.length > 3 ? "  \u2026" : "") })),
+    button(t("Open folder"), () => api().open_folder()));
   const cutShort = () => !latest.copy.left || latest.copy.running ? null : el("div", { className: "summary todo unfinished" },
     el("span", { textContent: unfinished(latest.copy) }),
     button(t("Forget it"), async () => { await api().forget_copy(); await heartbeat(); redraw(); }),
@@ -1469,7 +1474,7 @@ async function phoneScreen() {
     const wanted = $("filter").value.trim().toLowerCase();
     seenCovers.disconnect();
     showCopy();
-    $("content").replaceChildren(...[intro, transfer, cutShort(), summary(), el("div", { className: "columns" },
+    $("content").replaceChildren(...[intro, transfer, cutShort(), summary(), left(), el("div", { className: "columns" },
       column("\ud83d\udcbb " + t("On this computer"), "c", "computer", wanted, t("Nothing waiting here.")),
       column("\ud83d\udcf1 " + t("On your phone"), "p", "phone", wanted,
         phoneSet ? t("Press \u21bb to read the phone.") : t("Set up your phone in \u2699 Settings."),

@@ -48,3 +48,16 @@ def test_the_short_id_is_the_same_every_time():
 def test_windows_device_names_are_not_used():
     assert sanitize("Con") == "_Con" and sanitize("nul.mp3") == "_nul.mp3"
     assert sanitize("Contact") == "Contact"
+
+
+def test_a_whole_path_fits_in_what_windows_takes(monkeypatch):
+    long = Album(Artist("Orchester der Bayerischen Staatsoper " * 3), "Die Entführung aus dem Serail " * 5, 1965)
+    song = Track("Welcher Wechsel herrscht in meiner Seele " * 4, 7)
+    monkeypatch.setattr("sys.platform", "darwin")
+    assert len(str(mac_path(long, song, "m4a"))) > 260
+    assert mac_path(ALBUM, song, "m4a").parts[0] == "AC-DC"
+    monkeypatch.setattr("sys.platform", "win32")
+    path = mac_path(long, song, "m4a")
+    assert len(str(path)) <= 200 and path.name.startswith("07 - Welcher Wechsel") and path.suffix == ".m4a"
+    short = Track("One", 1)
+    assert mac_path(ALBUM, short, "m4a").as_posix() == "AC-DC/Who- (1990)/01 - One.m4a"

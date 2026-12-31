@@ -41,8 +41,11 @@ def test_the_play_bar_drives_the_page(tmp_path, make_audio):
     api._advance()
     window.over = False
     assert api.status()["playing"] == second
+    # the song before is let go only once this one sounds, or the media keys would go elsewhere
+    assert not any("megamAudio?.removeAttribute" in s for s in window.scripts)
 
     api.stop()
+    assert "removeAttribute('src')" in window.scripts[-1]
     assert api.status()["player"] is None
 
 

@@ -201,6 +201,7 @@ async function heartbeat() {
   const before = latest;
   latest = await api().status();
   showPlayer(latest.player);
+  tellSystem(latest.player);
   const { items, copy } = latest;
   const pending = pendingItems(items);
   listed = new Map(items.map(i => [`${i.artist}|${i.title}`, i.state]));
@@ -394,6 +395,32 @@ $("pause").onclick = () => playerDoes(() => api().pause());
 $("previous").onclick = () => playerDoes(() => api().skip(-1));
 $("next").onclick = () => playerDoes(() => api().skip(1));
 $("close-player").onclick = () => playerDoes(() => api().stop());
+
+// Where the sound is made by the page, the computer's media keys would act on it behind our back:
+// they go through the same calls as the buttons, and the system is told what is playing.
+let toldSystem;  // the song it knows
+
+async function tellSystem(now) {
+  const media = navigator.mediaSession;
+  if (!media) return;
+  media.playbackState = !now ? "none" : now.paused ? "paused" : "playing";
+  const song = now ? `${now.artist}|${now.album}|${now.title}` : "";
+  if (song === toldSystem) return;
+  toldSystem = song;
+  if (!now) return;
+  const keys = {
+    play: () => latest.player?.paused && api().pause(),
+    pause: () => latest.player && !latest.player.paused && api().pause(),
+    previoustrack: () => api().skip(-1),
+    nexttrack: () => api().skip(1),
+    stop: () => api().stop(),
+  };
+  for (const [key, action] of Object.entries(keys)) media.setActionHandler(key, () => playerDoes(async () => action()));
+  const cover = await api().cover(now.artist, now.album);
+  if (song !== toldSystem) return;  // another one plays by now
+  media.metadata = new MediaMetadata({ title: now.title, artist: now.artist, album: now.album,
+    artwork: cover ? [{ src: cover }] : [] });
+}
 
 $("now-bar").onclick = event => playerDoes(() => api().seek(event.offsetX / event.target.clientWidth));
 
@@ -1797,7 +1824,12 @@ function move(key) {
   return true;
 }
 
+// a song only ready since the start leaves Space to the button in focus
+const spaceIsForMusic = () => !latest.player?.waiting || document.activeElement === document.body;
+let spacePauses = false;  // the Space now held down was taken for the music
+
 document.addEventListener("keydown", event => {
+  spacePauses = false;
   if (document.querySelector("dialog[open]")) return;  // dialogs handle Enter and Esc
   if (document.activeElement.tagName === "SELECT" && event.key !== "Escape") return;  // it has its own keys
   if (document.activeElement.type === "range" && event.key.startsWith("Arrow")) return;  // so does a slider
@@ -1830,17 +1862,19 @@ document.addEventListener("keydown", event => {
   } else if (event.key === " " && card?.hasAttribute("aria-pressed")) {
     event.preventDefault();
     card.click();
-  } else if (event.key.toLowerCase() === "p" && !typing && !event.metaKey && !event.ctrlKey && latest.player) {
+  } else if ((event.key.toLowerCase() === "p" && !typing || event.key === " " && spaceIsForMusic() && (!typing || document.activeElement.type === "range"))
+      && !event.metaKey && !event.ctrlKey && latest.player) {
     event.preventDefault();
-    playerDoes(() => api().pause());
+    spacePauses = event.key === " ";
+    if (!event.repeat) playerDoes(() => api().pause());  // held down, it still counts once
   } else if (event.key === "/" && !typing) {
     event.preventDefault();
     $("artist").select();
   }
 });
-// a button also clicks when Space is released, which would undo the selection
+// a button also clicks when Space is released, which would undo the selection, or press it besides pausing
 document.addEventListener("keyup", event => {
-  if (event.key === " " && document.activeElement.hasAttribute("aria-pressed")) event.preventDefault();
+  if (event.key === " " && (spacePauses || document.activeElement.hasAttribute("aria-pressed"))) event.preventDefault();
 });
 
 window.addEventListener("pywebviewready", async () => {

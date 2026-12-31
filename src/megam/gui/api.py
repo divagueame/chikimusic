@@ -1293,7 +1293,10 @@ class Api:
 
     def stop(self) -> None:
         with self._player_lock:
+            player = self._player
             self._silence()
+            if release := getattr(player, "release", None):  # the page's player holds on to its song
+                release()
             self._songs, self._paused_at, self._waiting = [], None, None
             self._keep_player()  # closed by hand: that song is not the one brought back
 
@@ -1377,6 +1380,17 @@ class Api:
                 last["favourites"] = True
             _write(self._player_file, {"mode": self._mode, "volume": self._volume, "last": last})
 
+    def note_player(self) -> None:
+        """Keep the song as the window closes, unless the bar is busy.
+
+        The window waits for this, and on Windows a busy bar waits for the window: neither would
+        ever end. The point written some seconds before does as well then."""
+        if self._player_lock.acquire(blocking=False):
+            try:
+                self._keep_player()
+            finally:
+                self._player_lock.release()
+
     def playlist(self) -> dict:
         """The songs of the list playing: an album, or the favourites."""
         with self._player_lock:
@@ -1437,6 +1451,7 @@ class Api:
                 "seconds": seconds,
                 "elapsed": int(self._elapsed()),
                 "paused": self._paused_at is not None or self._waiting is not None,
+                "waiting": self._waiting is not None,  # ready since the start, not played yet
                 "mode": self._mode,
                 "volume": self._volume,
             }

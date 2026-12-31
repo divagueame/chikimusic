@@ -45,6 +45,7 @@ _JPEG = "data:image/jpeg;base64,"  # how the page hands over a background pictur
 BLUR, VEIL = (0, 20, 3), (30, 95, 70)  # of the picture: least, most, and at first
 PAUSE = 30 * 60  # seconds to leave YouTube alone once it refuses
 MODES = ("all", "one", "shuffle")  # what the play bar does after a song, in the order of its button
+KEEP_EVERY = 5  # seconds of a song between notes of where it is
 
 
 def _within(value, limits: tuple[int, int, int]) -> int:
@@ -284,6 +285,7 @@ class Api:
         self._start_player, self._player = player, None  # the process making sound
         self._songs, self._at, self._album = [], 0, ""  # (id, title, artist, seconds, path) of what plays
         self._since, self._paused_at = 0.0, None
+        self._waiting, self._kept_at = None, 0  # where last time's song waits for Play; last point written
         self._order, self._failed = [], 0  # of `_songs`, as they play; songs in a row that would not
         self._quiet_from = None  # where the song playing has nothing more to say
         self._mode, self._volume = MODES[0], 100
@@ -331,10 +333,13 @@ class Api:
             values = json.loads(self._copy_file.read_text(encoding="utf-8"))
             self._unfinished = {key: values[key] for key in self._unfinished}
             self._copy_status["to"] = self._unfinished["to"]
+        last = None
         with suppress(OSError, ValueError, KeyError, TypeError):
             values = json.loads(self._player_file.read_text(encoding="utf-8"))
             self._mode = values["mode"] if values["mode"] in MODES else MODES[0]
             self._volume = min(max(int(values["volume"]), 0), 100)
+            last = values.get("last")
+        self._ready_bar(last)
         with suppress(OSError, ValueError, KeyError, TypeError):
             values = json.loads(self._new_file.read_text(encoding="utf-8"))
             [_album(a) for a in values["albums"]]  # all readable, or none
@@ -356,6 +361,28 @@ class Api:
         if any(i.pending for i in self._queue):
             self._metadata = self._make_metadata(self._config)
             self._start_worker()
+
+    def _ready_bar(self, last: dict | None) -> None:
+        """A song in the play bar from the start, paused: nothing sounds until Play.
+
+        Last time's, where it was; if there is none, or it is gone, one picked by chance."""
+        if sys.platform not in ("darwin", "win32") or not self._config.db_path.is_file():  # no bar, or no music
+            return
+        try:
+            with Store(self._config.db_path) as store:
+                here = [f.track_id for f in store.files("mac")
+                        if f.track_id is not None and (self._config.library_dir / f.path).is_file()]
+            if not here:
+                return
+            if last and last["track"] in here:
+                track, point = last["track"], max(float(last["at"]), 0)
+            else:
+                track, point = random.choice(here), 0
+            self._take_album(track)
+        except Exception:  # a database that will not open, a damaged note: an empty bar will do
+            logging.getLogger(__name__).info("no song to put in the play bar", exc_info=True)
+            return
+        self._waiting = self._kept_at = point
 
     def _save(self) -> None:
         """Call with the queue locked."""
@@ -1130,27 +1157,33 @@ class Api:
         with self._player_lock:
             if self._playing() == track_id:
                 return self.pause()
-            with Store(self._config.db_path) as store:
-                album = store.album_of(track_id)
-                paths = {f.track_id: self._config.library_dir / f.path for f in store.files("mac")}
-                tracks = store.tracks(album.id) if album else []
-            songs = [
-                # the file's own length: the catalogue's can be shorter, and `scan` and `import` record none
-                (t.id, t.title, album.artist.name, audio_length(paths[t.id]) or t.duration, paths[t.id])
-                for t in tracks
-                if t.id in paths and paths[t.id].is_file()
-            ]
-            at = next((i for i, song in enumerate(songs) if song[0] == track_id), None)
-            if at is None:
-                raise RuntimeError(self._t("that song is not on this computer"))
-            self._songs, self._album = songs, album.title
-            self._art[match_key(album.artist.name), match_key(album.title)] = songs[at][4]
-            self._failed = 0
-            self._reorder(at)
-            self._start(at)
+            self._start(self._take_album(track_id))
+            self._keep_player()
+
+    def _take_album(self, track_id: int) -> int:
+        """Put the song's album in the play bar; where the song is in it."""
+        with Store(self._config.db_path) as store:
+            album = store.album_of(track_id)
+            paths = {f.track_id: self._config.library_dir / f.path for f in store.files("mac")}
+            tracks = store.tracks(album.id) if album else []
+        songs = [
+            # the file's own length: the catalogue's can be shorter, and `scan` and `import` record none
+            (t.id, t.title, album.artist.name, audio_length(paths[t.id]) or t.duration, paths[t.id])
+            for t in tracks
+            if t.id in paths and paths[t.id].is_file()
+        ]
+        at = next((i for i, song in enumerate(songs) if song[0] == track_id), None)
+        if at is None:
+            raise RuntimeError(self._t("that song is not on this computer"))
+        self._songs, self._album = songs, album.title
+        self._art[match_key(album.artist.name), match_key(album.title)] = songs[at][4]
+        self._at, self._failed = at, 0
+        self._reorder(at)
+        return at
 
     def _start(self, at: int, start: float = 0) -> None:
         self._silence()
+        self._waiting = None
         self._at, self._since, self._paused_at = at, time.monotonic() - start, None
         path = self._songs[at][4]  # no player back: another app plays it
         self._quiet_from = _sound_end(path)
@@ -1185,11 +1218,24 @@ class Api:
             self._silence()
             if release := getattr(player, "release", None):  # the page's player holds on to its song
                 release()
-            self._songs, self._paused_at = [], None
+            self._songs, self._paused_at, self._waiting = [], None, None
+            self._keep_player()  # closed by hand: that song is not the one brought back
+
+    def quit_player(self) -> None:
+        """The window is going: end the sound, and keep the song for next time."""
+        with self._player_lock:
+            self._keep_player()
+            self._silence()
 
     def pause(self) -> None:
         """Pause, or go on from there."""
         with self._player_lock:
+            if self._waiting is not None:  # brought back from last time: nothing sounds yet
+                if self._songs[self._at][4].is_file():
+                    self._start(self._at, self._waiting)
+                else:
+                    self.stop()
+                return
             if not self._player:
                 return
             if self._paused_at is None:
@@ -1199,16 +1245,22 @@ class Api:
                 self._player.send_signal(signal_of("SIGCONT"))
                 self._since += time.monotonic() - self._paused_at
                 self._paused_at = None
+            self._keep_player()
 
     def seek(self, fraction: float) -> None:
         """Go to that point of the song playing."""
         with self._player_lock:
             if self._playing() is None or not (seconds := self._songs[self._at][3]):
                 return
-            paused = self._paused_at is not None
-            self._start(self._at, round(min(max(fraction, 0), 0.99) * seconds, 1))
-            if paused:
-                self.pause()
+            point = round(min(max(fraction, 0), 0.99) * seconds, 1)
+            if self._waiting is not None:
+                self._waiting = point
+            else:
+                paused = self._paused_at is not None
+                self._start(self._at, point)
+                if paused:
+                    self.pause()
+            self._keep_player()
 
     def change_mode(self) -> None:
         """On to the next of: repeat all, repeat one, shuffle."""
@@ -1226,15 +1278,37 @@ class Api:
                 self._keep_player()
             if live := getattr(self._player, "set_volume", None):
                 live(self._volume / 100)
-            elif done and self._playing() is not None:  # `afplay` takes it only at the start
+            elif done and self._player and self._playing() is not None:  # `afplay` takes it only at the start
                 paused = self._paused_at is not None
-                elapsed = (self._paused_at or time.monotonic()) - self._since
-                self._start(self._at, round(elapsed, 1))
+                self._start(self._at, round(self._elapsed(), 1))
                 if paused:
                     self.pause()
 
+    def _elapsed(self) -> float:
+        """Seconds into the song in the bar."""
+        if self._waiting is not None:
+            return self._waiting
+        return (self._paused_at or time.monotonic()) - self._since
+
     def _keep_player(self) -> None:
-        _write(self._player_file, {"mode": self._mode, "volume": self._volume})
+        """The settings of the bar, and what is in it: it comes back when the window opens again."""
+        with self._player_lock:
+            last = None
+            if self._songs and (self._player or self._waiting is not None):
+                last = {"track": self._songs[self._at][0], "at": round(self._elapsed(), 1)}
+            self._kept_at = last["at"] if last else 0
+            _write(self._player_file, {"mode": self._mode, "volume": self._volume, "last": last})
+
+    def note_player(self) -> None:
+        """Keep the song as the window closes, unless the bar is busy.
+
+        The window waits for this, and on Windows a busy bar waits for the window: neither would
+        ever end. The point written some seconds before does as well then."""
+        if self._player_lock.acquire(blocking=False):
+            try:
+                self._keep_player()
+            finally:
+                self._player_lock.release()
 
     def playlist(self) -> dict:
         """The songs of the album playing."""
@@ -1246,8 +1320,9 @@ class Api:
 
     def skip(self, step: int) -> None:
         with self._player_lock:
-            if self._player and (at := self._following(step)) is not None:
+            if (self._player or self._waiting is not None) and (at := self._following(step)) is not None:
                 self._start(at)
+                self._keep_player()
 
     def _advance(self) -> None:
         """When a song has finished, what the mode says comes next."""
@@ -1257,6 +1332,8 @@ class Api:
             if (code := self._player.poll()) is None:
                 quiet = self._paused_at is None and self._quiet_from is not None
                 if not quiet or time.monotonic() - self._since < self._quiet_from:
+                    if abs(self._elapsed() - self._kept_at) >= KEEP_EVERY:  # should the app be killed
+                        self._keep_player()
                     return
                 code = 0  # only silence is left: as good as over
             self._failed = self._failed + 1 if code else 0
@@ -1266,10 +1343,11 @@ class Api:
                 self.stop()
             else:
                 self._start(at)
+                self._keep_player()
 
     def _playing(self) -> int | None:
         with self._player_lock:
-            if self._player and self._player.poll() is None:
+            if self._waiting is not None or (self._player and self._player.poll() is None):
                 return self._songs[self._at][0]
             return None
 
@@ -1278,14 +1356,14 @@ class Api:
             if self._playing() is None:
                 return None
             _, title, artist, seconds, _path = self._songs[self._at]
-            until = self._paused_at or time.monotonic()
             return {
                 "title": title,
                 "artist": artist,
                 "album": self._album,
                 "seconds": seconds,
-                "elapsed": int(until - self._since),
-                "paused": self._paused_at is not None,
+                "elapsed": int(self._elapsed()),
+                "paused": self._paused_at is not None or self._waiting is not None,
+                "waiting": self._waiting is not None,  # ready since the start, not played yet
                 "mode": self._mode,
                 "volume": self._volume,
             }

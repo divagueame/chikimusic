@@ -1711,6 +1711,8 @@ function move(key) {
   return true;
 }
 
+// a song only ready since the start leaves Space to the button in focus
+const spaceIsForMusic = () => !latest.player?.waiting || document.activeElement === document.body;
 let spacePauses = false;  // the Space now held down was taken for the music
 
 document.addEventListener("keydown", event => {
@@ -1747,7 +1749,7 @@ document.addEventListener("keydown", event => {
   } else if (event.key === " " && card?.hasAttribute("aria-pressed")) {
     event.preventDefault();
     card.click();
-  } else if ((event.key.toLowerCase() === "p" && !typing || event.key === " " && (!typing || document.activeElement.type === "range"))
+  } else if ((event.key.toLowerCase() === "p" && !typing || event.key === " " && spaceIsForMusic() && (!typing || document.activeElement.type === "range"))
       && !event.metaKey && !event.ctrlKey && latest.player) {
     event.preventDefault();
     spacePauses = event.key === " ";

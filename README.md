@@ -99,7 +99,9 @@ says first what has not reached the phone yet. Sent files leave this computer, e
 checked (a setting), so Library then holds only what was not sent. A play bar at the bottom plays an album (Space or P pauses;
 on the Mac and Windows, elsewhere your usual player opens). Its first button switches between
 repeat all, repeat one and shuffle, and there is a volume slider (on the Mac the song restarts from the same
-point when you let go of it). A long silence at the end of a file is skipped. Click the progress line to jump, or the
+point when you let go of it). On the Mac and Windows the bar is there as soon as the app opens, paused on the
+last song where you left it, or on one picked by chance if there is none (closing the bar with its cross forgets
+the song). A long silence at the end of a file is skipped. Click the progress line to jump, or the
 rest of the bar for the song list, which slides up over the screen (Esc closes it). The small cover in the bar
 gives what is playing the whole window: a large cover and the controls, with the album's songs beside them,
 in two columns when there is room (Esc closes it). Covers
@@ -133,7 +135,7 @@ database, with the videos offered: to find better rules from. It never leaves th
 Folders the music has left are removed when the window opens. Settings can open the music folder.
 
 Keys: arrows move, Space selects, Enter opens or plays, Esc goes back, / searches, P pauses (so does
-Space while something plays, except on what it selects), Delete
+Space, except on what it selects, and on a button while the song in the bar has not been played yet), Delete
 removes a download, Ctrl or ⌘ with Enter presses the main button.
 
 In the window: a song that turned out wrong can be swapped for another video (R in the

@@ -585,3 +585,13 @@ def test_an_artist_shows_only_their_albums(drive):
         await document.querySelectorAll("#artists .face")[1].show();
         note(calls.some(c => c.startsWith("artist_picture")));
     """, SHELF, WIDE) == ["All,Ana,Bob", "Uno,Dos,Tres", "Tres", "[] false", "Uno", "true"]
+
+
+def test_space_presses_a_button_while_the_song_is_only_ready(drive):
+    assert drive("""
+        const played = () => calls.filter(c => c.startsWith("pause")).length;
+        await wait(); at("go-library").focus(); press(" "); note(played());
+        document.activeElement.blur(); press(" "); note(played());
+        state.player.waiting = false; await wait(); at("go-library").focus(); press(" "); note(played());
+    """, """state.player = { title: "One", artist: "Ana", album: "Uno", seconds: 60, elapsed: 5, paused: true, waiting: true, mode: "all", volume: 70 };
+        fake.cover = async () => "";""") == ["0", "1", "2"]

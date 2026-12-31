@@ -2,6 +2,7 @@ import json
 import signal
 import sqlite3
 import subprocess
+import sys
 import threading
 import time
 from contextlib import closing
@@ -431,6 +432,73 @@ def test_the_volume_and_the_mode_are_remembered(tmp_path, make_audio):
 
     again = Api(api._config)
     assert (again._mode, again._volume) == ("one", 20)
+
+
+def test_the_last_song_comes_back_paused_where_it_was(tmp_path, make_audio, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+    api, played, first, second = playing_two_songs(tmp_path, make_audio)
+    api.skip(1)
+    api._songs[1] = (*api._songs[1][:3], 100, api._songs[1][4])
+    api.seek(0.4)
+    api.quit_player()  # the window closes
+    assert played[-1].over
+
+    def opened():
+        again = Api(api._config)
+        again._start_player = lambda *a: played.append(Process(*a)) or played[-1]
+        return again
+
+    again, sounded = opened(), len(played)
+    state = again.status()
+    assert state["playing"] == second and state["player"]["paused"] and state["player"]["elapsed"] == 40
+    assert len(played) == sounded  # nothing sounds until asked
+    again.pause()
+    assert played[-1].start == pytest.approx(40, abs=2) and not again.status()["player"]["paused"]
+    again.skip(1)
+    assert again.status()["playing"] == first
+
+    again.stop()  # the cross: that song is forgotten, another one is ready next time
+    assert again.status()["player"] is None
+    assert opened().status()["player"]["elapsed"] == 0
+
+
+def test_closing_the_window_does_not_wait_for_a_busy_bar(tmp_path, make_audio):
+    """On Windows the busy bar may itself be waiting for the window."""
+    api, _, _, second = playing_two_songs(tmp_path, make_audio)
+    held, let_go = threading.Event(), threading.Event()
+
+    def busy():
+        with api._player_lock:
+            held.set()
+            let_go.wait(10)
+
+    threading.Thread(target=busy, daemon=True).start()
+    held.wait(5)
+    closing = threading.Thread(target=api.note_player, daemon=True)
+    closing.start()
+    closing.join(2)
+    stuck = closing.is_alive()
+    let_go.set()
+    assert not stuck
+    api.skip(1)
+    api._player_file.unlink()
+    api.note_player()  # with nothing in the way, the song is kept
+    assert json.loads(api._player_file.read_text(encoding="utf-8"))["last"]["track"] == second
+
+
+def test_with_no_last_song_one_by_chance_is_ready(tmp_path, make_audio, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+    api, _, first, second = playing_two_songs(tmp_path, make_audio)
+    api.stop()
+    state = Api(api._config).status()
+    assert state["playing"] in (first, second) and state["player"]["paused"] and state["player"]["elapsed"] == 0
+
+    api.play(first)
+    api.quit_player()
+    api._songs[0][4].unlink()  # the last one is gone meanwhile
+    assert Api(api._config).status()["playing"] == second
+    api._songs[1][4].unlink()  # and no music at all
+    assert Api(api._config).status()["player"] is None
 
 
 def sound(path, tone, silence):

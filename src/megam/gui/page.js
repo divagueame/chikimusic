@@ -1156,23 +1156,25 @@ function fill(s) {
   $("language").value = s.language;
   $("theme").replaceChildren(...Object.entries(s.themes).map(([value, textContent]) => el("option", { value, textContent })));
   $("theme").value = theme = s.theme;
-  look = { accent: s.look?.accent || "#8b5cf6", accent2: s.look?.accent2 || "#ec4899", appearance: s.look?.appearance ?? "" };
+  look = { accent: s.look?.accent || "#8b5cf6", accent2: s.look?.accent2 || "#ec4899", appearance: s.look?.appearance ?? "",
+    blur: s.look?.blur ?? 3, veil: s.look?.veil ?? 70, picture: s.look?.picture ?? "" };
   paint(theme);
   translatePage();
   ffmpeg = s.ffmpeg;
 }
 
 let theme = "";  // the saved one: the dialog shows others while choosing
-let look;        // the saved colours of the custom theme
-const paint = (name, colours = look) => {
+let look;        // the saved colours and picture of the custom theme
+const paint = (name, chosen = look) => {
   document.documentElement.dataset.theme = name;
   $("customize").hidden = name !== "custom";
-  colour(name === "custom" ? colours : null);
+  colour(name === "custom" ? chosen : null);
+  backdrop(name === "custom" ? chosen : null);
 };
 $("theme").onchange = () => paint($("theme").value);
 $("customize").onclick = () => $("settings").close("customize");
 
-// -- the custom theme: two colours and light or dark are chosen, the rest follows from them --
+// -- the custom theme: two colours, light or dark and a picture are chosen, the rest follows --
 
 const rgb = hex => [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16));
 const mix = (hex, other, part) => "#" + rgb(hex).map((v, i) => Math.round(v + (rgb(other)[i] - v) * part).toString(16).padStart(2, "0")).join("");
@@ -1207,14 +1209,72 @@ function colour(chosen) {
 }
 darkComputer.onchange = () => $("look").hidden ? paint(theme) : preview();
 
-const chosenLook = () => ({ accent: $("look-accent").value, accent2: $("look-accent2").value, appearance: $("look-appearance").value });
-const preview = () => { $("look-adjusted").hidden = !colour(chosenLook()); };
+// with no picture, the plain background is back
+function backdrop(chosen) {
+  const url = chosen?.picture || "";
+  const wall = $("wallpaper");
+  wall.hidden = $("veil").hidden = !url;
+  document.body.classList.toggle("pictured", !!url);
+  wall.style.backgroundImage = url && `url("${url}")`;
+  wall.style.filter = url && chosen.blur ? `blur(${chosen.blur}px)` : "";
+  wall.style.inset = url ? `-${chosen.blur * 2}px` : "";  // no pale edges around a blurred picture
+  $("veil").style.opacity = url ? chosen.veil / 100 : "";
+}
+
+let picture = "";  // the one in the panel, saved or not
+
+const chosenLook = () => ({ accent: $("look-accent").value, accent2: $("look-accent2").value, appearance: $("look-appearance").value,
+  blur: +$("look-blur").value, veil: +$("look-veil").value, picture });
+const preview = () => {
+  const chosen = chosenLook();
+  $("look-adjusted").hidden = !colour(chosen);
+  backdrop(chosen);
+  $("look-remove").hidden = !picture;
+  $("look-blur").disabled = $("look-veil").disabled = !picture;
+};
 $("look-accent").oninput = $("look-accent2").oninput = $("look-appearance").onchange = preview;
+$("look-blur").oninput = $("look-veil").oninput = preview;
+
+// no larger than a screen needs; done here, so Python only has to keep it
+async function shrink(file) {
+  const bitmap = new Image(), url = URL.createObjectURL(file);
+  try {
+    await new Promise((done, failed) => { bitmap.onload = done; bitmap.onerror = failed; bitmap.src = url; });
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+  const scale = Math.min(1, 2560 / Math.max(bitmap.width, bitmap.height));
+  const canvas = el("canvas", { width: Math.round(bitmap.width * scale), height: Math.round(bitmap.height * scale) });
+  const draw = canvas.getContext("2d");
+  draw.fillStyle = getComputedStyle(document.body).backgroundColor;  // what shows where it is see-through
+  draw.fillRect(0, 0, canvas.width, canvas.height);
+  draw.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/jpeg", .85);
+}
+
+$("look-choose").onclick = () => $("look-file").click();
+$("look-file").onchange = async event => {
+  const file = event.target.files[0];
+  event.target.value = "";  // the same file can be chosen again
+  if (!file) return;
+  $("look-unreadable").hidden = true;
+  try {
+    picture = await shrink(file);
+  } catch {
+    $("look-unreadable").hidden = false;
+  }
+  if (!$("look").hidden) preview();
+};
+$("look-remove").onclick = () => { picture = ""; preview(); $("look-choose").focus(); };
 
 function openLook() {
   $("look-accent").value = look.accent;
   $("look-accent2").value = look.accent2;
   $("look-appearance").value = look.appearance;
+  $("look-blur").value = look.blur;
+  $("look-veil").value = look.veil;
+  picture = look.picture;
+  $("look-unreadable").hidden = true;
   $("look").hidden = false;
   preview();
   $("look-accent").focus();
@@ -1227,8 +1287,9 @@ function closeLook() {
 }
 $("look-cancel").onclick = closeLook;
 $("look-save").onclick = async () => {
-  const { accent, accent2, appearance } = chosenLook();
-  const s = await busy(t("Saving..."), () => api().save_look(accent, accent2, appearance));
+  const { accent, accent2, appearance, blur, veil } = chosenLook();
+  const changed = picture === look.picture ? null : picture;  // it is large: only sent when new
+  const s = await busy(t("Saving..."), () => api().save_look(accent, accent2, appearance, blur, veil, changed));
   if (s) { fill(s); closeLook(); say(t("Saved.")); }
 };
 

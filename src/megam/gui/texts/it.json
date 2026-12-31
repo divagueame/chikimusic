@@ -241,5 +241,10 @@
  "Appearance": "Aspetto",
  "Light": "Chiaro",
  "Dark": "Scuro",
- "Colours adjusted a little so text stays readable.": "Colori un po' ritoccati perché il testo resti leggibile."
+ "Colours adjusted a little so text stays readable.": "Colori un po' ritoccati perché il testo resti leggibile.",
+ "Background picture": "Immagine di sfondo",
+ "Choose picture…": "Scegli immagine…",
+ "This picture could not be opened.": "Non è stato possibile aprire questa immagine.",
+ "Blur": "Sfocatura",
+ "Veil": "Velo"
 }

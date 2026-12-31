@@ -239,6 +239,16 @@ body:has(#look:not([hidden])) { padding-right: 290px; }
 #look input[type=color] { width: 56px; height: 34px; padding: 3px; }
 #look select { width: auto; margin: 0; }
 #look small { color: var(--dim); }
-#look div { display: flex; justify-content: flex-end; gap: 8px; margin-top: auto; }
+#look h3 { margin: 6px 0 0; }
+#look input[type=range] { width: 140px; padding: 0; border: 0; background: none; accent-color: var(--accent); }
+#look div { display: flex; flex-wrap: wrap; gap: 8px; }
+#look .end { justify-content: flex-end; margin-top: auto; }
 @media (max-width: 860px) { body:has(#look:not([hidden])) { padding-right: 0; } }  /* no room to share: the panel lies over */
 #settings #customize { display: block; margin-bottom: 10px; }
+/* the background picture lies behind everything, under a veil of the theme's colour */
+body { isolation: isolate; }
+#wallpaper, #veil { position: fixed; inset: 0; z-index: -1; pointer-events: none; }
+#wallpaper { background: center / cover no-repeat; }
+#veil { background: var(--bg); }
+body.pictured header, body.pictured .card, body.pictured #player { background: color-mix(in srgb, var(--card) 82%, transparent); }
+body.pictured .card { backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }

@@ -28,6 +28,8 @@ class Config:
     accent: str = ""  # of the custom theme: "#rrggbb"; empty is violet's
     accent2: str = ""  # its second colour
     appearance: str = ""  # of the custom theme: light or dark; empty follows the computer
+    blur: str = ""  # of its background picture, 0 to 20; empty is 3
+    veil: str = ""  # how much the theme covers the picture, 30 to 95 percent; empty is 70
 
     def require(self, name: str) -> str:
         value = getattr(self, name)

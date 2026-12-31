@@ -536,6 +536,7 @@ class Api:
             "theme": theme if theme in THEMES else "",
         }
         settings.save(values)
+        before = self._config.library_dir
         self._config = replace(
             self._config,
             library_dir=Path(values["library_dir"] or self._config.library_dir).expanduser(),
@@ -549,6 +550,9 @@ class Api:
             theme=values["theme"],
         )
         self._t = Translator(self._config.language)
+        if self._config.library_dir != before:
+            with Store(self._config.db_path) as store:
+                get.owned_tracks(store, self._config.library_dir)  # notes which songs are in this folder
         return self.settings()
 
     # -- search --

@@ -97,14 +97,23 @@ def save(store: Store, album: Album, tracks: list[Track]) -> tuple[Album, list[T
 
 
 def owned_tracks(store: Store, library: Path) -> set[int]:
-    """Track ids with a live file. A Mac file that has vanished is noted as deleted."""
-    owned = {f.track_id for f in store.files("phone")}
+    """Track ids with a live file. A Mac file that has vanished is noted as deleted, and one
+    that is back, with its folder or from the Trash, as there again."""
+    here, paths = set(), set()
     for file in store.files("mac"):
         if (library / file.path).is_file():
-            owned.add(file.track_id)
+            here.add(file.track_id)
+            paths.add(file.path)
         elif library.is_dir():  # not merely an unplugged disk
             store.mark_deleted(file.id)
-    return owned - {None}
+    for file in reversed(store.files("mac", include_deleted=True)):  # the last record of a path is the right one
+        if file.track_id and file.track_id not in here and file.path not in paths:
+            local = library / file.path
+            if local.is_file() and local.stat().st_size == file.size:
+                store.restore(file.id)
+                here.add(file.track_id)
+                paths.add(file.path)
+    return (here | {f.track_id for f in store.files("phone")}) - {None}
 
 
 def had_before(store: Store, library: Path, album: Album) -> str | None:

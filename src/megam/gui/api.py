@@ -50,6 +50,7 @@ _COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
 _JPEG = "data:image/jpeg;base64,"  # how the page hands over a background picture, and gets it back
 BLUR, VEIL = (0, 20, 3), (30, 95, 70)  # of the picture: least, most, and at first
 PAUSE = 30 * 60  # seconds to leave YouTube alone once it refuses
+PHONE_GONE = "Phone not reachable: open VLC and turn on WiFi Sharing"
 RESUMES = 3  # times a copy cut short goes on by itself without an album getting there
 SETTLED = 8  # seconds the phone answers before that: VLC has just been opened
 SOON = 2 * 60  # seconds until looking whether there is internet or room again
@@ -1862,7 +1863,7 @@ class Api:
         """What went wrong with the phone, for the user; the details go to the log."""
         log.warning("phone: %s", error)
         gone = isinstance(error, DeviceError) and error.__cause__ and not isinstance(error.__cause__, urllib.error.HTTPError)
-        return self._t("Phone not reachable: open VLC and turn on WiFi Sharing") if gone else str(error)
+        return self._t(PHONE_GONE) if gone else str(error)
 
     def _copy(self, pairs: list, one) -> dict:
         """Run `one(store, device, artist, album, progress)` for each album."""
@@ -1885,9 +1886,11 @@ class Api:
                     failed.append(self._why(error))
                     break
                 copied += len(report.verified)
-                failed += [f"{name}: {reason}" for name, reason in report.kept]
                 if report.kept and not device.is_online():
+                    log.warning("phone: %s", report.kept)
+                    failed.append(self._t(PHONE_GONE))  # its songs are tried again, so not one by one
                     break
+                failed += [f"{name}: {reason}" for name, reason in report.kept]
                 self._done_with([pairs[number - 1]])
                 self._resumes = 0
         return {"copied": copied, "failed": failed}

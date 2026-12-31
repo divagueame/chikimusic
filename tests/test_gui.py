@@ -1114,6 +1114,8 @@ def test_an_album_the_phone_left_in_the_middle_of_is_continued_too(tmp_path, mak
     api._phone_busy.acquire()
     api._run_copy("phone", [["A", "One"], ["A", "Two"]], True, one)
     assert tried == ["One"] and api.status()["copy"]["left"] == 2
+    assert api.status()["copy"]["result"] == {
+        "copied": 1, "failed": ["Phone not reachable: open VLC and turn on WiFi Sharing"]}  # not song by song
 
 
 def test_an_automatic_copy_does_not_forget_the_unfinished_one(tmp_path, make_audio, monkeypatch):

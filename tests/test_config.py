@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from megam.config import ConfigError, load
+from megam.config import ConfigError, load, save
 
 
 def write(tmp_path, text):
@@ -54,3 +54,18 @@ def test_quality_is_best_or_small(tmp_path):
     assert load({"MEGAM_CONFIG": str(path)}).quality == "small"
     with pytest.raises(ConfigError, match="best or small"):
         load({"MEGAM_CONFIG": str(path), "MEGAM_QUALITY": "tiny"})
+
+
+def test_settings_survive_a_save_that_fails_half_way(tmp_path, monkeypatch):
+    env = {"MEGAM_CONFIG": str(tmp_path / "config.toml")}
+    save({"phone_host": "phone.local"}, env)
+    write = Path.write_text
+
+    def full_disk(self, text, **options):
+        write(self, text[: len(text) // 2], **options)
+        raise OSError("disk full")
+
+    monkeypatch.setattr(Path, "write_text", full_disk)
+    with pytest.raises(OSError):
+        save({"theme": "ocean"}, env)
+    assert load(env).phone_host == "phone.local"

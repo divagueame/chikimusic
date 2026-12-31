@@ -834,7 +834,10 @@ function estimate(counts) {
   return el("small", { className: "estimate", textContent: [t(songs > 1 ? "{n} songs" : "{n} song", { n: songs }), t("about {time}", { time }), size].join("  ·  ") });
 }
 
-const length = seconds => seconds ? `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}` : "";
+const length = seconds => {
+  const whole = Math.round(seconds || 0);  // first, or 59.7 would be 0:60
+  return whole ? `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}` : "";
+};
 
 // what is wanted, or a video for it, on one line of a comparison
 const line = (label, title, detail, seconds, ...marks) => [

@@ -718,3 +718,7 @@ def test_a_late_answer_does_not_bring_back_the_past_nor_repeat_the_news(drive):
         state.copy = done; await wait(2500);
         note(toasts);
     """) == ["1"]
+
+
+def test_a_length_never_shows_sixty_seconds(drive):
+    assert drive("note([length(119.6), length(59.7), length(61.2), length(0)].join())") == ["2:00,1:00,1:01,"]

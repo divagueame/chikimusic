@@ -1668,8 +1668,7 @@ class Api:
             with suppress(TagError):
                 data = read_cover(file)
         if data:
-            kept.parent.mkdir(parents=True, exist_ok=True)
-            kept.write_bytes(data)
+            _write_bytes(kept, data)
         elif kept.is_file():
             data = kept.read_bytes()
         return _picture_url(data) if data else ""

@@ -324,7 +324,8 @@ def download(
             if apply:  # put back by hand, say
                 _take_note(store, record, str(relative))
                 report.verified.append(remote.name)
-                have.add(record.track_id)
+                if record.track_id:
+                    have.add(record.track_id)
             continue
         if target.exists():
             taken = {p.name for p in target.parent.iterdir()}

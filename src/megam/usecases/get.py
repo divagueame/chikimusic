@@ -213,6 +213,12 @@ def download_album(
             try:
                 temp.mkdir(parents=True, exist_ok=True)
                 got = source.download(found, temp, cancelled)
+                if track.id not in replace and any(
+                    f.track_id == track.id and (library / f.path).is_file() for f in store.files("mac")
+                ):  # it came from the phone meanwhile, say
+                    got.path.unlink()
+                    report.owned.append(track)
+                    continue
                 if not art_asked:
                     art, art_asked = cover.cover(album, found.url), True
                     kind = getattr(cover, "used", None)

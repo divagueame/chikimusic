@@ -1236,7 +1236,8 @@ class Api:
 
     def do_without(self, ident: int, track_ids: list[int], without: bool = True) -> None:
         """These songs no longer count as missing, or do again."""
-        item = self._item(ident)
+        if not (item := self._item(ident)):
+            return
         with self._lock, Store(self._config.db_path) as store:
             store.set_unwanted(track_ids, without)
             item.missing = [t for t in item.missing if t.id not in track_ids]
@@ -1549,7 +1550,8 @@ class Api:
 
     def videos(self, ident: int, track_id: int) -> list[dict]:
         """Videos to choose from for one missing song."""
-        item = self._item(ident)
+        if not (item := self._item(ident)):
+            return []
         if not item.videos.get(track_id):
             track = next(t for t in self._tracks_of(item) if t.id == track_id)
             source = self._make_source(self._config)
@@ -1620,9 +1622,7 @@ class Api:
         named = lambda album: (match_key(album.artist.name), match_key(album.title)) in keys
         self._phone_task()  # not while they are being copied
         try:
-            with self._lock:
-                if any(i.pending and named(i.saved or i.album) for i in self._queue):
-                    raise RuntimeError(self._t("Wait for the downloads to finish first."))
+            self._not_downloading(keys)
             folder = self._config.library_dir
             with Store(self._config.db_path) as store:
                 if sent:
@@ -1635,7 +1635,7 @@ class Api:
             if self._removed_files:
                 shutil.rmtree(self._removed_files[0], ignore_errors=True)
             name = pairs[0][1] if len(pairs) == 1 else self._t("{n} albums", n=len(pairs))
-            self._removed_files = aside, name, folder, gone
+            self._removed_files = aside, name, folder, gone, keys
             with self._lock:  # or trying all again would download them
                 for item in [i for i in self._queue if not i.pending and named(i.saved or i.album)]:
                     self._queue.remove(item)
@@ -1646,6 +1646,12 @@ class Api:
             return len(gone)
         finally:
             self._phone_busy.release()
+
+    def _not_downloading(self, keys: set) -> None:
+        with self._lock:
+            albums = [i.saved or i.album for i in self._queue if i.pending]
+        if any((match_key(a.artist.name), match_key(a.title)) in keys for a in albums):
+            raise RuntimeError(self._t("Wait for the downloads to finish first."))
 
     def _check_on_phone(self, store: Store, keys: set) -> None:
         listed = {f.path for f in self._make_device(self._config).list_files()}
@@ -1658,7 +1664,8 @@ class Api:
         self._phone_task()
         try:
             if self._removed_files:
-                aside, _, folder, gone = self._removed_files
+                aside, _, folder, gone, keys = self._removed_files
+                self._not_downloading(keys)  # or they would be there twice
                 with Store(self._config.db_path) as store:
                     library.bring_back(store, folder, aside, gone)
                 self._removed_files = None  # only now: after an error it can be tried again

@@ -122,3 +122,15 @@ def test_only_jobs_of_dead_processes_are_swept(tmp_path):
 
 def test_database_allows_a_reader_while_writing(store):
     assert store._db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+
+
+def test_restoring_a_record_whose_path_is_taken_changes_nothing(tmp_path):
+    with Store(tmp_path / "m.db") as store:
+        old = store.add_file("mac", "A/one.m4a")
+        store.mark_deleted(old)
+        new = store.add_file("mac", "A/one.m4a")
+        store.restore(old)
+        assert [f.id for f in store.files("mac")] == [new]
+        store.mark_deleted(new)
+        store.restore(old)
+        assert [f.id for f in store.files("mac")] == [old]

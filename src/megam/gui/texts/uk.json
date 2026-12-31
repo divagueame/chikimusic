@@ -87,6 +87,8 @@
  "Settings": "Налаштування",
  "Language": "Мова",
  "Music folder": "Папка з музикою",
+ "Choose…": "Вибрати…",
+ "This folder cannot be used: {folder}": "Цю папку не можна використати: {folder}",
  "Phone address": "Адреса телефону",
  "Where do I find this?": "Де її знайти?",
  "Put your iPhone and this computer on the same Wi-Fi.": "Під'єднай iPhone і цей комп'ютер до однієї мережі Wi-Fi.",

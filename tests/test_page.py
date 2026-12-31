@@ -832,3 +832,12 @@ def test_a_number_in_the_name_of_an_album_is_not_a_count_of_fans(drive):
         note([...document.querySelectorAll(".card small")].map(s => s.textContent).join("|"));
     """
     assert drive(steps) == ["1989 (Deluxe)|13,414 fans"]
+
+
+def test_the_folder_chosen_is_written_in_the_settings(drive):
+    steps = """
+        at("go-settings").click(); await wait(); const before = at("library-dir").value;
+        fake.choose_folder = async () => ""; at("choose-folder").click(); await wait(); note(at("library-dir").value === before);
+        fake.choose_folder = async () => "/Volumes/Disk/Music"; at("choose-folder").click(); await wait(); note(at("library-dir").value);
+    """
+    assert drive(steps) == ["true", "/Volumes/Disk/Music"]

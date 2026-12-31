@@ -140,7 +140,7 @@ songs at the top and the best video found for each: listen to it in the browser,
 videos, or do without the song, which then no longer counts as missing. "Next album to fix" goes on.
 How each missing song was resolved, by you or by itself, is written to `megam.choices.jsonl` next to the
 database, with the videos offered: to find better rules from. It never leaves the computer.
-Folders the music has left are removed when the window opens. Settings can open the music folder.
+Folders the music has left are removed when the window opens. Settings can open the music folder, and choose another.
 
 Keys: arrows move, Space selects, Enter opens or plays, Esc goes back, / searches, P pauses (so does
 Space, except on what it selects, and on a button while the song in the bar has not been played yet), Delete

@@ -123,6 +123,17 @@ def notify_desktop(text: str) -> None:
         subprocess.run(command, check=False, capture_output=True)
 
 
+def _usable(folder: Path) -> bool:
+    if not folder.is_absolute():
+        return False
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryFile(dir=folder):
+            return True
+    except OSError:
+        return False
+
+
 class _Halted(SourceBlocked):
     """Nothing can be downloaded for now, whatever the song. Says why, to be translated."""
 
@@ -359,7 +370,8 @@ class Api:
         self._update_file = config.db_path.with_suffix(".update.json")
         self._picture_file = config.db_path.with_suffix(".background.jpg")  # a copy, not the user's file
         self._latest_release = releases.latest
-        self._updater, self._close = updater, lambda: None  # `run` tells how to close the window
+        # `run` tells how to close the window, and how to ask for a folder over it
+        self._updater, self._close, self._ask_folder = updater, lambda: None, lambda start: None
         self._updating = None  # {"done", "total" in bytes, "ready", "error"} once asked for
         library.forget_removed(config.library_dir)
         self._tidy()
@@ -587,6 +599,11 @@ class Api:
         return self.settings()
 
     @_task
+    def choose_folder(self) -> str:
+        """A folder chosen in the system's own window; "" if it was closed."""
+        found = self._ask_folder(str(self._config.library_dir))
+        return found[0] if found else ""
+
     def save_settings(
         self,
         library_dir: str,
@@ -610,11 +627,13 @@ class Api:
             "language": language if language in LANGUAGES else "",
             "theme": theme if theme in THEMES else "",
         }
+        before, folder = self._config.library_dir, Path(values["library_dir"] or Config.library_dir).expanduser()
+        if folder != before and not _usable(folder):  # the one there may be on a disk not plugged in now
+            raise RuntimeError(self._t("This folder cannot be used: {folder}", folder=folder))
         settings.save(values)
-        before = self._config.library_dir
         self._config = replace(
             self._config,
-            library_dir=Path(values["library_dir"] or Config.library_dir).expanduser(),
+            library_dir=folder,
             phone_host=values["phone_host"] or None,
             quality=values["quality"],
             auto_copy=values["auto_copy"] or "no",

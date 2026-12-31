@@ -2588,3 +2588,20 @@ def test_a_copy_that_cannot_be_written_down_lets_go_of_the_phone(tmp_path, make_
     api.to_phone([["A", "One"]], True)
     finish(api)
     assert not api._phone_busy.locked() and "No space" in api.status()["copy"]["result"]["failed"][0]
+
+
+def test_the_music_folder_is_chosen_from_the_disk_and_must_be_usable(tmp_path, make_audio, monkeypatch):
+    monkeypatch.setenv("MEGAM_CONFIG", str(tmp_path / "c.toml"))
+    api = make(tmp_path, make_audio)
+    asked = []
+    api._ask_folder = lambda start: asked.append(start) or ("/chosen",)
+    assert api.choose_folder() == "/chosen" and asked == [str(api._config.library_dir)]
+    api._ask_folder = lambda start: None  # closed without choosing
+    assert api.choose_folder() == ""
+    before = api._config.library_dir
+    (tmp_path / "file").write_text("")
+    for unusable in ("music", str(tmp_path / "file" / "music")):
+        with pytest.raises(RuntimeError, match="cannot be used"):
+            api.save_settings(unusable, "", False)
+        assert api._config.library_dir == before and not (tmp_path / "c.toml").exists()
+    assert api.save_settings(str(tmp_path / "new" / "music"), "", False)["library_dir"].endswith("music")

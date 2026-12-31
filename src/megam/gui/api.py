@@ -690,6 +690,11 @@ class Api:
         def tell(done: int, total: int) -> None:
             self._updating |= {"done": done, "total": total}
 
+        with suppress(Exception):  # another may have come out since it was looked for; if not, this one will do
+            latest = self._latest_release()
+            if releases.newer(latest, version):
+                version = latest
+                self._update |= {"version": version}
         try:
             self._updater.prepare(version, app, tell)
         except Exception as error:

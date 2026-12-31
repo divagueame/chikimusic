@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from megam import config as settings
+from megam.adapters.musicbrainz import MetadataError
 from megam.adapters.vlc import Vlc
 from megam.config import Config
 from megam.db.store import Store
@@ -1784,6 +1785,7 @@ def updating(tmp_path, make_audio, monkeypatch, error=None):
     api = make(tmp_path, make_audio)
     api._update["version"], api._updater = "99.0.0", Updater(error)
     api._close = lambda: api._updater.done.append("close")
+    api._latest_release = lambda: api._update["version"]
 
     def click():
         api.update()
@@ -1800,6 +1802,23 @@ def test_an_update_restarts_the_app_when_nothing_is_under_way(tmp_path, make_aud
     assert click() == ["99.0.0", "swap", "close"]
     api.restart()
     assert click() == ["99.0.0", "swap", "close"]  # once
+
+
+def test_an_update_gets_what_came_out_since_the_morning(tmp_path, make_audio, monkeypatch):
+    api, click = updating(tmp_path, make_audio, monkeypatch)
+    api._latest_release = lambda: "99.0.1"
+    assert click() == ["99.0.1", "swap", "close"]
+    assert api._update["version"] == "99.0.1"
+
+
+def test_an_update_does_not_need_to_look_again(tmp_path, make_audio, monkeypatch):
+    api, click = updating(tmp_path, make_audio, monkeypatch)
+
+    def refused():
+        raise MetadataError("over the limit")
+
+    api._latest_release = refused
+    assert click() == ["99.0.0", "swap", "close"]
 
 
 def test_two_restarts_at_once_swap_only_once(tmp_path, make_audio, monkeypatch):

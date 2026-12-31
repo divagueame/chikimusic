@@ -54,7 +54,11 @@ class DeezerCatalog:
 
     def _get(self, url: str) -> dict:
         for attempt in (1, 2, 3):
-            status, body = self._fetch(url, _HEADERS)
+            try:
+                status, body = self._fetch(url, _HEADERS)
+            except MetadataError:  # a connection lost now and then is no news
+                self._sleep(1)
+                status, body = self._fetch(url, _HEADERS)
             error = body.get("error")
             if status == 200 and not error:
                 return body

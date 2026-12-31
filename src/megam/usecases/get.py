@@ -92,7 +92,7 @@ def save(store: Store, album: Album, tracks: list[Track]) -> tuple[Album, list[T
         known = [a for a in store.find_artists(album.artist.name) if not a.mbid]
         if known:
             album = replace(album, artist=known[0])
-    saved = store.save_album(album)
+    saved = replace(store.save_album(album), picture=album.picture)  # not stored
     return saved, [store.save_track(saved.id, t) for t in tracks]
 
 

@@ -104,3 +104,18 @@ def test_the_cover_of_the_album_chosen_is_taken_without_searching():
     assert provider.cover(chosen) == JPEG and provider.used == "album" and len(asked) == 1
     provider, _ = covers(**{"search/album": deezer_album("Beyonce", "4"), "img/album": JPEG})
     assert provider.cover(chosen) == JPEG  # that one does not load: looked for
+
+
+def test_the_grey_picture_deezer_has_for_no_cover_is_not_a_cover():
+    grey = "https://cdn/images/cover//250x250-000000-80-0-0.jpg"
+    body = json.dumps({"data": [{"title": "4", "artist": {"name": "Beyonce"}, "cover_big": grey}]}).encode()
+    provider, _ = covers(**{"cover//": JPEG, "search/album": body})
+    provider.cover(replace(ALBUM, mbid=None, picture=grey))
+    assert provider.used == "plain image"
+
+
+def test_the_cover_chosen_on_screen_wins_over_the_archive():
+    provider, asked = covers(**{"coverartarchive": JPEG, "abc/500x500": JPEG + b"chosen"})
+    chosen = replace(ALBUM, picture="https://cdn/cover/abc/250x250-000000-80-0-0.jpg")
+    assert provider.cover(chosen).endswith(b"chosen")
+    assert covers(coverartarchive=JPEG)[0].cover(chosen) == JPEG  # it does not load

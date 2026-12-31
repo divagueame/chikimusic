@@ -20,10 +20,7 @@
     <button id="go-downloads" class="quiet" data-live><span data-t>Downloads</span> <b id="count" hidden></b></button>
     <button id="go-library" data-t class="quiet">Library</button>
     <button id="phone" class="quiet" data-live><i></i><span data-t>Phone</span></button>
-    <button id="look-switch" class="quiet icon tip" data-live aria-label="Dark">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path id="look-switch-icon"/></svg>
-    </button>
-    <button id="go-settings"class="quiet icon tip" aria-label="Settings">&#9881;</button>
+    <button id="go-settings" class="quiet icon tip" aria-label="Settings">&#9881;</button>
   </nav>
 </header>
 
@@ -119,6 +116,13 @@
     <label>&#127760; <span data-t>Language</span> <select id="language"></select></label>
     <label>&#127912; <span data-t>Theme</span> <select id="theme"></select></label>
     <button type="button" id="customize" data-t hidden>Customize…</button>
+    <label>&#127763; <span data-t>Appearance</span>
+      <select id="appearance">
+        <option value="" data-t>Automatic</option>
+        <option value="light" data-t>Light</option>
+        <option value="dark" data-t>Dark</option>
+      </select>
+    </label>
     <button type="button" id="folder" class="quiet" data-t>Open folder</button>
     <label><span data-t>Music folder</span> <input id="library-dir"></label>
     <label><span data-t>Phone address</span> <span class="tip" tabindex="0" role="img" aria-label="Leave the address empty if you copy files yourself.">&#9432;</span> <input id="host" placeholder="my-iphone.local"></label>
@@ -137,6 +141,8 @@
     <label class="check"><input type="checkbox" id="auto-copy"> <span data-t>Copy each album to the phone when it is ready</span></label>
     <label class="check"><input type="checkbox" id="remove-sent"> <span data-t>Remove from this computer once on the phone</span>
       <span class="tip" tabindex="0" role="img" aria-label="Each file goes only after its copy on the phone is checked.">&#9432;</span></label>
+    <label class="check"><input type="checkbox" id="favourites"> <span data-t>Favourites: hearts on songs and albums</span></label>
+    <label class="check"><input type="checkbox" id="side-column"> <span data-t>Player and songs beside the Library</span></label>
     <div><button value="cancel" data-t>Cancel</button><button value="save" data-t class="primary">Save</button></div>
   </form>
 </dialog>

@@ -23,6 +23,8 @@ class Config:
     quality: str = "best"  # of downloads: best or small
     auto_copy: str = "no"  # yes: the window copies each album to the phone as it finishes
     remove_sent: str = "yes"  # no: the window keeps the files it has copied to the phone
+    favourites: str = "no"  # yes: the window has hearts, and the songs and albums they keep
+    side_column: str = "no"  # yes: on a wide window the player and the album's songs are beside the Library
     language: str = ""  # of the window: en, es, de, fr, it; empty follows the computer
     theme: str = ""  # colours of the window: ocean, forest, sunset, paper, cover, custom; empty is violet
     accent: str = ""  # of the custom theme: "#rrggbb"; empty is violet's
@@ -65,7 +67,7 @@ def load(env: Mapping[str, str] = os.environ, must_exist: bool = True) -> Config
             values[name] = Path(values[name]).expanduser()
     if values.get("quality", "best") not in ("best", "small"):
         raise ConfigError("quality must be best or small")
-    for name in ("auto_copy", "remove_sent"):
+    for name in ("auto_copy", "remove_sent", "favourites", "side_column"):
         if values.get(name, "no") not in ("yes", "no"):
             raise ConfigError(f"{name} must be yes or no")
     return Config(**values)

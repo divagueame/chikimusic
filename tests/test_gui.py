@@ -149,6 +149,17 @@ def test_the_colours_of_the_custom_theme_are_kept_and_bad_ones_ignored(tmp_path,
     assert wrong == {"accent": "", "accent2": "", "blur": 3, "veil": 95, "picture": ""}
 
 
+def test_favourites_and_the_column_are_off_until_chosen(tmp_path, make_audio, monkeypatch):
+    path = tmp_path / "c.toml"
+    monkeypatch.setenv("MEGAM_CONFIG", str(path))
+    api = make(tmp_path, make_audio)
+    assert not api.settings()["favourites"] and not api.settings()["side_column"]
+    shown = api.save_settings("", "", False, False, "", "", True, True, True)
+    assert shown["favourites"] and shown["side_column"]
+    kept = settings.load({"MEGAM_CONFIG": str(path)})
+    assert (kept.favourites, kept.side_column) == ("yes", "yes")
+
+
 def test_light_or_dark_is_kept_and_anything_else_follows_the_computer(tmp_path, make_audio, monkeypatch):
     path = tmp_path / "c.toml"
     monkeypatch.setenv("MEGAM_CONFIG", str(path))
@@ -504,6 +515,7 @@ def test_with_no_last_song_one_by_chance_is_ready(tmp_path, make_audio, monkeypa
 def test_favourite_songs_and_albums_are_kept_and_play_as_a_list(tmp_path, make_audio, monkeypatch):
     monkeypatch.setattr(sys, "platform", "win32")
     api, played, first, second = playing_two_songs(tmp_path, make_audio)
+    api._config = replace(api._config, favourites="yes")
     assert api.favourite_songs() == [] and not api.status()["player"]["liked"]
     api.like_song(first)
     api.like_song(second)
@@ -523,6 +535,8 @@ def test_favourite_songs_and_albums_are_kept_and_play_as_a_list(tmp_path, make_a
     again = Api(api._config)  # the window opens again
     again._start_player = lambda *a: Process(*a)
     assert again.library()[0]["liked"] and again.status()["player"]["favourites"]
+    off = Api(replace(api._config, favourites="no"))  # turned off: nothing shows, nothing is lost
+    assert not off.library()[0]["liked"] and not off.status()["player"]["favourites"]
     assert [s["id"] for s in again.favourite_songs()] == [second, first]
     again.like_song(second)
     assert not again.like_album(row["artist"], row["album"]) and not again.library()[0]["liked"]

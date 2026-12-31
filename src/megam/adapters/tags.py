@@ -71,9 +71,12 @@ def write_tags(path: Path, tags: Tags, cover: bytes | None = None) -> None:
     ):
         if value:
             audio[key] = str(value)
-    audio.save()
-    if cover:
-        _write_cover(path, cover)
+    try:
+        audio.save()
+        if cover:
+            _write_cover(path, cover)
+    except mutagen.MutagenError as error:
+        raise TagError(f"cannot write {path.name}: {error}") from error
 
 
 def _write_cover(path: Path, data: bytes) -> None:

@@ -213,6 +213,7 @@ def import_folder(
                 _copy(store, library, file, relative, tags, cover)
             except (OSError, TagError) as error:  # one damaged file must not stop the rest
                 report.skipped.append((file, str(error)))
+                del planned[slot]  # another file may have this song whole
                 continue
         taken.add(str(relative))
         report.copies.append((file, relative))
@@ -238,18 +239,19 @@ def _copy(
 ) -> None:
     temp = library / ".tmp" / f"{os.getpid()}-{relative.name}"  # one per process
     temp.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(file, temp)
     art = None
     try:
+        shutil.copy2(file, temp)
+        temp.chmod(0o644)  # one from a CD comes read-only
         if cover and not has_cover(temp):
             art = cover.cover(Album(Artist(tags.artist), tags.album))
         write_tags(temp, tags, art)
+        codec, bitrate = audio_info(temp)
         (library / relative).parent.mkdir(parents=True, exist_ok=True)
         temp.replace(library / relative)
     except BaseException:
         temp.unlink(missing_ok=True)
         raise
-    codec, bitrate = audio_info(library / relative)
     store.add_file(
         "mac",
         str(relative),

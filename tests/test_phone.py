@@ -2,7 +2,7 @@ import pytest
 
 from megam import cli
 from megam.adapters.tags import write_tags
-from megam.adapters.vlc import Vlc
+from megam.adapters.vlc import DeviceError, Vlc
 from megam.db.store import Store
 from megam.domain.models import Album, Artist, Tags, Track
 from megam.usecases import phone as use
@@ -334,3 +334,26 @@ def test_vlc_in_a_new_folder_after_an_update_is_the_same_phone(env, read_again):
         assert "0A1B2C3D" in file.path and before[file.id] == file.track_id
     else:
         assert len(use.download(env.store, env.device, env.library, "A", apply=True).verified) == 1
+
+
+def test_another_phone_is_not_taken_for_a_moved_vlc(env, make_audio):
+    env.phone("01 Intro.m4a", Tags("Old", "Album", "Intro", 1))
+    use.refresh(env.store, env.device)
+    env.server.root = env.server.root.replace("F9C5149D", "0A1B2C3D")
+    env.server.files.clear()
+    env.phone("01 Intro.m4a", Tags("Another", "Album with a longer name" * 200, "Intro", 1))  # of another size
+    use.refresh(env.store, env.device)
+    assert [f.artist for f in env.store.files("phone")] == ["Another"]
+
+
+def test_a_moved_file_that_does_not_answer_is_read_again(env, monkeypatch):
+    env.phone("one.m4a", Tags("A", "B", "One", 1))
+    use.refresh(env.store, env.device)
+    env.server.root = env.server.root.replace("F9C5149D", "0A1B2C3D")
+
+    def fails(file):
+        raise DeviceError("404")
+
+    monkeypatch.setattr(env.device, "size", fails)
+    report = use.refresh(env.store, env.device)
+    assert (report.gone, report.added) == (1, 1)

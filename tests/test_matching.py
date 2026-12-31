@@ -1,6 +1,6 @@
 import pytest
 
-from megam.domain.matching import CLOSE, match_tracks
+from megam.domain.matching import CLOSE, match_tracks, versions
 from megam.domain.models import SourceTrack, Track
 
 EXPECTED = [Track("15 Step", 1, duration=238), Track("Nude", 2, duration=255)]
@@ -85,3 +85,12 @@ def test_other_versions_are_known_in_other_alphabets(said):
 
 def test_latin_letters_are_not_confused_among_themselves():
     assert not match_tracks([Track("Gold", 1, duration=200)], [SourceTrack("u", "Hold", 200)], "Ana").pairs
+
+
+def test_other_speeds_and_acoustic_in_other_languages_are_other_recordings():
+    said = {
+        "Love (Sped Up)": {"sped up"}, "Love nightcore": {"sped up"}, "Love (slowed + reverb)": {"slowed"},
+        "Amor (Acústico)": {"acoustic"}, "Amour [session acoustique]": {"acoustic"}, "Amore (versione acustica)": {"acoustic"},
+        "Liebe (Akustik)": {"acoustic"}, "Любов (акустика)": {"acoustic"}, "Slow Down, Speed of Sound": set(),
+    }
+    assert {title: versions(title) for title in said} == said

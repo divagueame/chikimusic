@@ -18,6 +18,8 @@ _VERSIONS = set("live remix instrumental karaoke cover acoustic demo".split())
 _ELSEWHERE = {
     "live": r"\b(наживо|вживу|живьем|живьём|концерт)\b|(?<!ド)ライブ(?!ラ)", "remix": r"\bрем[іи]кс\b|リミックス",
     "karaoke": r"\bкараоке\b|カラオケ", "cover": r"\bкавер\b|カバー", "instrumental": r"\b[іи]нструментал\b",
+    "acoustic": r"\b(acoustique|acustic[oa]|akustik|akustisch|акустик\w*|акустичн\w*)\b",
+    "sped up": r"\b(sped up|speed up|nightcore)\b", "slowed": r"\bslowed\b",
 }
 _LIVE = re.compile(  # as `match_key` writes it
     r"\b(live|unplugged|tour|(en|dal|ao|al) vivo|en direct[oe]?|en concierto|en concert|in concerto)\b"

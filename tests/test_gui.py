@@ -2332,3 +2332,30 @@ def test_a_later_outage_is_notified_too(tmp_path, make_audio, monkeypatch):
         songs.api.stop_all()
         finish(songs.api)
     assert sum("no connection" in text for text in told) == 2
+
+
+def test_without_internet_a_search_says_so_in_plain_words(tmp_path, make_audio, monkeypatch):
+    api = make(tmp_path, make_audio)
+    metadata, online = api._make_metadata(None), [False]
+    api._make_metadata = lambda config: metadata
+
+    def unreachable(name):
+        raise MetadataError("api.deezer.com unreachable: <urlopen error [Errno 8] nodename nor servname provided>")
+
+    metadata.search_artists = unreachable
+    monkeypatch.setattr("megam.gui.api._online", lambda: online[0])
+    with pytest.raises(RuntimeError, match="^There is no internet connection.$"):
+        api.artists("A")
+    online[0] = True  # then it is something else, and worth telling
+    with pytest.raises(MetadataError, match="deezer"):
+        api.artists("A")
+
+
+def test_the_page_knows_whether_there_is_any_music(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    assert not api.settings()["started"]
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    assert api.settings()["started"]

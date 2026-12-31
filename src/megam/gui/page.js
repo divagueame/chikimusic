@@ -8,6 +8,7 @@ let listed = new Map();  // albums in Downloads: "artist|title" to state
 let adding = false;
 let drawn = 0;          // which drawing of the screen this is
 let phoneSet = false;
+let started = true;  // there is music, here or on the phone
 let ffmpeg = true;
 let selfUpdating = false;  // the packaged app, where it may be replaced
 let selected = new Set();
@@ -603,6 +604,7 @@ home.live = () => {
   notice.firstChild.replaceChildren(t("ChikiMusic {version} is available", { version: latest.update }), el("small", { textContent: text }));
   notice.lastChild.hidden = !label;
   if (label) Object.assign(notice.lastChild, { textContent: t(label), onclick: act });
+  $("new-albums").hidden = !started;  // without music there are no artists of yours
   $("new-albums").textContent = `\u2726 ${t("New from your artists")}${latest.new ? ` (${latest.new})` : ""}`;
 };
 
@@ -1266,6 +1268,7 @@ async function library() {
   const mine = drawn;
   const all = await api().library();
   if (drawn !== mine) return;
+  started ||= all.length > 0;
   const rows = all.filter(r => r.computer), lacking = all.filter(r => r.missing), left = lacking.filter(r => !coming(r));
   bare = !rows.length;
   dock();
@@ -1283,6 +1286,7 @@ async function library() {
       if (drawn === mine) openTab("downloads");  // to follow it, or stop it
     }, true) : null) : "";
   $("content").replaceChildren(devices, summary);
+  $("filter").hidden = !rows.length;
   if (!rows.length) return say(t("Nothing here yet. Search an artist to start."));
   seenCovers.disconnect();
   // built once, then only shown and hidden
@@ -1401,6 +1405,7 @@ async function phoneScreen() {
   const mine = drawn;
   const [rows, strays] = await Promise.all([api().library(), api().strays()]);
   if (drawn !== mine) return;
+  $("filter").hidden = !rows.length;
   const waiting = rows.filter(r => r.computer && r.both < r.computer);
   const after = () => $("remove-sent").checked ? t("then removed from this computer") : "";
   // a button's text with how much it would move
@@ -1511,7 +1516,7 @@ async function phoneScreen() {
     $("content").replaceChildren(...[intro, transfer, cutShort(), summary(), left(), el("div", { className: "columns" },
       column("\ud83d\udcbb " + t("On this computer"), "c", "computer", wanted, t("Nothing waiting here.")),
       column("\ud83d\udcf1 " + t("On your phone"), "p", "phone", wanted,
-        phoneSet ? t("Press \u21bb to read the phone.") : t("Set up your phone in \u2699 Settings."),
+        phoneSet ? t("Press \u21bb to read the phone.") : "",  // the summary says it
         phoneSet ? el("button", { className: "quiet icon tip", textContent: "\u21bb", ariaLabel: t("Read the phone again"), onclick: syncPhone }) : null))].filter(Boolean));
   };
   $("filter").oninput = () => { draw(); update(); };
@@ -1558,6 +1563,7 @@ function fill(s) {
   document.body.classList.toggle("hearts", hearts);
   $("side-column").checked = column = !!s.side_column;
   phoneSet = !!s.phone_host;
+  started = s.started;
   words = s.words;
   document.documentElement.lang = s.lang;
   $("language").replaceChildren(el("option", { value: "", textContent: t("Automatic") }),

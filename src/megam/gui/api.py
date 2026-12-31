@@ -171,6 +171,10 @@ def _task(method):
         try:
             self._report()
             return method(self, *args)
+        except MetadataError as error:
+            if _online():
+                raise
+            raise RuntimeError(self._t("There is no internet connection.")) from error
         finally:
             self._busy.release()
 
@@ -476,6 +480,7 @@ class Api:
             "favourites": self._config.favourites == "yes",
             "side_column": self._config.side_column == "yes",
             "ffmpeg": bool(shutil.which("ffmpeg")),
+            "started": self._has_music(),
             "updates_itself": self._updater.place() is not None,
             "language": self._config.language,
             "languages": LANGUAGES,
@@ -492,6 +497,12 @@ class Api:
                 "picture": self._picture(),
             },
         }
+
+    def _has_music(self) -> bool:
+        if not self._config.db_path.is_file():
+            return False
+        with Store(self._config.db_path) as store:
+            return bool(store.files("mac") or store.files("phone"))
 
     def _picture(self) -> str:
         """The background picture as the page can show it: it cannot read the disk."""
@@ -1625,7 +1636,12 @@ class Api:
         if not item.videos.get(track_id):
             track = next(t for t in self._tracks_of(item) if t.id == track_id)
             source = self._make_source(self._config)
-            item.found(track_id, repair.find_song(source, item.saved, track))
+            try:
+                item.found(track_id, repair.find_song(source, item.saved, track))
+            except Exception as error:
+                if _online():
+                    raise
+                raise RuntimeError(self._t("There is no internet connection.")) from error
         return self._videos(item, track_id)
 
     def pick_video(self, ident: int, track_id: int, number: int) -> None:

@@ -462,6 +462,30 @@ def test_the_last_song_comes_back_paused_where_it_was(tmp_path, make_audio, monk
     assert opened().status()["player"]["elapsed"] == 0
 
 
+def test_closing_the_window_does_not_wait_for_a_busy_bar(tmp_path, make_audio):
+    """On Windows the busy bar may itself be waiting for the window."""
+    api, _, _, second = playing_two_songs(tmp_path, make_audio)
+    held, let_go = threading.Event(), threading.Event()
+
+    def busy():
+        with api._player_lock:
+            held.set()
+            let_go.wait(10)
+
+    threading.Thread(target=busy, daemon=True).start()
+    held.wait(5)
+    closing = threading.Thread(target=api.note_player, daemon=True)
+    closing.start()
+    closing.join(2)
+    stuck = closing.is_alive()
+    let_go.set()
+    assert not stuck
+    api.skip(1)
+    api._player_file.unlink()
+    api.note_player()  # with nothing in the way, the song is kept
+    assert json.loads(api._player_file.read_text(encoding="utf-8"))["last"]["track"] == second
+
+
 def test_with_no_last_song_one_by_chance_is_ready(tmp_path, make_audio, monkeypatch):
     monkeypatch.setattr(sys, "platform", "win32")
     api, _, first, second = playing_two_songs(tmp_path, make_audio)

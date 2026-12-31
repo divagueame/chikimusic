@@ -1299,6 +1299,17 @@ class Api:
             self._kept_at = last["at"] if last else 0
             _write(self._player_file, {"mode": self._mode, "volume": self._volume, "last": last})
 
+    def note_player(self) -> None:
+        """Keep the song as the window closes, unless the bar is busy.
+
+        The window waits for this, and on Windows a busy bar waits for the window: neither would
+        ever end. The point written some seconds before does as well then."""
+        if self._player_lock.acquire(blocking=False):
+            try:
+                self._keep_player()
+            finally:
+                self._player_lock.release()
+
     def playlist(self) -> dict:
         """The songs of the album playing."""
         with self._player_lock:
@@ -1352,6 +1363,7 @@ class Api:
                 "seconds": seconds,
                 "elapsed": int(self._elapsed()),
                 "paused": self._paused_at is not None or self._waiting is not None,
+                "waiting": self._waiting is not None,  # ready since the start, not played yet
                 "mode": self._mode,
                 "volume": self._volume,
             }

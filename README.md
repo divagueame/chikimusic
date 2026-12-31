@@ -135,7 +135,7 @@ database, with the videos offered: to find better rules from. It never leaves th
 Folders the music has left are removed when the window opens. Settings can open the music folder.
 
 Keys: arrows move, Space selects, Enter opens or plays, Esc goes back, / searches, P pauses (so does
-Space while something plays, except on what it selects), Delete
+Space, except on what it selects, and on a button while the song in the bar has not been played yet), Delete
 removes a download, Ctrl or ⌘ with Enter presses the main button.
 
 In the window: a song that turned out wrong can be swapped for another video (R in the

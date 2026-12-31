@@ -331,6 +331,9 @@ class Store:
     def set_file_track(self, file_id: int, track_id: int | None) -> None:
         self._write("UPDATE file SET track_id = ? WHERE id = ?", track_id, file_id)
 
+    def set_file_path(self, file_id: int, path: str) -> None:
+        self._write("UPDATE file SET path = ? WHERE id = ?", path, file_id)
+
     def mark_verified(self, file_id: int) -> None:
         self._write("UPDATE file SET verified_at = CURRENT_TIMESTAMP WHERE id = ?", file_id)
 

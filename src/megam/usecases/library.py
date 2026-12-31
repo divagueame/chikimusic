@@ -208,10 +208,15 @@ def import_folder(
         names = {p.name for p in directory.iterdir()} if directory.is_dir() else set()
         names |= {PurePosixPath(p).name for p in taken if PurePosixPath(p).parent == wanted.parent}
         relative = wanted.parent / unique_name(wanted.stem, names, str(file), wanted.suffix)
+        if apply:
+            try:
+                _copy(store, library, file, relative, tags, cover)
+            except (OSError, TagError) as error:  # one damaged file must not stop the rest
+                report.skipped.append((file, str(error)))
+                del planned[slot]  # another file may have this song whole
+                continue
         taken.add(str(relative))
         report.copies.append((file, relative))
-        if apply:
-            _copy(store, library, file, relative, tags, cover)
     return report
 
 
@@ -234,14 +239,19 @@ def _copy(
 ) -> None:
     temp = library / ".tmp" / f"{os.getpid()}-{relative.name}"  # one per process
     temp.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(file, temp)
     art = None
-    if cover and not has_cover(temp):
-        art = cover.cover(Album(Artist(tags.artist), tags.album))
-    write_tags(temp, tags, art)
-    (library / relative).parent.mkdir(parents=True, exist_ok=True)
-    temp.replace(library / relative)
-    codec, bitrate = audio_info(library / relative)
+    try:
+        shutil.copy2(file, temp)
+        temp.chmod(0o644)  # one from a CD comes read-only
+        if cover and not has_cover(temp):
+            art = cover.cover(Album(Artist(tags.artist), tags.album))
+        write_tags(temp, tags, art)
+        codec, bitrate = audio_info(temp)
+        (library / relative).parent.mkdir(parents=True, exist_ok=True)
+        temp.replace(library / relative)
+    except BaseException:
+        temp.unlink(missing_ok=True)
+        raise
     store.add_file(
         "mac",
         str(relative),

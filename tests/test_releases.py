@@ -9,22 +9,30 @@ from megam.adapters import releases
 from megam.adapters.musicbrainz import MetadataError
 
 
-def release(*names):
-    return lambda url, headers: (200, {"tag_name": "v0.2.0", "assets": [{"name": n} for n in names]})
+def release(*names, version="0.2.0"):
+    return {"tag_name": f"v{version}", "prerelease": False, "assets": [{"name": n} for n in names]}
+
+
+def github(*found):
+    return lambda url, headers: (200, list(found))
 
 
 @pytest.mark.parametrize(("platform", "mine", "other"), [
     ("darwin", "ChikiMusic-mac-arm64.dmg", "ChikiMusic-windows-x64.zip"),
     ("win32", "ChikiMusic-windows-x64.zip", "ChikiMusic-mac-arm64.dmg"),
 ])
-def test_the_newest_release_counts_once_it_has_the_app_for_this_computer(monkeypatch, platform, mine, other):
+def test_the_newest_release_with_the_app_for_this_computer_counts(monkeypatch, platform, mine, other):
     monkeypatch.setattr("sys.platform", platform)
-    assert releases.latest(release(other, mine)) == "0.2.0"
-    with pytest.raises(MetadataError, match="yet"):
-        releases.latest(release(other))
+    old, new = release(other, mine, version="0.2.9"), release(other, mine, version="0.2.10")
+    assert releases.latest(github(old, new)) == "0.2.10"
+    # GitHub can be short of Macs for hours: until then, the one before
+    assert releases.latest(github(release(other, version="0.3.0"), new, old)) == "0.2.10"
+    assert releases.latest(github(new | {"prerelease": True}, old)) == "0.2.9"
+    with pytest.raises(MetadataError):
+        releases.latest(github(release(other)))
 
 
-@pytest.mark.parametrize("answer", [(404, {}), (200, {}), (200, {"tag_name": "nightly"})])
+@pytest.mark.parametrize("answer", [(404, {}), (200, []), (200, [{"tag_name": "nightly"}])])
 def test_no_usable_release_is_an_error(answer):
     with pytest.raises(MetadataError):
         releases.latest(lambda url, headers: answer)

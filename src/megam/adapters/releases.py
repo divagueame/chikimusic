@@ -18,15 +18,18 @@ def page(version: str) -> str:
 
 
 def latest(fetch=http_json) -> str:
-    """The number of the newest release, like "0.1.2", once it has the app for this computer."""
-    status, body = fetch(_API + "latest", _HEADERS)
-    found = _VERSION.fullmatch(str(body.get("tag_name", "")))
-    if status != 200 or not found:
-        raise MetadataError(f"GitHub: no release found (HTTP {status})")
-    system = "windows" if sys.platform == "win32" else "mac"  # the Mac's is often added later
-    if not any(f"-{system}-" in asset["name"] for asset in body.get("assets", [])):
-        raise MetadataError(f"release {found[0]} has nothing for {system} yet")
-    return ".".join(found.groups())
+    """The number, like "0.1.2", of the newest release that has the app for this computer."""
+    status, body = fetch(_API.rstrip("/") + "?per_page=30", _HEADERS)
+    system = "windows" if sys.platform == "win32" else "mac"  # the Mac's is often added hours later
+    numbers = [
+        tuple(map(int, found.groups()))
+        for release in (body if status == 200 else [])
+        if (found := _VERSION.fullmatch(str(release.get("tag_name", "")))) and not release.get("prerelease")
+        and any(f"-{system}-" in asset["name"] for asset in release.get("assets", []))
+    ]
+    if not numbers:
+        raise MetadataError(f"GitHub: no release found for {system} (HTTP {status})")
+    return ".".join(map(str, max(numbers)))
 
 
 def asset(version: str, fetch=http_json) -> tuple[str, str]:

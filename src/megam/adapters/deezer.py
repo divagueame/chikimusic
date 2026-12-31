@@ -2,6 +2,7 @@
 
 import time
 import urllib.request
+from dataclasses import replace
 from http.client import HTTPException
 from urllib.parse import urlencode
 
@@ -76,6 +77,16 @@ class DeezerCatalog:
         body = self._get(f"{API}search/artist?{urlencode({'q': query, 'limit': 10})}")
         # empty namesakes would only make a choice ambiguous
         return [_artist(a) for a in body.get("data", []) if a.get("nb_album", 1)]
+
+    def artists_of_album(self, text: str) -> list[Artist]:
+        """Those with an album whose artist and title have every word of `text`; the title is the note."""
+        words, found = set(match_key(text).split()), {}
+        for a in self._get(f"{API}search/album?{urlencode({'q': text, 'limit': 25})}").get("data", []):
+            artist = a["artist"]
+            name = match_key(artist["name"])
+            if name != "various artists" and words <= {*name.split(), *match_key(a["title"]).split()}:
+                found.setdefault(artist["id"], replace(_artist(artist), disambiguation=a["title"]))
+        return list(found.values())[:4]
 
     def related(self, artist: Artist) -> list[Artist]:
         body = self._get(f"{API}artist/{_id(artist.ref)}/related?limit=20")

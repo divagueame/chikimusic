@@ -60,6 +60,31 @@ def _track(store: Store, tags: Tags, filename: str, accept: bool) -> int | None:
     return link(store, full) if complete and not problem(store, full, accept) else None
 
 
+_APP_FOLDER = re.compile(r"(?<=/Application/)[0-9A-Fa-f-]{36}(?=/)")
+
+
+def _list(store: Store, device: Device) -> list[RemoteFile]:
+    """The phone's files. iOS can move an updated VLC to a folder with another id: the records follow.
+
+    The sizes are compared, as it can also be another phone."""
+    listed = device.list_files()
+    paths, known = {f.path for f in listed}, {f.path: f for f in store.files("phone")}
+    new = {_APP_FOLDER.sub("", f.path): f for f in listed if f.path not in known}
+    pairs = [(known[path], new[place]) for path in known.keys() - paths if (place := _APP_FOLDER.sub("", path)) in new]
+
+    def same(pair) -> bool:
+        try:
+            return device.size(pair[1]) == pair[0].size
+        except Exception:  # it does not answer: `refresh` reads it again, or says so
+            return False
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for (record, file), is_same in zip(pairs, pool.map(same, pairs), strict=True):
+            if is_same:
+                store.set_file_path(record.id, file.path)
+    return listed
+
+
 def refresh(
     store: Store,
     device: Device,
@@ -68,7 +93,7 @@ def refresh(
 ) -> IndexReport:
     """Read the tags of files not seen before. Each is saved at once, so it can resume."""
     report = IndexReport()
-    listed = [f for f in device.list_files() if PurePosixPath(f.name).suffix.lower() in AUDIO]
+    listed = [f for f in _list(store, device) if PurePosixPath(f.name).suffix.lower() in AUDIO]
     known = {f.path: f for f in store.files("phone")}
     if listed:  # an empty answer is more likely VLC still loading than an empty phone
         paths = {f.path for f in listed}
@@ -178,7 +203,7 @@ def upload(
 ) -> CopyReport:
     """Copy tracks to the phone. A local file goes only once its copy has the exact size."""
     report = CopyReport()
-    listed = device.list_files()
+    listed = _list(store, device)
     on_phone = {_key(f.name): f for f in listed}
     paths = {f.path: f for f in listed}
     indexed = {f.track_id: paths[f.path] for f in store.files("phone") if f.path in paths}
@@ -304,7 +329,7 @@ def download(
 ) -> CopyReport:
     """Copy the named albums from the phone. Run `refresh` first."""
     report = CopyReport()
-    listed = {f.path: f for f in device.list_files()}
+    listed = {f.path: f for f in _list(store, device)}
     have = {f.track_id for f in store.files("mac") if (library / f.path).is_file()} - {None}
     wanted = _wanted(store, "phone", artist, album)
     report.matched = len(wanted)

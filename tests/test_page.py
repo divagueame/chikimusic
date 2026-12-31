@@ -823,3 +823,12 @@ def test_an_empty_app_offers_only_what_can_be_used(drive):
         at("go-downloads").click(); await wait(2500); at("go-search").click(); await wait(); note(at("new-albums").hidden);
     """
     assert drive(first, before % "false") == ["false"]
+
+
+def test_a_number_in_the_name_of_an_album_is_not_a_count_of_fans(drive):
+    steps = """
+        fake.artists = async () => [{ name: "Her", note: "1989 (Deluxe)", picture: "" }, { name: "Him", note: "Deezer, 13414 fans", picture: "" }];
+        at("artist").value = "x"; at("find").requestSubmit(); await wait();
+        note([...document.querySelectorAll(".card small")].map(s => s.textContent).join("|"));
+    """
+    assert drive(steps) == ["1989 (Deluxe)|13,414 fans"]

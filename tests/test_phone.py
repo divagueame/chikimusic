@@ -2,7 +2,7 @@ import pytest
 
 from megam import cli
 from megam.adapters.tags import write_tags
-from megam.adapters.vlc import Vlc
+from megam.adapters.vlc import DeviceError, Vlc
 from megam.db.store import Store
 from megam.domain.models import Album, Artist, Tags, Track
 from megam.usecases import phone as use
@@ -316,3 +316,44 @@ def test_a_song_downloaded_meanwhile_is_not_copied_from_the_phone_too(env, monke
     assert len(report.verified) == 1  # it is here, as asked
     assert env.mac_files() == ["new.m4a"] and len(env.store.files("mac")) == 1
     assert not list((env.library / ".tmp").iterdir())
+
+
+@pytest.mark.parametrize("read_again", [True, False])
+def test_vlc_in_a_new_folder_after_an_update_is_the_same_phone(env, read_again):
+    env.phone("one.m4a", Tags("A", "B", "One", 1))
+    env.phone("two.m4a", Tags("A", "B", "Two", 2))
+    use.refresh(env.store, env.device, accept=True)
+    before = {f.id: f.track_id for f in env.store.files("phone")}
+    env.server.root = env.server.root.replace("F9C5149D", "0A1B2C3D")
+    del env.server.files["two.m4a"]
+    if read_again:
+        reads = env.server.reads
+        report = use.refresh(env.store, env.device)
+        assert (report.added, report.gone, env.server.reads) == (0, 1, reads)
+        [file] = env.store.files("phone")
+        assert "0A1B2C3D" in file.path and before[file.id] == file.track_id
+    else:
+        assert len(use.download(env.store, env.device, env.library, "A", apply=True).verified) == 1
+
+
+def test_another_phone_is_not_taken_for_a_moved_vlc(env, make_audio):
+    env.phone("01 Intro.m4a", Tags("Old", "Album", "Intro", 1))
+    use.refresh(env.store, env.device)
+    env.server.root = env.server.root.replace("F9C5149D", "0A1B2C3D")
+    env.server.files.clear()
+    env.phone("01 Intro.m4a", Tags("Another", "Album with a longer name" * 200, "Intro", 1))  # of another size
+    use.refresh(env.store, env.device)
+    assert [f.artist for f in env.store.files("phone")] == ["Another"]
+
+
+def test_a_moved_file_that_does_not_answer_does_not_stop_the_reading(env, monkeypatch):
+    env.phone("one.m4a", Tags("A", "B", "One", 1))
+    use.refresh(env.store, env.device)
+    env.server.root = env.server.root.replace("F9C5149D", "0A1B2C3D")
+
+    def fails(file):
+        raise DeviceError("404")
+
+    monkeypatch.setattr(env.device, "size", fails)
+    report = use.refresh(env.store, env.device)
+    assert (report.gone, report.unreadable) == (1, 1)

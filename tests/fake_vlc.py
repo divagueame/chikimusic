@@ -9,11 +9,12 @@ from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote, unquote
 
-ROOT = "/var/mobile/Documents/"
+ROOT = "/var/mobile/Containers/Data/Application/F9C5149D-0000-4000-8000-000000000001/Documents/"
 
 
 class FakeVlc:
     def __init__(self):
+        self.root = ROOT  # iOS can give an updated app another folder
         self.files: dict[str, bytes] = {}  # names are stored decomposed, like iOS
         self.truncate_uploads = False
         self.lose_uploads = False
@@ -43,7 +44,7 @@ class FakeVlc:
                     body = phone.listing().encode()
                     phone.catch_up()
                     return self._send(200, body)
-                name = unquote(self.path.removeprefix("/download/")).removeprefix(ROOT)
+                name = unquote(self.path.removeprefix("/download/")).removeprefix(phone.root)
                 if not self.path.startswith("/download/") or name not in phone.files:
                     return self._send(404)
                 data = phone.files[name]
@@ -93,7 +94,7 @@ class FakeVlc:
         for name in self.files:
             if name in unseen:
                 continue
-            url = f"http://phone.local:80/download/{quote(ROOT + name, safe='')}"
+            url = f"http://phone.local:80/download/{quote(self.root + name, safe='')}"
             entries.append(
                 f'<Media title="{escape(quote(name))}" size="1 KB" pathfile="{url}"/>'
             )

@@ -389,8 +389,11 @@ class Api:
             self._update = {key: str(values[key]) for key in self._update}
             if self._newer_release() and values.get("tried") == self._update["version"]:  # still the old one
                 self._updating = {"done": 0, "total": 0, "ready": False, "error": self._t("the app could not be replaced")}
-        try:
-            for values in json.loads(self._queue_file.read_text(encoding="utf-8")):
+        entries = []
+        with suppress(OSError, ValueError, TypeError):
+            entries = list(json.loads(self._queue_file.read_text(encoding="utf-8")))
+        for values in entries:
+            with suppress(ValueError, KeyError, TypeError):  # one that cannot be read must not take the rest
                 values["album"], values["saved"] = _album(values["album"]), _album(values["saved"])
                 values["missing"] = [Track(**t) for t in values["missing"]]
                 values["picked"] = [
@@ -398,8 +401,6 @@ class Api:
                     for track, video in values.get("picked", [])
                 ]
                 self._queue.append(Item(next(self._ids), **values))
-        except (OSError, ValueError, KeyError, TypeError):
-            return  # none yet, or unreadable: start empty
         if any(i.pending for i in self._queue):
             self._metadata = self._make_metadata(self._config)
             self._start_worker()
@@ -607,8 +608,13 @@ class Api:
         self._report(self._t("Looking for {name}...", name=name.strip()))
         self._metadata = self._make_metadata(self._config)
         found = self._metadata.search_artists(name.strip())
-        wanted = match_key(name)  # the ones called exactly that come first
-        self._artists = sorted(found, key=lambda a: match_key(a.name).replace(" ", "") != wanted.replace(" ", ""))
+        wanted = match_key(name).replace(" ", "")  # the ones called exactly that come first
+        found.sort(key=lambda a: match_key(a.name).replace(" ", "") != wanted)
+        if not found or match_key(found[0].name).replace(" ", "") != wanted:  # an album, then?
+            with suppress(MetadataError):
+                known = self._metadata.artists_of_album(name.strip())
+                found = known + [a for a in found if a.ref not in {k.ref for k in known}]
+        self._artists = found
         self._albums = []
         return [
             {"name": a.name, "note": a.disambiguation, "picture": a.picture} for a in self._artists

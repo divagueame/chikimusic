@@ -2497,3 +2497,14 @@ def test_a_phone_that_is_busy_or_a_copy_stopped_is_left_alone(tmp_path, make_aud
     api.phone_online()
     finish(api)
     assert done == [("One", True)]  # its turn came
+
+
+def test_a_copy_that_found_nothing_to_do_says_nothing(tmp_path, make_audio, monkeypatch):
+    api = make(tmp_path, make_audio)
+    at_home(api)
+    monkeypatch.setattr(phone, "upload", lambda *args, **options: phone.CopyReport())  # its files left long ago
+    api._remember("phone", [["A", "Old"]], False)
+    api.phone_online()
+    finish(api)
+    copy = api.status()["copy"]
+    assert (copy["left"], copy["running"], copy["result"]) == (0, False, None)

@@ -1907,6 +1907,8 @@ class Api:
             result = {"copied": 0, "failed": [str(error)]}
         finally:
             self._phone_busy.release()
+        if not result["copied"] and not result["failed"]:
+            result = None  # there was nothing to copy, so nothing to say
         self._copy_status = {"running": False, "to": to, "text": "", "done": 0, "total": 0, "result": result}
         if self._unfinished["pairs"]:  # it failed with the phone there? then it is not tried again by itself
             self._phone_there = self._phone_answers()

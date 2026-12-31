@@ -169,6 +169,15 @@ contact = "you@example.com"   # sent to MusicBrainz
 In the window, the copy buttons say how much they move. While a song plays, click the progress
 bar to jump, or anywhere else on the bottom bar to see the album's songs.
 
+## Releases
+
+They make themselves. When something is merged into `main`, `.github/workflows/release.yml` reads the
+commits since the last release: with a `feat:` it is 0.2.0 after 0.1.9, with only a `fix:` it is 0.1.10,
+and with neither there is no release. It tests and builds the apps, and publishes them with those commits
+as notes. Windows comes first; the Mac app is added when GitHub has a Mac free. If one fails, open the run in
+Actions and choose "Re-run failed jobs", or leave it: the next merge releases it all.
+Nobody writes the version number: from the source it is `0.dev0`.
+
 ## A Mac app to hand out
 
 `packaging/build-mac.sh` makes `packaging/dist/ChikiMusic-mac-<processor>.dmg` with Python,
@@ -180,7 +189,6 @@ System Settings, Privacy & Security, "Open Anyway". YouTube changes often: build
 Check a build: `"packaging/dist/ChikiMusic.app/Contents/MacOS/ChikiMusic" --selftest`
 (downloads one short video).
 
-For Windows, run `packaging/build-windows.ps1` on a Windows computer, or on GitHub: Actions,
-Windows, Run workflow, then download the artifact. It gives a zip: unpack it and open
+For Windows, run `packaging/build-windows.ps1` on a Windows computer. It gives a zip: unpack it and open
 `ChikiMusic.exe`. It is not signed either, so Windows asks: "More info", "Run anyway". There
 the log is in `%LOCALAPPDATA%\ChikiMusic`.

@@ -1,0 +1,126 @@
+name: Release
+# A `feat` or `fix` merged into main becomes a release. A pull request that changes how the apps are
+# built only builds them.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths: [packaging/**, .github/workflows/release.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: # one at a time; several merges in a row become one release
+  group: release-${{ github.ref }}
+
+env:
+  VERSION_FILE: src/megam/__init__.py
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      number: ${{ steps.next.outputs.number }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # with the tags
+      - id: next
+        run: |
+          number=$(python3 packaging/next_version.py notes.md)
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          echo "Next release: ${number:-none}" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f notes.md ]; then cat notes.md >> "$GITHUB_STEP_SUMMARY"; fi
+      - if: steps.next.outputs.number
+        uses: actions/upload-artifact@v7
+        with:
+          name: notes
+          path: notes.md
+
+  windows:
+    needs: version
+    if: needs.version.outputs.number
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          pip install uv
+          choco install ffmpeg -y --no-progress
+      - run: uv run --locked pytest -q
+      - name: Build
+        env:
+          NUMBER: ${{ needs.version.outputs.number }}
+        run: |
+          (Get-Content $env:VERSION_FILE) -replace '^__version__ = .*', "__version__ = `"$env:NUMBER`"" | Set-Content $env:VERSION_FILE
+          if (-not (Select-String -Path $env:VERSION_FILE -SimpleMatch "`"$env:NUMBER`"" -Quiet)) { exit 1 }
+          ./packaging/build-windows.ps1
+      - name: Check the packaged app
+        run: |
+          $app = Start-Process packaging\dist\ChikiMusic\ChikiMusic.exe -ArgumentList "--selftest", "--no-download" -Wait -PassThru
+          $log = "$env:LOCALAPPDATA\ChikiMusic\ChikiMusic.log"
+          if (Test-Path $log) { Get-Content $log } else { Write-Host "no log was written" }
+          Write-Host "exit code $($app.ExitCode)"
+          exit $app.ExitCode
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: packaging/dist/ChikiMusic-windows-x64.zip
+
+  mac:
+    needs: version
+    if: needs.version.outputs.number
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: brew install uv ffmpeg
+      - run: uv run --locked pytest -q
+      - name: Build
+        env:
+          NUMBER: ${{ needs.version.outputs.number }}
+        run: |
+          sed -i '' "s/^__version__ = .*/__version__ = \"$NUMBER\"/" "$VERSION_FILE"
+          grep -qF "\"$NUMBER\"" "$VERSION_FILE"
+          ./packaging/build-mac.sh
+      - name: Check the packaged app
+        run: packaging/dist/ChikiMusic.app/Contents/MacOS/ChikiMusic --selftest --no-download
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mac
+          path: packaging/dist/ChikiMusic-mac-arm64.dmg
+
+  publish:
+    needs: [version, windows] # not the Mac: GitHub can be short of them for hours
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      NUMBER: ${{ needs.version.outputs.number }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: "{notes,windows}"
+          merge-multiple: true
+      - run: >
+          gh release create "v$NUMBER" ChikiMusic-windows-x64.zip
+          --target "$GITHUB_SHA" --title "ChikiMusic $NUMBER" --notes-file notes.md
+
+  publish-mac:
+    needs: [version, mac, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      NUMBER: ${{ needs.version.outputs.number }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: mac
+      - run: gh release upload "v$NUMBER" ChikiMusic-mac-arm64.dmg

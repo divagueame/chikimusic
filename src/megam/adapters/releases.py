@@ -1,6 +1,7 @@
 """ChikiMusic's releases on GitHub, to say when there is a newer one. Nothing is downloaded."""
 
 import re
+import sys
 
 from .musicbrainz import MetadataError, http_json
 
@@ -16,11 +17,14 @@ def page(version: str) -> str:
 
 
 def latest(fetch=http_json) -> str:
-    """The number of the newest release, like "0.1.2"."""
+    """The number of the newest release, like "0.1.2", once it has the app for this computer."""
     status, body = fetch(_LATEST, _HEADERS)
     found = _VERSION.fullmatch(str(body.get("tag_name", "")))
     if status != 200 or not found:
         raise MetadataError(f"GitHub: no release found (HTTP {status})")
+    system = "windows" if sys.platform == "win32" else "mac"  # the Mac's is often added later
+    if not any(f"-{system}-" in asset["name"] for asset in body.get("assets", [])):
+        raise MetadataError(f"release {found[0]} has nothing for {system} yet")
     return ".".join(found.groups())
 
 

@@ -1093,7 +1093,10 @@ class Api:
 
     def stop(self) -> None:
         with self._player_lock:
+            player = self._player
             self._silence()
+            if release := getattr(player, "release", None):  # the page's player holds on to its song
+                release()
             self._songs, self._paused_at = [], None
 
     def pause(self) -> None:

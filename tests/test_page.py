@@ -388,6 +388,22 @@ def test_new_albums_of_your_artists_are_one_click_from_the_start(drive):
         "3 songs  ·  about 1 min  ·  5 MBDownload 1 selected", "download [[5],true]", "true,false"]
 
 
+def test_the_media_keys_do_what_the_buttons_do(drive):
+    assert drive("""
+        const media = navigator.mediaSession, pauses = () => calls.filter(c => c.startsWith("pause")).length;
+        await wait(); note(media.playbackState, media.metadata.title, media.metadata.artist);
+        keys.play(); await wait(); note(pauses());  // already playing
+        keys.pause(); await wait(); note(pauses(), media.playbackState);
+        keys.pause(); await wait(); note(pauses());
+        keys.play(); await wait(); note(pauses(), media.playbackState);
+        keys.nexttrack(); await wait(); note(calls.findLast(c => c.startsWith("skip")));
+    """, """const keys = {}; navigator.mediaSession.setActionHandler = (key, action) => { keys[key] = action; };
+        state.player = { title: "One", artist: "Ana", album: "Uno", seconds: 60, elapsed: 5, paused: false, mode: "all", volume: 70 };
+        fake.cover = async () => "";
+        fake.pause = async () => { state.player.paused = !state.player.paused; };""") == [
+        "playing One Ana", "0", "1 paused", "1", "2 playing", "skip [1]"]
+
+
 def test_the_play_bar_has_a_mode_button_and_a_volume(drive):
     assert drive("""
         await wait(); note(at("mode").ariaLabel, at("volume").value, at("mute").ariaLabel);

@@ -2395,3 +2395,17 @@ def test_a_database_that_does_not_open_leaves_the_settings(tmp_path, make_audio)
     api = make(tmp_path, make_audio)
     api._config.db_path.write_bytes(b"not a database, but long enough to be looked at as one" * 20)
     assert api.settings()["started"]
+
+
+def test_an_unreadable_entry_does_not_take_the_rest_of_the_queue(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    api._start_worker = lambda: None
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    [one] = json.loads(api._queue_file.read_text())
+    newer = one | {"from_the_future": 1}
+    api._queue_file.write_text(json.dumps([one, newer, None, one]))
+    again = make(tmp_path, make_audio)
+    finish(again)
+    assert [i["state"] for i in again.status()["items"]] == ["done", "done"]

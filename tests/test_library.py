@@ -1,8 +1,9 @@
 import pytest
 
-from megam.adapters.tags import has_cover, read_tags, write_tags
+from megam.adapters.tags import TagError, has_cover, read_tags, write_tags
 from megam.db.store import Store
 from megam.domain.models import Album, Artist, Tags, Track
+from megam.usecases import library
 from megam.usecases.library import import_folder, scan, status
 
 from tests.fakes import FakeCover
@@ -105,6 +106,23 @@ def test_import_adds_a_cover_where_there_is_none(env):
     import_folder(env.store, env.library, env.old, apply=True, cover=FakeCover(jpeg))
     assert has_cover(env.library / "A/B/01 - One.mp3")
     assert not has_cover(env.old / "a.mp3")
+
+
+def test_a_file_that_cannot_be_copied_does_not_stop_the_import(env, monkeypatch):
+    env.audio("old/1.mp3", Tags("A", "B", "One", 1))
+    env.audio("old/2.mp3", Tags("A", "B", "Two", 2))
+    real = library.write_tags
+
+    def write(path, tags, art):
+        if tags.title == "One":
+            raise TagError("damaged")
+        real(path, tags, art)
+
+    monkeypatch.setattr(library, "write_tags", write)
+    report = import_folder(env.store, env.library, env.old, apply=True)
+    assert [str(p) for _, p in report.copies] == ["A/B/02 - Two.mp3"]
+    assert [(f.name, why) for f, why in report.skipped] == [("1.mp3", "damaged")]
+    assert not list((env.library / ".tmp").iterdir())
 
 
 def test_quality_is_shown_as_a_range():

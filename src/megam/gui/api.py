@@ -389,8 +389,11 @@ class Api:
             self._update = {key: str(values[key]) for key in self._update}
             if self._newer_release() and values.get("tried") == self._update["version"]:  # still the old one
                 self._updating = {"done": 0, "total": 0, "ready": False, "error": self._t("the app could not be replaced")}
-        try:
-            for values in json.loads(self._queue_file.read_text(encoding="utf-8")):
+        entries = []
+        with suppress(OSError, ValueError, TypeError):
+            entries = list(json.loads(self._queue_file.read_text(encoding="utf-8")))
+        for values in entries:
+            with suppress(ValueError, KeyError, TypeError):  # one that cannot be read must not take the rest
                 values["album"], values["saved"] = _album(values["album"]), _album(values["saved"])
                 values["missing"] = [Track(**t) for t in values["missing"]]
                 values["picked"] = [
@@ -398,8 +401,6 @@ class Api:
                     for track, video in values.get("picked", [])
                 ]
                 self._queue.append(Item(next(self._ids), **values))
-        except (OSError, ValueError, KeyError, TypeError):
-            return  # none yet, or unreadable: start empty
         if any(i.pending for i in self._queue):
             self._metadata = self._make_metadata(self._config)
             self._start_worker()

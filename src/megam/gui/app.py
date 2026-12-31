@@ -82,10 +82,11 @@ def run(config: Config) -> None:
         return
     api = Api(config)
     window = create(api)
+    window.events.closing += api._keep_player  # the song and the point, for next time
     if sys.platform == "win32":
         api._start_player = partial(PagePlayer, window)
     else:  # on Windows the sound goes with the window, and stopping would call into it as it closes
-        window.events.closed += api.stop
+        window.events.closed += api.quit_player
     if sys.platform != "darwin":  # elsewhere the packaged app carries its icon
         webview.start()
     else:

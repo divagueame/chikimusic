@@ -2,6 +2,7 @@ import json
 import signal
 import sqlite3
 import subprocess
+import sys
 import threading
 import time
 from contextlib import closing
@@ -431,6 +432,41 @@ def test_the_volume_and_the_mode_are_remembered(tmp_path, make_audio):
 
     again = Api(api._config)
     assert (again._mode, again._volume) == ("one", 20)
+
+
+def test_the_last_song_comes_back_paused_and_the_cross_forgets_it(tmp_path, make_audio, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+    api, played, first, second = playing_two_songs(tmp_path, make_audio)
+    api.skip(1)
+    api._songs[1] = (*api._songs[1][:3], 100, api._songs[1][4])
+    api.seek(0.4)
+    api.quit_player()  # the window closes
+    assert played[-1].over
+
+    def opened():
+        again = Api(api._config)
+        again._start_player = lambda *a: played.append(Process(*a)) or played[-1]
+        return again
+
+    again, sounded = opened(), len(played)
+    state = again.status()
+    assert state["playing"] == second and state["player"]["paused"] and state["player"]["elapsed"] == 40
+    assert len(played) == sounded  # nothing sounds until asked
+    again.pause()
+    assert played[-1].start == pytest.approx(40, abs=2) and not again.status()["player"]["paused"]
+    again.skip(1)
+    assert again.status()["playing"] == first
+
+    again.stop()
+    assert opened().status()["player"] is None
+
+
+def test_a_last_song_gone_meanwhile_leaves_the_bar_empty(tmp_path, make_audio, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+    api, _, _, _ = playing_two_songs(tmp_path, make_audio)
+    api.quit_player()
+    api._songs[0][4].unlink()
+    assert Api(api._config).status()["player"] is None
 
 
 def sound(path, tone, silence):

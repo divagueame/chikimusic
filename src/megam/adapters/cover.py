@@ -12,6 +12,7 @@ from megam.domain.match import match_key
 from megam.domain.models import Album
 
 DEEZER = "https://api.deezer.com/search/"
+NONE = "/cover//"  # in the address of the grey picture Deezer has for an album without a cover
 
 
 def http_bytes(url: str) -> bytes | None:
@@ -26,6 +27,20 @@ def http_bytes(url: str) -> bytes | None:
 
 def _image(data: bytes | None) -> bytes | None:
     return data if data and data.startswith((b"\xff\xd8\xff", b"\x89PNG")) else None
+
+
+class Chosen:
+    """The cover that was on screen when the album was chosen, larger."""
+
+    kind = "album"
+
+    def __init__(self, fetch=http_bytes):
+        self._fetch = fetch
+
+    def cover(self, album: Album, source_url: str | None = None) -> bytes | None:
+        if not album.picture or NONE in album.picture:
+            return None
+        return _image(self._fetch(album.picture.replace("/250x250-", "/500x500-")))
 
 
 class CoverArtArchive:
@@ -65,12 +80,13 @@ class Deezer:
                 if match_key(found.get("name", "")) == artist
             ]
         else:
-            query = f'artist:"{album.artist.name}" album:"{album.title}"'
             urls = [
                 found.get("cover_big")
-                for found in self._search("album", query)
+                # artist:"" album:"" would be stricter, but it finds few of the albums they have
+                for found in self._search("album", f"{album.artist.name} {album.title}")
                 if match_key(found.get("title", "")) == match_key(album.title)
                 and match_key(found.get("artist", {}).get("name", "")) == artist
+                and NONE not in (found.get("cover_big") or "")
             ]
         return _image(self._fetch(urls[0])) if urls and urls[0] else None
 
@@ -130,6 +146,7 @@ class CoverChain:
 def chain(fetch=http_bytes) -> CoverChain:
     return CoverChain(
         [
+            Chosen(fetch),
             CoverArtArchive(fetch),
             Deezer(fetch),
             Deezer(fetch, artist_picture=True),

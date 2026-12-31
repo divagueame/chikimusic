@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import threading
 import tomllib
 from collections.abc import Mapping
@@ -45,7 +46,9 @@ class Config:
 
 
 def load(env: Mapping[str, str] = os.environ, must_exist: bool = True) -> Config:
-    """Read settings. A file named by MEGAM_CONFIG must exist; the default one need not."""
+    """Read settings. A file named by MEGAM_CONFIG must exist; the default one need not.
+
+    Without `must_exist` neither has to, and settings that are not known are passed over."""
     explicit = env.get("MEGAM_CONFIG")
     path = Path(explicit or DEFAULT_PATH).expanduser()
     values: dict = {}
@@ -59,7 +62,10 @@ def load(env: Mapping[str, str] = os.environ, must_exist: bool = True) -> Config
 
     names = [f.name for f in fields(Config)]
     if unknown := sorted(set(values) - set(names)):
-        raise ConfigError(f"{path}: unknown setting: {', '.join(unknown)}")
+        # a newer version's, say: passed over if `save` can keep it as it is
+        if must_exist or not all(re.fullmatch(r"[\w-]+", n, re.ASCII) and values[n] and isinstance(values[n], str) for n in unknown):
+            raise ConfigError(f"{path}: unknown setting: {', '.join(unknown)}")
+        values = {name: value for name, value in values.items() if name in names}
     values |= {n: env[f"MEGAM_{n.upper()}"] for n in names if env.get(f"MEGAM_{n.upper()}")}
     for name, value in values.items():
         if not isinstance(value, str):

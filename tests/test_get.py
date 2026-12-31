@@ -1,4 +1,5 @@
 import sqlite3
+from dataclasses import replace
 
 import pytest
 
@@ -161,6 +162,7 @@ def test_the_same_album_from_another_catalogue_is_one_record(tmp_path):
     with Store(tmp_path / "m.db") as store:
         for first, then in ((from_deezer, from_mb), (from_mb, from_deezer)):
             album, saved = save(store, first, tracks)
+            assert save(store, replace(first, picture="p"), tracks)[0].picture == "p"  # for the cover
             again, resaved = save(store, then, tracks)
             assert (again.id, [t.id for t in resaved]) == (album.id, [t.id for t in saved])
             assert save(store, from_mb, tracks)[0].mbid == "g-1"

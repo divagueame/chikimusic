@@ -1,3 +1,5 @@
+import sqlite3
+
 import pytest
 
 from megam import cli
@@ -285,3 +287,15 @@ def test_another_song_in_the_place_of_an_unwanted_one_is_wanted(tmp_path):
         assert store.unwanted() == {track.id}
         save(store, album, [Track("Hit", 1)])
         assert not store.unwanted()
+
+
+def test_a_song_that_cannot_be_noted_leaves_no_file(app, monkeypatch):
+    def full(*args, **kwargs):
+        raise sqlite3.OperationalError("database or disk is full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Store, "add_file", full)
+        app.run("--pick", "1")
+    assert list(app.music.rglob("*.m4a")) == []
+    app.run("--pick", "1")
+    assert sorted(p.name for p in app.music.rglob("*.m4a")) == ["01 - One.m4a", "02 - Two.m4a"]

@@ -76,7 +76,8 @@ def test_download_returns_a_finished_file(tmp_path):
 def test_failed_download_leaves_no_finished_file(tmp_path, cancelled, error, raised):
     ydl, _ = fake(error=error)
     with pytest.raises(raised):
-        YouTube(ydl).download(TRACK, tmp_path, lambda: cancelled)
+        # stopped once it is under way
+        YouTube(ydl).download(TRACK, tmp_path, lambda: cancelled and any(tmp_path.rglob("abc.m4a")))
     assert not (tmp_path / "abc.m4a").exists()
     assert list((tmp_path / ".part").rglob("abc.m4a"))  # kept for resuming
 
@@ -150,3 +151,22 @@ def test_downloads_are_spaced_out(tmp_path):
     with pytest.raises(SourceError):
         YouTube(Ydl).download(SourceTrack("u", "One"), tmp_path, lambda: False)
     assert seen[0]["sleep_interval"] >= 5 and seen[0]["sleep_interval_requests"] > 0
+
+
+@pytest.mark.parametrize("said, times", [
+    ("Video unavailable. This video is not available", 1),
+    ("Sign in to confirm your age. This video may be inappropriate for some users.", 1),
+    ("unable to download video data: HTTP Error 403: Forbidden", 3),
+])
+def test_a_video_that_is_not_for_us_is_asked_for_once(tmp_path, said, times):
+    ydl, calls = fake(error=yt_dlp.utils.DownloadError(said))
+    with pytest.raises(SourceError):
+        YouTube(ydl).download(TRACK, tmp_path, lambda: False)
+    assert calls.count(TRACK.url) == times
+
+
+def test_a_download_stopped_meanwhile_is_not_begun(tmp_path):
+    ydl, calls = fake(error=yt_dlp.utils.DownloadError("HTTP Error 403"))
+    with pytest.raises(InterruptedError):
+        YouTube(ydl).download(TRACK, tmp_path, lambda: True)
+    assert calls == []

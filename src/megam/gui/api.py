@@ -14,13 +14,17 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
+import urllib.request
 import webbrowser
 from contextlib import suppress
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime
 from itertools import count
 from functools import wraps
+from http.client import HTTPException
 from pathlib import Path
+from types import SimpleNamespace
 
 from megam import __version__
 from megam import config as settings
@@ -44,6 +48,8 @@ _COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
 _JPEG = "data:image/jpeg;base64,"  # how the page hands over a background picture, and gets it back
 BLUR, VEIL = (0, 20, 3), (30, 95, 70)  # of the picture: least, most, and at first
 PAUSE = 30 * 60  # seconds to leave YouTube alone once it refuses
+SOON = 2 * 60  # seconds until looking whether there is internet or room again
+_FULL = re.compile(r"No space left|not enough space|disk is full", re.I)  # as macOS, Windows and SQLite say it
 MODES = ("all", "one", "shuffle")  # what the play bar does after a song, in the order of its button
 KEEP_EVERY = 5  # seconds of a song between notes of where it is
 
@@ -112,6 +118,20 @@ def notify_desktop(text: str) -> None:
         # the text goes in as an argument: names come from the internet, never into the script
         command = ["osascript", "-e", "on run argv", "-e", script, "-e", "end run", text]
         subprocess.run(command, check=False, capture_output=True)
+
+
+class _Halted(SourceBlocked):
+    """Nothing can be downloaded for now, whatever the song. Says why, to be translated."""
+
+
+def _online() -> bool:
+    try:
+        urllib.request.urlopen("https://www.youtube.com/generate_204", timeout=10).close()
+    except urllib.error.HTTPError:
+        pass  # an answer all the same
+    except (OSError, HTTPException):
+        return False
+    return True
 
 
 def _reason(error) -> str:
@@ -316,7 +336,8 @@ class Api:
         self._status = {}
         self._report()
         self._project, self._run = Path(__file__).resolve().parents[3], subprocess.run
-        self._pause, self._blocked, self._resume = PAUSE, "", threading.Event()
+        self._pause, self._soon, self._blocked, self._resume = PAUSE, SOON, "", threading.Event()
+        self._halted = self._told = ""  # why the queue waits, and what of that was notified
         self._queue_file = config.db_path.with_suffix(".queue.json")
         self._copy_file = config.db_path.with_suffix(".copy.json")
         self._unfinished = {"to": "phone", "pairs": [], "keep": True}  # albums a copy did not get to
@@ -670,6 +691,11 @@ class Api:
         def tell(done: int, total: int) -> None:
             self._updating |= {"done": done, "total": total}
 
+        with suppress(Exception):  # another may have come out since it was looked for; if not, this one will do
+            latest = self._latest_release()
+            if releases.newer(latest, version):
+                version = latest
+                self._update |= {"version": version}
         try:
             self._updater.prepare(version, app, tell)
         except Exception as error:
@@ -787,11 +813,12 @@ class Api:
             with self._lock:
                 item = next((i for i in self._queue if i.state == "waiting"), None)
                 if not item:
-                    self._worker = None
+                    self._worker, self._told = None, ""
                     break
                 item.state, item.note = "searching", self._t("finding the songs")
             over = self._fetch(item)
             if over:
+                self._told = ""
                 item.searched.clear()
             if item.cancel.is_set() and item.state != "done":
                 with self._lock:
@@ -825,10 +852,14 @@ class Api:
             with self._lock:
                 self._stopped(item)
             return
-        until = time.strftime("%H:%M", time.localtime(time.time() + self._pause))
-        self._blocked = self._t("YouTube is refusing for now. Trying again at {time}.", time=until)
-        self._notify(self._blocked)
-        self._resume.wait(self._pause)
+        pause = self._soon if self._halted else self._pause
+        until = time.strftime("%H:%M", time.localtime(time.time() + pause))
+        why = self._halted or "YouTube is refusing for now. Trying again at {time}."
+        self._blocked = self._t(why, time=until)
+        if why != self._told:  # once, however many times it is tried
+            self._told = why
+            self._notify(self._blocked)
+        self._resume.wait(pause)
         self._blocked = ""
 
     def stop_all(self) -> None:
@@ -870,6 +901,7 @@ class Api:
                     if item.state == "partial":  # what it got may have moved to the phone
                         item.again = False
                     item.state, item.note, item.error, item.got = "waiting", "", "", 0
+                    item.searched.clear()  # stopped while waiting, it still had those of before
                     if not item.local and not item.picked:  # after those picked, the rest is still missing
                         item.missing = []
                     item.cancel.clear()
@@ -886,6 +918,7 @@ class Api:
             item.local |= item.state == "done"  # a download that was over, and lost songs since
             item.state, item.note, item.error, item.got = "waiting", "", "", 0
             item.picked = []
+            item.searched.clear()
             item.cancel.clear()
             if item not in self._queue:
                 self._queue.append(item)
@@ -968,6 +1001,7 @@ class Api:
 
     def _fetch(self, item: Item) -> bool:
         """False: blocked, so the album still has to be done."""
+        self._halted = ""
         try:
             if item.picked:
                 self._fetch_picked(item)
@@ -980,8 +1014,21 @@ class Api:
         except InterruptedError:
             item.state, item.note = "failed", self._t("cancelled")
         except Exception as error:  # one album must not stop the queue
+            try:
+                self._see_if_halted(error)
+            except _Halted:
+                return False
             item.state, item.note = "failed", _reason(error)
         return True
+
+    def _see_if_halted(self, error="") -> None:
+        """After a failure: without internet or room the next songs would only fail too."""
+        if _FULL.search(str(error)):
+            self._halted = "The disk is full. Trying again at {time}."
+        elif not _online():
+            self._halted = "There is no connection to YouTube. Trying again at {time}."
+        if self._halted:
+            raise _Halted
 
     def _fetch_album(self, item: Item) -> None:
         config = self._config
@@ -992,7 +1039,7 @@ class Api:
         matching, url = playlists.usable(ranked, item.tracks)
         if item.cancel.is_set():
             return
-        item.state, item.note, item.done, item.got = "downloading", self._t("starting"), 0, 0
+        item.state, item.note, item.done = "downloading", self._t("starting"), 0
         with Store(config.db_path) as store:
             album, tracks = get.save(store, item.album, item.tracks)
             owned = get.owned_tracks(store, config.library_dir)
@@ -1064,25 +1111,44 @@ class Api:
         def cancelled() -> bool:
             return item.cancel.is_set()
 
-        report = get.download_album(
-            self._make_source(self._config),
-            self._make_cover(self._config),
-            store,
-            self._config.library_dir,
-            item.saved,
-            tracks,
-            matching,
-            progress=progress,
-            cancelled=cancelled,
-            playlist_url=url,
-            again=item.again,
-            replace=replace,
-        )
-        if report.failed:
-            item.error = _reason(report.failed[-1][1])
-            item.doubtful |= {track.id for track, _ in report.failed}
+        download, got = self._make_source(self._config).download, []
+
+        def checked(*args):
+            try:
+                got.append(download(*args))
+                return got[-1]
+            except (InterruptedError, SourceBlocked):
+                raise
+            except Exception as error:
+                self._see_if_halted(error)  # now, not once every song has failed
+                raise
+
+        try:
+            report = get.download_album(
+                SimpleNamespace(download=checked),
+                self._make_cover(self._config),
+                store,
+                self._config.library_dir,
+                item.saved,
+                tracks,
+                matching,
+                progress=progress,
+                cancelled=cancelled,
+                playlist_url=url,
+                again=item.again,
+                replace=replace,
+            )
+        except SourceBlocked:
+            item.got += len(got)  # it goes on later, without these
+            raise
         item.got += len(report.downloaded)
         item.done = before + len(report.downloaded)
+        if report.failed:
+            error = report.failed[-1][1]
+            if _FULL.search(error):  # it was downloaded, and there was no room to keep it
+                self._see_if_halted(error)
+            item.error = _reason(error)
+            item.doubtful |= {track.id for track, _ in report.failed}
         return report
 
     def _find_alone(self, item: Item, store, tracks, track) -> bool:
@@ -1095,6 +1161,7 @@ class Api:
         )
         item.found(track.id, found)
         if not whole:
+            self._see_if_halted()
             item.doubtful.add(track.id)
         if got:
             self._note("auto", item, track, _source(store, track))

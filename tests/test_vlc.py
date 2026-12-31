@@ -1,3 +1,6 @@
+import socket
+import threading
+
 import pytest
 
 from megam.adapters.tags import read_remote, write_tags
@@ -56,3 +59,25 @@ def test_a_mistyped_address_is_not_the_phone():
 def test_the_address_can_be_pasted_as_vlc_shows_it(vlc):
     assert Vlc(f"http://{vlc.host}/").is_online()
     assert Vlc(f" http://{vlc.host} ").list_files() == Vlc(vlc.host).list_files()
+
+
+@pytest.mark.parametrize("answer", [b"HTTP/1.1 200 OK\r\nContent-Length: 5000\r\n\r\n<Media x", b"garbage\r\n\r\n"])
+def test_a_phone_that_goes_away_halfway_is_said_in_plain_words(answer):
+    with socket.create_server(("127.0.0.1", 0)) as server:
+
+        def serve():
+            connection, _ = server.accept()
+            with connection:
+                connection.recv(65536)
+                connection.sendall(answer)
+
+        threading.Thread(target=serve, daemon=True).start()
+        with pytest.raises(DeviceError, match="Is VLC open"):
+            Vlc(f"127.0.0.1:{server.getsockname()[1]}").list_files()
+
+
+@pytest.mark.parametrize("host", ["my phone.local", "phone.local:eighty", "[::1", "Ana’s-iPhone.local"])
+def test_an_address_that_cannot_be_one_is_said_in_plain_words(host):
+    assert not Vlc(host).is_online()
+    with pytest.raises(DeviceError, match="Is VLC open"):
+        Vlc(host).list_files()

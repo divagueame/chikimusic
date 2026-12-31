@@ -346,7 +346,7 @@ def test_another_phone_is_not_taken_for_a_moved_vlc(env, make_audio):
     assert [f.artist for f in env.store.files("phone")] == ["Another"]
 
 
-def test_a_moved_file_that_does_not_answer_is_read_again(env, monkeypatch):
+def test_a_moved_file_that_does_not_answer_does_not_stop_the_reading(env, monkeypatch):
     env.phone("one.m4a", Tags("A", "B", "One", 1))
     use.refresh(env.store, env.device)
     env.server.root = env.server.root.replace("F9C5149D", "0A1B2C3D")
@@ -356,4 +356,4 @@ def test_a_moved_file_that_does_not_answer_is_read_again(env, monkeypatch):
 
     monkeypatch.setattr(env.device, "size", fails)
     report = use.refresh(env.store, env.device)
-    assert (report.gone, report.added) == (1, 1)
+    assert (report.gone, report.unreadable) == (1, 1)

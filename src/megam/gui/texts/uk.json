@@ -39,6 +39,7 @@
  "Cannot play it: {error}": "Не вдається відтворити: {error}",
  "Paused": "Пауза",
  "Playing": "Грає",
+ "Now playing": "Зараз грає",
  "Wrong song?": "Не та пісня?",
  "Still looking for the songs.": "Ще шукаємо пісні.",
  "Try again": "Спробувати знову",

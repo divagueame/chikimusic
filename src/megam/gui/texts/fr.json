@@ -39,6 +39,7 @@
  "Cannot play it: {error}": "Lecture impossible : {error}",
  "Paused": "En pause",
  "Playing": "En lecture",
+ "Now playing": "En cours de lecture",
  "Wrong song?": "Mauvais morceau ?",
  "Still looking for the songs.": "Recherche des morceaux en cours.",
  "Try again": "Réessayer",

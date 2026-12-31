@@ -39,6 +39,7 @@
  "Cannot play it: {error}": "No se puede reproducir: {error}",
  "Paused": "En pausa",
  "Playing": "Sonando",
+ "Now playing": "Sonando ahora",
  "Wrong song?": "¿Canción equivocada?",
  "Still looking for the songs.": "Todavía buscando las canciones.",
  "Try again": "Reintentar",

@@ -269,6 +269,7 @@ function markQueued() {
 let playingAlbum;  // whose cover the bar shows
 let loud = 100;  // the volume to come back to after muting
 const LOOP = "M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4";
+const PLAY = "M8 5l11 7-11 7z", PAUSE = "M7 5h3.5v14H7zM13.5 5H17v14h-3.5z";
 const MODES = {
   all: () => [t("Repeat all"), LOOP],
   one: () => [t("Repeat one"), `${LOOP}M11 10.500l1.500-1v5`],
@@ -298,7 +299,8 @@ function showPlayer(now) {
   $("sheet-artist").textContent = now.artist;
   $("now-title").textContent = now.title;
   $("now-artist").textContent = now.artist;
-  $("pause").textContent = now.paused ? "\u25b6\ufe0e" : "\u23f8\ufe0e";
+  $("now-album").textContent = `  \u00b7  ${now.album}`;  // seen on the whole window only
+  $("pause-icon").setAttribute("d", now.paused ? PLAY : PAUSE);
   const [mode, icon] = MODES[now.mode]();
   $("mode").ariaLabel = mode;
   $("mode-icon").setAttribute("d", icon);
@@ -350,23 +352,91 @@ $("now-bar").onclick = event => playerDoes(() => api().seek(event.offsetX / even
 // the songs of what is playing: a sheet over the screen, opened by a click anywhere else on the bar
 const sheetOpen = () => $("sheet").classList.contains("open");
 
+// beside the song playing: three bars that move, or two still ones when it is paused
+function stateMark(paused) {
+  const mark = el("span", { className: "state", role: "img", ariaLabel: t(paused ? "Paused" : "Playing") });
+  const bars = (paused ? [3, 9.5] : [1, 6.25, 11.5]).map(x => `<rect x="${x}" y="2" width="3.5" height="12"/>`);
+  mark.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true">${bars.join("")}</svg>`;
+  return mark;
+}
+
+let shownSongs;  // what the list was drawn from: redrawn only on a change, or the bars would start over
+
 async function showSheet(first = false) {
   const list = await api().playlist();
   if (!sheetOpen()) return;
   const focused = document.activeElement?.closest?.("#sheet [data-song]")?.dataset.song;
   if (!list.songs.length) return closeSheet();
-  $("sheet-title").textContent = list.album;
-  $("sheet-list").replaceChildren(...list.songs.map((s, n) => {
-    const now = s.id === latest.playing;
-    const row = el("button", { className: `row${now ? " now" : ""}`, onclick: () => play(s.id) },
-      el("span", { className: "what" },
-        el("b", { textContent: s.title }),
-        el("small", { textContent: length(s.seconds) })),
-      el("span", { className: "badge", textContent: now ? t(latest.player?.paused ? "Paused" : "Playing") : "" }));
-    row.dataset.song = n;
-    return row;
-  }));
-  if (first || focused) $("sheet-list").querySelector(focused ? `[data-song="${focused}"]` : ".now, .row")?.focus();
+  const paused = !!latest.player?.paused;
+  const drawing = JSON.stringify([list, latest.playing, paused, t("Playing")]);
+  if (drawing !== shownSongs) {
+    shownSongs = drawing;
+    $("sheet-title").textContent = list.album;
+    $("sheet-list").replaceChildren(...list.songs.map((s, n) => {
+      const now = s.id === latest.playing;
+      const row = el("button", { className: `row${now ? " now" : ""}${now && !paused ? " playing" : ""}`, onclick: () => play(s.id) },
+        el("span", { className: "number", textContent: n + 1 }),
+        el("span", { className: "what" },
+          el("b", { textContent: s.title }),
+          el("small", { textContent: length(s.seconds) })),
+        ...(now ? [stateMark(paused)] : []));
+      row.dataset.song = n;
+      return row;
+    }));
+    fitSongs();
+    if (focused) $("sheet-list").querySelector(`[data-song="${focused}"]`)?.focus();
+  }
+  if (first) {
+    fitSongs();
+    ($("sheet-list").querySelector(".now") ?? $("sheet-list").querySelector(".row"))?.focus();
+  }
+}
+
+const isFull = () => document.body.classList.contains("full");
+
+// on the whole window: two columns when there is room, the first filled before the second,
+// and one line for each song only when the album would not fit otherwise
+function fitSongs() {
+  const list = $("sheet-list"), rows = list.children;
+  list.classList.remove("compact");
+  list.style.gridTemplateRows = list.style.gridTemplateColumns = "";
+  if (!isFull() || !rows.length) return;
+  const columns = list.clientWidth >= 430 ? 2 : 1;
+  const holds = () => {
+    const gap = parseFloat(getComputedStyle(list).rowGap);
+    return Math.max(1, Math.floor((list.clientHeight - 8 + gap) / (rows[0].offsetHeight + gap)));
+  };
+  let fits = holds();
+  if (rows.length > fits * columns) { list.classList.add("compact"); fits = holds(); }
+  const deep = Math.max(Math.min(fits, rows.length), Math.ceil(rows.length / columns));
+  const used = Math.ceil(rows.length / deep);
+  list.style.gridTemplateRows = `repeat(${deep}, auto)`;
+  list.style.gridTemplateColumns = used > 1 ? `repeat(${used}, minmax(0, 1fr))` : "minmax(0, 40rem)";
+}
+addEventListener("resize", fitSongs);
+
+// the cover in the bar gives what is playing the whole window
+function openFull() {
+  if (working) return;
+  closeSheet();
+  document.body.classList.add("full");
+  $("full").hidden = false;
+  document.querySelector("header").inert = true;
+  $("now-art").disabled = true;  // there it is only the picture
+  $("now-what").tabIndex = -1;
+  tip.hidden = true;
+  openSheet();
+}
+
+function leaveFull() {
+  document.body.classList.remove("full");
+  $("full").hidden = true;
+  document.querySelector("header").inert = false;
+  $("now-art").disabled = false;
+  $("now-what").tabIndex = 0;
+  fitSongs();
+  $("now-art").focus();
+  tip.hidden = true;
 }
 
 function openSheet() {
@@ -379,14 +449,21 @@ function openSheet() {
 
 function closeSheet() {
   if (!sheetOpen()) return;
+  const full = isFull();
+  $("sheet").classList.toggle("instant", full);  // or the sheet would be seen sliding away after it
   $("sheet").classList.remove("open");
   document.querySelector("main").inert = false;
   $("actions").hidden = false;
+  if (full) leaveFull();
+  $("sheet").offsetHeight;  // the change is applied before the slide comes back
+  $("sheet").classList.remove("instant");
 }
 
 $("player").onclick = event => {
-  if (!event.target.closest("button, progress, input")) sheetOpen() ? closeSheet() : openSheet();
+  if (!isFull() && !event.target.closest("button, progress, input")) sheetOpen() ? closeSheet() : openSheet();
 };
+$("now-art").onclick = openFull;
+$("full-close").onclick = closeSheet;
 $("now-what").onkeydown = event => { if (event.key === "Enter") { event.preventDefault(); openSheet(); } };
 $("sheet-close").onclick = closeSheet;
 document.querySelector("header").addEventListener("click", closeSheet);
@@ -1311,6 +1388,7 @@ let coverLook = null;  // none leaves the violet: nothing playing, no cover, or 
 // kept up to date with any theme, so it is there as soon as this one is chosen
 async function followCover(url) {
   const playing = playingAlbum;
+  $("full-wash").style.backgroundImage = url ? `url("${url}")` : "";
   const found = url ? await coloursOf(url).catch(() => null) : null;
   if (playing !== playingAlbum) return;  // another one plays by now
   coverLook = found && { accent: found[0], accent2: found[1], deeper: .05 };
@@ -1466,6 +1544,11 @@ function move(key) {
     const other = $("content").querySelectorAll(".column")[key === "ArrowRight" ? 1 : 0];
     const far = n => Math.abs(n.getBoundingClientRect().top - from.top);
     next = other === column ? undefined : [...other.querySelectorAll(".row")].sort((a, b) => far(a) - far(b))[0];
+  }
+  else if (isFull() && (key === "ArrowLeft" || key === "ArrowRight")) {  // the songs run down their columns
+    const side = key === "ArrowRight" ? 1 : -1;
+    const far = n => { const box = n.getBoundingClientRect(); return Math.abs(box.top - from.top) * 1000 + Math.abs(box.left - from.left); };
+    next = all.filter(n => (n.getBoundingClientRect().left - from.left) * side > 4).sort((a, b) => far(a) - far(b))[0];
   }
   else if (key === "ArrowLeft") next = all[at - 1];
   else if (key === "ArrowRight") next = all[at + 1];

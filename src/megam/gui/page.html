@@ -29,6 +29,12 @@
 
 <div id="progress" hidden><div></div></div>
 
+<!-- Now playing on the whole window: the play bar and the songs sheet, laid out over this -->
+<div id="full" hidden>
+  <div id="full-wash"></div>
+  <button id="full-close" class="quiet icon" title="Close" aria-label="Close">&#10005;</button>
+</div>
+
 <div id="stage">
 <main>
   <div id="title-row">
@@ -54,7 +60,7 @@
   <div id="sheet-head">
     <span id="sheet-art"></span>
     <span class="what"><h2 id="sheet-title"></h2><small id="sheet-artist"></small></span>
-    <button id="sheet-close" class="quiet icon" title="Close" aria-label="Close">&#8964;</button>
+    <button id="sheet-close" class="quiet icon" title="Close" aria-label="Close">&#10005;</button>
   </div>
   <div id="sheet-list" class="list"></div>
 </section>
@@ -64,11 +70,17 @@
   <button id="mode" class="quiet tip" data-live aria-label="Repeat all">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path id="mode-icon"/></svg>
   </button>
-  <button id="previous" class="quiet" aria-label="Previous song">&#9198;&#65038;</button>
-  <button id="pause" aria-label="Pause or play"></button>
-  <button id="next" class="quiet" aria-label="Next song">&#9197;&#65038;</button>
-  <span id="now-art"></span>
-  <span class="what" id="now-what" role="button" tabindex="0"><b id="now-title"></b><small id="now-artist"></small></span>
+  <button id="previous" class="quiet" aria-label="Previous song">
+    <svg class="solid" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h2.5v14H5zM19 5v14L8.5 12z"/></svg>
+  </button>
+  <button id="pause" aria-label="Pause or play">
+    <svg class="solid" viewBox="0 0 24 24" aria-hidden="true"><path id="pause-icon"/></svg>
+  </button>
+  <button id="next" class="quiet" aria-label="Next song">
+    <svg class="solid" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.5 5H19v14h-2.5zM5 5l10.5 7L5 19z"/></svg>
+  </button>
+  <button id="now-art" class="tip" aria-label="Now playing"></button>
+  <span class="what" id="now-what" role="button" tabindex="0"><b id="now-title"></b><small><span id="now-artist"></span><span id="now-album"></span></small></span>
   <progress id="now-bar" max="1" value="0" aria-label="Position in the song"></progress>
   <small id="now-time"></small>
   <button id="mute" class="quiet tip" data-live aria-label="Mute">

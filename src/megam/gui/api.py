@@ -1578,6 +1578,7 @@ class Api:
 
     def library(self) -> list[dict]:
         with Store(self._config.db_path) as store:
+            get.owned_tracks(store, self._config.library_dir)  # notes what was deleted or put back by hand
             found = library.holdings(store)
         for h in found:
             if h.files:

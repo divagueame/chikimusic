@@ -1907,8 +1907,9 @@ window.addEventListener("pywebviewready", async () => {
   fill(await api().settings());
   screen(home, { reset: true });
   setInterval(heartbeat, 500);
-  api().look_for_new();
-  api().look_for_update();
+  const look = () => { api().look_for_new(); api().look_for_update(); };  // each once a day at most
+  look();
+  setInterval(look, 3600000);  // the window may stay open for days
   checkPhone();
   setInterval(checkPhone, 10000);
 });

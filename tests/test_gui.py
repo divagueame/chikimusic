@@ -799,7 +799,8 @@ def test_the_photo_of_an_artist_is_asked_once_and_kept(tmp_path, make_audio):
     assert asked == ["A", "Nobody", "Offline", "Offline"]
 
 
-def test_starting_in_the_middle_plays_a_cut_of_the_song(make_audio, monkeypatch):
+def test_starting_in_the_middle_plays_a_cut_of_the_song(tmp_path, make_audio, monkeypatch):
+    monkeypatch.setattr(gui_api.tempfile, "tempdir", str(tmp_path))  # not the file a real window may be playing
     song = make_audio("song.m4a")
     cut = gui_api._from(song, 0.1)
     assert cut != song and cut.stat().st_size > 0 and song.exists()
@@ -1882,3 +1883,26 @@ def test_nothing_is_said_when_the_release_is_not_newer_or_cannot_be_read(tmp_pat
     api._look_for_update()
     api.open_update()
     assert api.status()["update"] == "" and not opened
+
+
+def test_the_library_sees_what_was_deleted_or_put_back_by_hand(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    song = next((tmp_path / "music").rglob("01*.m4a"))
+    song.rename(tmp_path / "in the Trash")
+    assert api.library() == []
+    (tmp_path / "in the Trash").rename(song)
+    assert [(r["computer"], r["missing"]) for r in api.library()] == [(1, 0)]
+
+
+def test_an_unplugged_disk_changes_nothing_in_the_library(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    (tmp_path / "music").rename(tmp_path / "elsewhere")
+    assert [r["computer"] for r in api.library()] == [1]

@@ -722,3 +722,10 @@ def test_a_late_answer_does_not_bring_back_the_past_nor_repeat_the_news(drive):
 
 def test_a_length_never_shows_sixty_seconds(drive):
     assert drive("note([length(119.6), length(59.7), length(61.2), length(0)].join())") == ["2:00,1:00,1:01,"]
+
+
+def test_a_window_left_open_goes_on_looking_for_what_is_new(drive):
+    assert drive("""
+        const looks = () => calls.filter(c => c.startsWith("look_for")).length;
+        note(looks()); every.filter(([, ms]) => ms >= 60000).forEach(([act]) => act()); note(looks());
+    """, "window.every = []; const real = setInterval; window.setInterval = (act, ms) => { every.push([act, ms]); return real(act, ms); };") == ["2", "4"]

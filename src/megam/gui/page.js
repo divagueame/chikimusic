@@ -52,6 +52,7 @@ function art(artist, album) {
     const url = await covers.get(key);
     if (url) box.replaceChildren(image(url, ""));
     else covers.delete(key);  // it may turn up after a download
+    return url;
   };
   return box;
 }
@@ -283,15 +284,16 @@ function showVolume(volume) {
 
 function showPlayer(now) {
   $("player").hidden = !now;
-  if (!now) { playingAlbum = null; closeSheet(); return; }
+  if (!now) { playingAlbum = null; followCover(""); closeSheet(); return; }
   const album = `${now.artist}|${now.album}`;
   if (album !== playingAlbum) {
     playingAlbum = album;
-    for (const id of ["now-art", "sheet-art"]) {
+    const [shown] = ["now-art", "sheet-art"].map(id => {
       const box = art(now.artist, now.album);
       $(id).replaceChildren(box);
-      box.show();
-    }
+      return box.show();
+    });
+    shown.then(url => { if (album === playingAlbum) followCover(url); });  // a late answer is for an old one
   }
   $("sheet-artist").textContent = now.artist;
   $("now-title").textContent = now.title;
@@ -1195,7 +1197,7 @@ let look;        // the saved colours and picture of the custom theme
 const paint = (name, chosen = look) => {
   document.documentElement.dataset.theme = name;
   $("customize").hidden = name !== "custom";
-  colour(name === "custom" ? chosen : null);
+  colour(name === "custom" ? chosen : name === "cover" ? coverLook : null);
   backdrop(name === "custom" ? chosen : null);
 };
 $("theme").onchange = () => paint($("theme").value);
@@ -1228,13 +1230,60 @@ function colour(chosen) {
   const background = mix(dark ? "#101016" : "#f7f7fa", chosen.accent, .05);
   const first = readable(chosen.accent, background), second = readable(chosen.accent2, background);
   const worst = text => Math.min(contrast(text, first), contrast(text, second));
+  const deeper = chosen.deeper ?? 0;  // how much more of the colour cards and lines take
   const values = [chosen.appearance || "light dark", background,
-    mix(dark ? "#1a1a23" : "#ffffff", first, dark ? .06 : .02), mix(dark ? "#2a2a36" : "#e6e6ee", first, .12),
+    mix(dark ? "#1a1a23" : "#ffffff", first, (dark ? .06 : .02) + deeper / 2),
+    mix(dark ? "#2a2a36" : "#e6e6ee", first, .12 + deeper),
     first, second, worst("#ffffff") >= 3 ? "#ffffff" : "#17171f"];  // white, as in the other themes, while it reads
   COLOURED.forEach((name, i) => style.setProperty(name, values[i]));
   return first !== chosen.accent.toLowerCase() || second !== chosen.accent2.toLowerCase();
 }
 darkComputer.onchange = () => $("look").hidden ? paint(theme) : preview();
+
+// -- the theme from the cover: its two colours are those of what is playing --
+
+const loaded = async url => {
+  const picture = new Image();
+  await new Promise((done, failed) => { picture.onload = done; picture.onerror = failed; picture.src = url; });
+  return picture;
+};
+
+// the two colours that stand out in a picture, or none when it is grey
+async function coloursOf(url) {
+  const size = 48;  // small is enough to tell them, and quick
+  const draw = el("canvas", { width: size, height: size }).getContext("2d");
+  draw.drawImage(await loaded(url), 0, 0, size, size);
+  const data = draw.getImageData(0, 0, size, size).data;
+  const hues = Array.from({ length: 24 }, (_, at) => ({ at, weight: 0, sum: [0, 0, 0] }));
+  for (let i = 0; i < data.length; i += 4) {
+    const pixel = [...data.subarray(i, i + 3)];
+    const [r, g, b] = pixel;
+    const most = Math.max(...pixel), spread = most - Math.min(...pixel);
+    if (spread < 40 || most < 60) continue;  // greys and near black say nothing
+    const hue = most === r ? (g - b) / spread : most === g ? 2 + (b - r) / spread : 4 + (r - g) / spread;
+    const found = hues[Math.floor(((hue + 6) % 6) * 4) % 24];
+    const weight = spread / 255 * (most / 255) ** 2;  // vivid and bright ones count more than a large dark field
+    found.weight += weight;
+    pixel.forEach((v, n) => found.sum[n] += v * weight);
+  }
+  const ranked = hues.filter(h => h.weight > size * size * .002).sort((a, b) => b.weight - a.weight);
+  if (!ranked.length) return null;
+  const hex = h => "#" + h.sum.map(v => Math.round(v / h.weight).toString(16).padStart(2, "0")).join("");
+  const apart = h => Math.min(Math.abs(h.at - ranked[0].at), 24 - Math.abs(h.at - ranked[0].at)) >= 3;
+  const first = hex(ranked[0]), second = ranked.find(apart);
+  return [first, second ? hex(second) : mix(first, "#ffffff", .25)];
+}
+
+let coverLook = null;  // none leaves the violet: nothing playing, no cover, or a grey one
+
+// kept up to date with any theme, so it is there as soon as this one is chosen
+async function followCover(url) {
+  const playing = playingAlbum;
+  const found = url ? await coloursOf(url).catch(() => null) : null;
+  if (playing !== playingAlbum) return;  // another one plays by now
+  coverLook = found && { accent: found[0], accent2: found[1], appearance: "", deeper: .05 };
+  if (document.documentElement.dataset.theme === "cover") colour(coverLook);
+}
 
 // with no picture, the plain background is back
 function backdrop(chosen) {
@@ -1264,12 +1313,8 @@ $("look-blur").oninput = $("look-veil").oninput = preview;
 
 // no larger than a screen needs; done here, so Python only has to keep it
 async function shrink(file) {
-  const bitmap = new Image(), url = URL.createObjectURL(file);
-  try {
-    await new Promise((done, failed) => { bitmap.onload = done; bitmap.onerror = failed; bitmap.src = url; });
-  } finally {
-    URL.revokeObjectURL(url);
-  }
+  const url = URL.createObjectURL(file);
+  const bitmap = await loaded(url).finally(() => URL.revokeObjectURL(url));
   const scale = Math.min(1, 2560 / Math.max(bitmap.width, bitmap.height));
   const canvas = el("canvas", { width: Math.round(bitmap.width * scale), height: Math.round(bitmap.height * scale) });
   const draw = canvas.getContext("2d");

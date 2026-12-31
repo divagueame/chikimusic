@@ -38,7 +38,7 @@ from .i18n import LANGUAGES, Translator
 
 log = logging.getLogger(__name__)
 THEMES = {"": "Violet", "ocean": "Ocean", "forest": "Forest", "sunset": "Sunset", "paper": "Paper",
-          "custom": "Custom"}
+          "cover": "From the cover", "custom": "Custom"}
 _COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
 _JPEG = "data:image/jpeg;base64,"  # how the page hands over a background picture, and gets it back
 BLUR, VEIL = (0, 20, 3), (30, 95, 70)  # of the picture: least, most, and at first

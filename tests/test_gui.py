@@ -130,8 +130,8 @@ def test_the_theme_is_kept_and_an_unknown_one_ignored(tmp_path, make_audio, monk
     assert api.save_settings("", "", False, False, "", "forest")["theme"] == "forest"
     assert settings.load({"MEGAM_CONFIG": str(path)}).theme == "forest"
     assert api.save_settings("", "", False, False, "", "neon")["theme"] == ""
-    for theme in gui_api.THEMES:  # the custom one is painted by the page from the chosen colours
-        assert theme in ("", "custom") or f"[data-theme={theme}]" in page()
+    for theme in gui_api.THEMES:  # "cover" and "custom" are painted by the page itself
+        assert theme in ("", "cover", "custom") or f"[data-theme={theme}]" in page()
 
 
 def test_the_colours_of_the_custom_theme_are_kept_and_bad_ones_ignored(tmp_path, make_audio, monkeypatch):

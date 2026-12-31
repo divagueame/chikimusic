@@ -346,6 +346,7 @@ class Api:
         self._queue_file = config.db_path.with_suffix(".queue.json")
         self._copy_file = config.db_path.with_suffix(".copy.json")
         self._unfinished = {"to": "phone", "pairs": [], "keep": True}  # albums a copy did not get to
+        self._phone_there = False  # when last asked
         self._choices_file = config.db_path.with_suffix(".choices.jsonl")
         self._new = {"date": "", "albums": [], "seen": []}  # of the artists you have
         self._new_file = config.db_path.with_suffix(".new.json")
@@ -364,7 +365,7 @@ class Api:
     def _load(self) -> None:
         """Bring back the albums that were not finished, and carry on with them.
 
-        A copy waits to be asked: the phone may not be there."""
+        A copy waits for the phone to be there."""
         with suppress(OSError, ValueError, KeyError, TypeError):
             values = json.loads(self._copy_file.read_text(encoding="utf-8"))
             self._unfinished = {key: values[key] for key in self._unfinished}
@@ -461,9 +462,21 @@ class Api:
         self._cancel.set()
 
     def phone_online(self) -> bool | None:
-        """None: no phone set up. Else whether VLC's WiFi sharing answers."""
+        """None: no phone set up. Else whether VLC's WiFi sharing answers; asked every few seconds.
+
+        When it is back, a copy that was cut short goes on."""
         if not self._config.phone_host:
             return None
+        there, self._phone_there = self._phone_there, self._phone_answers()
+        if self._phone_there and not there and self._unfinished["pairs"]:
+            try:
+                self.resume_copy()
+            except RuntimeError:  # busy: the next time, then
+                self._phone_there = False
+                return True
+        return self._phone_there
+
+    def _phone_answers(self) -> bool:
         try:
             return self._make_device(self._config).is_online()
         except (OSError, ValueError):  # a mistyped address is not reachable either
@@ -1895,6 +1908,8 @@ class Api:
         finally:
             self._phone_busy.release()
         self._copy_status = {"running": False, "to": to, "text": "", "done": 0, "total": 0, "result": result}
+        if self._unfinished["pairs"]:  # it failed with the phone there? then it is not tried again by itself
+            self._phone_there = self._phone_answers()
 
     @_task
     def sync(self) -> str:

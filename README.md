@@ -119,7 +119,7 @@ have, starts from the first screen. The last album removed from Downloads can be
 until you close the window.
 
 Closing the window loses nothing: downloads carry on when it opens again, and a copy that was cut
-short (also by the phone going away) is offered on Phone, to continue with the albums left.
+short (also by the phone going away) when the phone is back. Phone says so, and can forget it.
 Without internet or with a full disk, downloads wait and carry on by themselves. While it downloads or copies
 the computer does not go to sleep by itself (the screen may, and closing the lid still does it).
 Albums say how many songs they lack; their song list has a button to look for all of them.

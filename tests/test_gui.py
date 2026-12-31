@@ -22,7 +22,7 @@ from megam.gui import api as gui_api
 from megam.gui.api import Api
 from megam.gui.app import page
 from megam.usecases import phone
-from tests.fakes import FakeCover, FakeMetadata
+from tests.fakes import FakeCover, FakeDevice, FakeMetadata
 from tests.test_tui import ALBUM, ARTIST, Source, Track
 
 
@@ -1060,7 +1060,7 @@ def copies(api, broken=()):
         done.append((album, keep))
         return phone.CopyReport(verified=[album])
 
-    api._make_device = lambda config: None
+    api._make_device = lambda config: FakeDevice()
     return done, upload
 
 
@@ -2427,3 +2427,73 @@ def test_an_album_typed_in_the_search_finds_its_artist(tmp_path, make_audio):
 
     metadata.artists_of_album = fails
     assert len(api.artists("her album")) == 2  # an extra: it does not spoil the search
+
+
+def at_home(api):
+    """An `api` whose phone comes and goes with `.online`."""
+    device = FakeDevice()
+    api._config = replace(api._config, phone_host="x")
+    api._make_device = lambda config: device
+    return device
+
+
+def test_a_copy_cut_short_goes_on_when_the_phone_is_back(tmp_path, make_audio, monkeypatch):
+    api = make(tmp_path, make_audio)
+    device, done = at_home(api), []
+
+    def upload(store, phone_, library, artist, album, **options):
+        if not phone_.online or album == "Two" and "Two" not in done and device.leaves:
+            device.online = device.leaves = False
+            raise OSError("gone")
+        done.append(album)
+        return phone.CopyReport(verified=[album])
+
+    device.leaves = True
+    monkeypatch.setattr(phone, "upload", upload)
+    assert api.phone_online()
+    api.to_phone([["A", "One"], ["A", "Two"], ["A", "Three"]], False)
+    finish(api)
+    assert not api.phone_online() and done == ["One"]
+    device.online = True
+    assert api.phone_online()
+    finish(api)
+    assert done == ["One", "Two", "Three"] and api.status()["copy"]["left"] == 0
+
+    api._remember("phone", [["A", "Four"]], True)  # the window closed in the middle
+    again = reopen(api)
+    at_home(again)
+    again.phone_online()
+    finish(again)
+    assert done[-1] == "Four"
+
+
+def test_a_copy_that_fails_with_the_phone_there_is_not_tried_over_and_over(tmp_path, make_audio, monkeypatch):
+    api, tried = make(tmp_path, make_audio), []
+    at_home(api)
+
+    def upload(*args, **options):
+        tried.append(1)
+        raise OSError("something else")
+
+    monkeypatch.setattr(phone, "upload", upload)
+    api.to_phone([["A", "One"]], True)
+    finish(api)
+    for _ in range(3):
+        api.phone_online()
+        finish(api)
+    assert len(tried) == 1 and api.status()["copy"]["left"] == 1  # offered, with what went wrong
+
+
+def test_a_phone_that_is_busy_or_a_copy_stopped_is_left_alone(tmp_path, make_audio, monkeypatch):
+    api = make(tmp_path, make_audio)
+    at_home(api)
+    api._remember("phone", [["A", "One"]], True)
+    api._phone_busy.acquire()
+    assert api.phone_online()  # says so, without a word about the copy
+    api._phone_busy.release()
+    done, upload = copies(api)
+    api._make_device = lambda config: FakeDevice()
+    monkeypatch.setattr(phone, "upload", upload)
+    api.phone_online()
+    finish(api)
+    assert done == [("One", True)]  # its turn came

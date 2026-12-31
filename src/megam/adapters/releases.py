@@ -1,12 +1,13 @@
-"""ChikiMusic's releases on GitHub, to say when there is a newer one. Nothing is downloaded."""
+"""ChikiMusic's releases on GitHub: which is the newest, and what it has for this computer."""
 
+import platform
 import re
 import sys
 
 from .musicbrainz import MetadataError, http_json
 
 _REPO = "divagueame/chikimusic"
-_LATEST = f"https://api.github.com/repos/{_REPO}/releases/latest"
+_API = f"https://api.github.com/repos/{_REPO}/releases/"
 _HEADERS = {"User-Agent": "ChikiMusic", "Accept": "application/vnd.github+json"}
 _VERSION = re.compile(r"v?(\d+)\.(\d+)\.(\d+)")
 
@@ -18,7 +19,7 @@ def page(version: str) -> str:
 
 def latest(fetch=http_json) -> str:
     """The number of the newest release, like "0.1.2", once it has the app for this computer."""
-    status, body = fetch(_LATEST, _HEADERS)
+    status, body = fetch(_API + "latest", _HEADERS)
     found = _VERSION.fullmatch(str(body.get("tag_name", "")))
     if status != 200 or not found:
         raise MetadataError(f"GitHub: no release found (HTTP {status})")
@@ -26,6 +27,21 @@ def latest(fetch=http_json) -> str:
     if not any(f"-{system}-" in asset["name"] for asset in body.get("assets", [])):
         raise MetadataError(f"release {found[0]} has nothing for {system} yet")
     return ".".join(found.groups())
+
+
+def asset(version: str, fetch=http_json) -> tuple[str, str]:
+    """(name, SHA-256) of the file that release has for this computer."""
+    name = "ChikiMusic-windows-x64.zip" if sys.platform == "win32" else f"ChikiMusic-mac-{platform.machine()}.dmg"
+    status, body = fetch(f"{_API}tags/v{version}", _HEADERS)
+    digest = next((a.get("digest") or "" for a in body.get("assets", []) if a["name"] == name), "")
+    if status != 200 or not digest.startswith("sha256:"):
+        raise MetadataError(f"GitHub: nothing for this computer (HTTP {status})")
+    return name, digest.removeprefix("sha256:")
+
+
+def download(version: str, name: str) -> str:
+    """Built here, like `page`."""
+    return f"https://github.com/{_REPO}/releases/download/v{version}/{name}"
 
 
 def newer(version: str, than: str) -> bool:

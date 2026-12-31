@@ -181,6 +181,12 @@ as notes. Windows comes first; the Mac app is added when GitHub has a Mac free. 
 Actions and choose "Re-run failed jobs", or leave it: the next merge releases it all.
 Nobody writes the version number: from the source it is `0.dev0`.
 
+The packaged app looks once a day for a newer release and says so on its first screen. "Update" downloads it,
+checks it against GitHub's SHA-256 and starts it once to see that it works; then ChikiMusic closes, is
+replaced and opens again, or waits for "Restart now" while music plays, songs download or a copy runs. Where it
+may not replace itself, such as on the disk image, the button opens the download page.
+`packaging/try_update.py` tries this with a built app.
+
 ## A Mac app to hand out
 
 `packaging/build-mac.sh` makes `packaging/dist/ChikiMusic-mac-<processor>.dmg` with Python,

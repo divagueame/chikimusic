@@ -1723,6 +1723,77 @@ def test_a_newer_release_is_told_and_leads_to_its_page(tmp_path, make_audio, mon
     assert reopen(api).status()["update"] == "99.0.0"  # remembered
 
 
+class Updater:
+    def __init__(self, error=None):
+        self.done, self.error = [], error
+
+    def place(self):
+        return Path("/Applications/ChikiMusic.app")
+
+    def prepare(self, version, app, tell):
+        tell(1, 2)
+        self.done.append(version)
+        if self.error:
+            raise self.error
+
+    def swap(self, app):
+        self.done.append("swap")
+
+
+def updating(tmp_path, make_audio, monkeypatch, error=None):
+    monkeypatch.setattr(gui_api, "__version__", "0.1.1")
+    api = make(tmp_path, make_audio)
+    api._update["version"], api._updater = "99.0.0", Updater(error)
+    api._close = lambda: api._updater.done.append("close")
+
+    def click():
+        api.update()
+        for thread in threading.enumerate():
+            if thread.name.endswith("(_get_update)"):
+                thread.join(10)
+        return api._updater.done
+
+    return api, click
+
+
+def test_an_update_restarts_the_app_when_nothing_is_under_way(tmp_path, make_audio, monkeypatch):
+    api, click = updating(tmp_path, make_audio, monkeypatch)
+    assert click() == ["99.0.0", "swap", "close"]
+    api.restart()
+    assert click() == ["99.0.0", "swap", "close"]  # once
+
+
+@pytest.mark.parametrize("busy", ["music", "copy", "download"])
+def test_an_update_never_interrupts_what_is_under_way(tmp_path, make_audio, monkeypatch, busy):
+    api, click = updating(tmp_path, make_audio, monkeypatch)
+    if busy == "music":
+        api._songs, api._player = [(1, "One", "A", 60, Path("x"))], Process(Path("x"))
+        api._album_names, api._since = {1: "B"}, time.monotonic()
+    elif busy == "copy":
+        api._copy_status["running"] = True
+    else:
+        api._start_worker = lambda: None
+        api.artists("A")
+        api.albums(0)
+        api.download([0], False)
+    assert click() == ["99.0.0"] and api.status()["updating"]["ready"]
+    api.restart()
+    assert api._updater.done == ["99.0.0", "swap", "close"]
+
+
+def test_an_update_that_fails_says_why_and_can_be_tried_again(tmp_path, make_audio, monkeypatch):
+    api, click = updating(tmp_path, make_audio, monkeypatch, OSError("disk full"))
+    assert click() == ["99.0.0"] and api.status()["updating"]["error"] == "disk full"
+    api.restart()
+    assert click() == ["99.0.0", "99.0.0"]
+
+
+def test_from_the_source_there_is_nothing_to_update(tmp_path, make_audio, monkeypatch):
+    api, click = updating(tmp_path, make_audio, monkeypatch)
+    api._updater.place = lambda: None
+    assert click() == [] and api.status()["updating"] is None and not api.settings()["updates_itself"]
+
+
 def test_nothing_is_said_when_the_release_is_not_newer_or_cannot_be_read(tmp_path, make_audio, monkeypatch):
     monkeypatch.setattr(gui_api, "__version__", "0.1.1")
     api = make(tmp_path, make_audio)

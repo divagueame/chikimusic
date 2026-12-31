@@ -261,5 +261,12 @@
  "Player and songs beside the Library": "Lecteur et titres à côté de la bibliothèque",
  "{n} song on this computer belongs to no known album, so it cannot be sent": "{n} titre de cet ordinateur n'appartient à aucun album connu et ne peut pas être envoyé",
  "{n} songs on this computer belong to no known album, so they cannot be sent": "{n} titres de cet ordinateur n'appartiennent à aucun album connu et ne peuvent pas être envoyés",
- "Not on YouTube: {names}": "Absents de YouTube : {names}"
+ "Not on YouTube: {names}": "Absents de YouTube : {names}",
+ "The update did not work: {error}. You can download it yourself.": "La mise à jour a échoué : {error}. Vous pouvez la télécharger vous-même.",
+ "It is ready. ChikiMusic closes and opens again as the new version.": "Elle est prête. ChikiMusic se ferme et se rouvre avec la nouvelle version.",
+ "Restart now": "Redémarrer maintenant",
+ "Downloading: {done} of {total} MB": "Téléchargement : {done} sur {total} Mo",
+ "Getting it ready...": "Préparation...",
+ "You have {version}. ChikiMusic downloads it, closes and opens again by itself.": "Vous avez la {version}. ChikiMusic la télécharge, se ferme et se rouvre tout seul.",
+ "Update": "Mettre à jour"
 }

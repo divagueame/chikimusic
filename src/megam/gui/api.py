@@ -24,7 +24,7 @@ from pathlib import Path
 
 from megam import __version__
 from megam import config as settings
-from megam.adapters import releases
+from megam.adapters import releases, updater
 from megam.adapters.deezer import DeezerCatalog, artist_photo
 from megam.adapters.musicbrainz import MetadataError
 from megam.adapters.tags import TagError, audio_length, read_cover
@@ -328,6 +328,8 @@ class Api:
         self._update_file = config.db_path.with_suffix(".update.json")
         self._picture_file = config.db_path.with_suffix(".background.jpg")  # a copy, not the user's file
         self._latest_release = releases.latest
+        self._updater, self._close = updater, lambda: None  # `run` tells how to close the window
+        self._updating = None  # {"done", "total" in bytes, "ready", "error"} once asked for
         library.forget_removed(config.library_dir)
         self._tidy()
         self._load()
@@ -422,7 +424,7 @@ class Api:
                                 "player": self._now(),
                                 "blocked": self._blocked,
                                 "version": __version__,
-                                "update": self._newer_release()}
+                                "update": self._newer_release(), "updating": self._updating}
 
     def cancel(self) -> None:
         """Stop the copy after its current song; downloads are removed one by one."""
@@ -449,6 +451,7 @@ class Api:
             "favourites": self._config.favourites == "yes",
             "side_column": self._config.side_column == "yes",
             "ffmpeg": bool(shutil.which("ffmpeg")),
+            "updates_itself": self._updater.place() is not None,
             "language": self._config.language,
             "languages": LANGUAGES,
             "lang": self._t.language,
@@ -648,6 +651,39 @@ class Api:
     def open_update(self) -> None:
         if version := self._newer_release():
             self._open_web(releases.page(version))
+
+    def update(self) -> None:
+        """Get the new version, and restart into it unless something is under way; then `restart` does."""
+        app = self._updater.place()
+        with self._lock:
+            if not app or not self._newer_release() or self._updating and not self._updating["error"]:
+                return
+            self._updating = {"done": 0, "total": 0, "ready": False, "error": ""}
+        threading.Thread(target=self._get_update, args=(app, self._newer_release()), daemon=True).start()
+
+    def _get_update(self, app: Path, version: str) -> None:
+        def tell(done: int, total: int) -> None:
+            self._updating |= {"done": done, "total": total}
+
+        try:
+            self._updater.prepare(version, app, tell)
+        except Exception as error:
+            log.warning("cannot update to %s: %s", version, error)
+            self._updating |= {"error": _reason(error)}
+            return
+        self._updating |= {"ready": True}
+        with self._lock:
+            busy = any(i.pending for i in self._queue)
+        if not busy and not self._copy_status["running"] and (self._playing() is None or self._now()["paused"]):
+            self.restart()
+
+    def restart(self) -> None:
+        """Close, and open as the new version. What is under way goes on there."""
+        if self._updating and self._updating["ready"] and (app := self._updater.place()):
+            self._updating |= {"ready": False}  # not twice
+            self.note_player()
+            self._updater.swap(app)
+            self._close()
 
     # What the artists of the Library released is looked up once a day, on a thread of its own.
 

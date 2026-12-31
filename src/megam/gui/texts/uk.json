@@ -261,5 +261,12 @@
  "Player and songs beside the Library": "Програвач і пісні поруч із бібліотекою",
  "{n} song on this computer belongs to no known album, so it cannot be sent": "Пісень на цьому комп'ютері без відомого альбому: {n}. Її не можна надіслати",
  "{n} songs on this computer belong to no known album, so they cannot be sent": "Пісень на цьому комп'ютері без відомого альбому: {n}. Їх не можна надіслати",
- "Not on YouTube: {names}": "Немає на YouTube: {names}"
+ "Not on YouTube: {names}": "Немає на YouTube: {names}",
+ "The update did not work: {error}. You can download it yourself.": "Не вдалося оновити: {error}. Можна завантажити самостійно.",
+ "It is ready. ChikiMusic closes and opens again as the new version.": "Усе готово. ChikiMusic закриється і відкриється вже новою версією.",
+ "Restart now": "Перезапустити зараз",
+ "Downloading: {done} of {total} MB": "Завантаження: {done} з {total} МБ",
+ "Getting it ready...": "Підготовка...",
+ "You have {version}. ChikiMusic downloads it, closes and opens again by itself.": "У вас {version}. ChikiMusic завантажить нову версію, закриється і відкриється сам.",
+ "Update": "Оновити"
 }

@@ -9,6 +9,7 @@ let adding = false;
 let drawn = 0;          // which drawing of the screen this is
 let phoneSet = false;
 let ffmpeg = true;
+let selfUpdating = false;  // the packaged app, where it may be replaced
 let selected = new Set();
 
 let words = {};  // the chosen language; the English text is the key
@@ -565,7 +566,7 @@ function home() {
   $("heading").textContent = "";
   if (!ffmpeg) say(t("ffmpeg is not installed, so downloads will fail."));
   $("content").append(el("div", { id: "update-notice", className: "summary todo", hidden: true },
-    el("span", {}), button(t("Download"), () => api().open_update(), true)));
+    el("span", {}), button("", () => 0, true)));
   $("content").append(el("div", { className: "welcome" },
     el("strong", { textContent: t("What do you want to listen to?") }),
     t("Search an artist, pick the albums, take them with you."),
@@ -578,8 +579,15 @@ function home() {
 home.live = () => {
   const notice = $("update-notice");
   notice.hidden = !latest.update;
-  notice.firstChild.replaceChildren(t("ChikiMusic {version} is available", { version: latest.update }),
-    el("small", { textContent: t("You have {version}. The download page opens in your browser.", { version: latest.version }) }));
+  const now = latest.updating, mb = bytes => Math.round(bytes / 1e6);
+  const [text, label, act] = now?.error ? [t("The update did not work: {error}. You can download it yourself.", { error: now.error }), "Download", () => api().open_update()]
+    : now?.ready ? [t("It is ready. ChikiMusic closes and opens again as the new version."), "Restart now", () => api().restart()]
+    : now ? [now.total && now.done < now.total ? t("Downloading: {done} of {total} MB", { done: mb(now.done), total: mb(now.total) }) : t("Getting it ready...")]
+    : selfUpdating ? [t("You have {version}. ChikiMusic downloads it, closes and opens again by itself.", { version: latest.version }), "Update", () => api().update()]
+    : [t("You have {version}. The download page opens in your browser.", { version: latest.version }), "Download", () => api().open_update()];
+  notice.firstChild.replaceChildren(t("ChikiMusic {version} is available", { version: latest.update }), el("small", { textContent: text }));
+  notice.lastChild.hidden = !label;
+  if (label) Object.assign(notice.lastChild, { textContent: t(label), onclick: act });
   $("new-albums").textContent = `\u2726 ${t("New from your artists")}${latest.new ? ` (${latest.new})` : ""}`;
 };
 
@@ -1537,6 +1545,7 @@ function fill(s) {
   paint(theme);
   translatePage();
   ffmpeg = s.ffmpeg;
+  selfUpdating = !!s.updates_itself;
 }
 
 let theme = "";  // the saved one: the dialog shows others while choosing

@@ -508,6 +508,24 @@ def test_the_cover_of_a_song_outlives_the_file(tmp_path, make_audio):
     assert api.cover("A", "Nothing") == ""
 
 
+def test_the_photo_of_an_artist_is_asked_once_and_kept(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    asked = []
+
+    def photo(name):
+        asked.append(name)
+        if name == "Offline":
+            raise OSError("no network")
+        return b"\x89PNG-face" if name == "A" else b""
+
+    api._photo = photo
+    assert api.artist_picture("A") == api.artist_picture("a")
+    assert api.artist_picture("A").startswith("data:image/png;base64,")
+    assert api.artist_picture("Nobody") == api.artist_picture("Nobody") == ""
+    assert api.artist_picture("Offline") == api.artist_picture("Offline") == ""
+    assert asked == ["A", "Nobody", "Offline", "Offline"]
+
+
 def test_starting_in_the_middle_plays_a_cut_of_the_song(make_audio, monkeypatch):
     song = make_audio("song.m4a")
     cut = gui_api._from(song, 0.1)

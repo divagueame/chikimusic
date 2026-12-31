@@ -89,7 +89,11 @@ beside the gear switches light and dark, whatever the theme (Paper stays light).
 The window speaks English, Spanish, German, French, Italian and Ukrainian: the computer's language,
 or the one chosen in Settings. A new one is a file in `gui/texts/` and a line in `gui/i18n.py`.
 
-Library is for listening: the albums on this computer, with covers; click one for its songs, ▶ to play it.
+Library is for listening: the albums on this computer, with covers, and above them a line of artists to show
+only one's albums. On a wide window a column beside them holds the player and the songs of the album you click
+("Album details" opens its full list, where songs can be fixed); on a narrow one a click opens that list.
+▶ plays an album. The artists' photos are asked of Deezer once and kept next to the database; without one, a
+cover of theirs is shown.
 Phone is for moving music: it shows the computer on one side and the phone on the other and
 says first what has not reached the phone yet. Sent files leave this computer, each after its copy is
 checked (a setting), so Library then holds only what was not sent. A play bar at the bottom plays an album (P pauses;

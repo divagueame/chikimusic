@@ -785,8 +785,10 @@ function showQueue() {
   const focused = document.activeElement?.closest?.("#content [data-id]")?.dataset.id;
   const rows = items.map(item => {
     const share = item.total ? Math.round(100 * item.done / item.total) : 0;
+    const picture = item.cover ? image(item.cover, "") : art(item.artist, item.title);  // one of the Library has no address
+    picture.show?.();
     const row = el("button", { className: "row" },
-      image(item.cover, ""),
+      picture,
       el("span", { className: "what" },
         el("b", { textContent: item.title }),
         el("small", { textContent: [item.artist, item.note].filter(Boolean).join("  ·  ") }),
@@ -1181,6 +1183,7 @@ const sameAlbum = (a, b) => !!a && !!b && a.artist === b.artist && a.album === b
 function dock() {
   const on = history.at(-1) === library && column && !narrow.matches && !bare;
   $("stage").classList.toggle("library", history.at(-1) === library);
+  $("stage").classList.toggle("filtered", [library, incomplete, phoneScreen].includes(history.at(-1)));
   $("stage").classList.toggle("split", on);
   $("side").hidden = !on;
   if (on) $("side-player").append($("player"));

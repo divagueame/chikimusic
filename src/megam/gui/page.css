@@ -186,7 +186,7 @@ dialog div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18p
 .device small { margin-top: 4px; color: var(--dim); }
 .entry.todo { flex-direction: column; align-items: stretch; gap: 0; border: 1px solid var(--line); border-left: 4px solid var(--accent);
   border-radius: 12px; background: var(--card); }
-.entry.todo > .row { border: 0; background: none; }
+.entry.todo > .row { border: 0; background: none; outline-offset: -4px; }
 .choices { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 14px 12px; }
 #settings #folder { float: right; padding: 0 4px; }
 .compare { display: grid; grid-template-columns: max-content 1fr max-content; gap: 10px 14px; align-items: baseline; }
@@ -271,12 +271,14 @@ body.pictured .card { backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(
 @media (prefers-reduced-motion: reduce) { .playing .state rect { animation: none; } }
 #sheet.instant { transition: none; }
 
-/* -- the Library: the filter beside its name, the devices in one line, the artists, then the albums -- */
-#stage.library main { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: start; column-gap: 12px; }
-#stage.library main > * { grid-column: 1 / -1; min-width: 0; }
-#stage.library #title-row { grid-area: 1 / 1; }
-#stage.library #filter { grid-area: 1 / 2; width: 260px; margin: 0; }
-#stage.library #status:empty { min-height: 0; margin: 0 0 14px; }
+/* -- screens with a filter: it is beside their name -- */
+#stage.filtered main { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: start; column-gap: 12px; }
+#stage.filtered main > * { grid-column: 1 / -1; min-width: 0; }
+#stage.filtered #title-row { grid-area: 1 / 1; }
+#stage.filtered #filter { grid-area: 1 / 2; width: 260px; margin: 0; }
+#stage.filtered #status:empty { min-height: 0; margin: 0 0 14px; }
+
+/* -- the Library: the devices in one line, the artists, then the albums -- */
 .library .devices { gap: 6px 18px; color: var(--dim); }
 .library .device { flex: none; padding: 0; border: 0; background: none; }
 .library .device b, .library .device small { display: inline; margin: 0 8px 0 0; }

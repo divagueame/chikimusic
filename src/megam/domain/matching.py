@@ -59,7 +59,7 @@ def versions(text: str) -> set[str]:
 
 
 def _score(track: Track, source: SourceTrack, artist: str, album: str) -> float:
-    if versions(source.title) - versions(f"{track.title} {album}"):
+    if versions(source.title) - versions(f"{track.title} {album} {artist}"):
         return 0
     wanted, found, by = same_alphabet(
         _ASIDE.sub("", track.title) or track.title, _ASIDE.sub("", source.title) or source.title, artist

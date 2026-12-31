@@ -202,7 +202,7 @@ def test_a_song_listed_twice_is_one_and_two_songs_never_share_a_number():
         return {"title": title, "track_position": number, "disk_number": disc, "duration": 100}
 
     deezer, _ = catalog({"data": [
-        song("One", 1), song("One", 1), song("Two", 2), song("two", 2), song("Other", 2), song("One", 1, 2), song("Three", 3),
+        song("One", 1), song("One", 1), song("Two", 2), song("two", 2), song("Other", 2), song("Other", 2), song("One", 1, 2), song("Three", 3),
     ]})
     found = [(t.title, t.disc, t.number) for t in deezer.tracks(Album(Artist("A"), "B", ref="dz:1"))]
     assert found == [("One", 1, 1), ("Two", 1, 2), ("Other", 1, 4), ("One", 2, 1), ("Three", 1, 3)]

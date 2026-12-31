@@ -94,3 +94,9 @@ def test_other_speeds_and_acoustic_in_other_languages_are_other_recordings():
         "Liebe (Akustik)": {"acoustic"}, "Любов (акустика)": {"acoustic"}, "Slow Down, Speed of Sound": set(),
     }
     assert {title: versions(title) for title in said} == said
+
+
+def test_the_name_of_the_artist_says_nothing_about_the_recording():
+    source = SourceTrack("u", "Grupo Acústica - Luna", 200)
+    assert match_tracks([Track("Luna", 1, duration=200)], [source], "Grupo Acústica", "Noche").pairs
+    assert not match_tracks([Track("Luna", 1, duration=200)], [source], "Otros", "Noche").pairs

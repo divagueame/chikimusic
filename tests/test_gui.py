@@ -50,6 +50,12 @@ def missing_of(api, ident):
     return [s for s in api.songs(ident) if s["state"] == "missing"]
 
 
+@pytest.fixture(autouse=True)
+def home(tmp_path, monkeypatch):
+    """Saving the settings tries the music folder, which is in the home folder unless said."""
+    monkeypatch.setenv("USERPROFILE" if sys.platform == "win32" else "HOME", str(tmp_path / "home"))
+
+
 def finish(api):
     """Wait for the background threads."""
     for thread in (api._worker, api._copier):
@@ -113,6 +119,8 @@ def test_only_one_lookup_at_a_time(tmp_path, make_audio):
     api._busy.acquire()
     with pytest.raises(RuntimeError, match="wait"):
         api.artists("A")
+    with pytest.raises(RuntimeError, match="wait"):
+        api.save_settings("", "", False)
 
 
 def test_settings_are_saved_beside_the_others(tmp_path, make_audio, monkeypatch):
@@ -120,11 +128,12 @@ def test_settings_are_saved_beside_the_others(tmp_path, make_audio, monkeypatch)
     path.write_text('contact = "me"\nphone_host = "old"\n')
     monkeypatch.setenv("MEGAM_CONFIG", str(path))
     api = make(tmp_path, make_audio)
-    shown = api.save_settings('~/My "music"', "", True)
+    folder = "My music" if sys.platform == "win32" else 'My "music"'
+    shown = api.save_settings(f"~/{folder}", "", True)
     assert shown["small"] and shown["phone_host"] == ""
     saved = settings.load({"MEGAM_CONFIG": str(path)})
     assert saved.contact == "me" and saved.phone_host is None
-    assert saved.library_dir == Path.home() / 'My "music"'
+    assert saved.library_dir == tmp_path / "home" / folder
 
 
 def test_the_theme_is_kept_and_an_unknown_one_ignored(tmp_path, make_audio, monkeypatch):

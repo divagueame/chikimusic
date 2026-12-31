@@ -608,6 +608,7 @@ class Api:
         found = self._ask_folder(str(self._config.library_dir))
         return found[0] if found else ""
 
+    @_task
     def save_settings(
         self,
         library_dir: str,

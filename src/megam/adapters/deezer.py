@@ -125,12 +125,14 @@ class DeezerCatalog:
             Track(t["title"], t.get("track_position") or n, t.get("disk_number") or 1, t.get("duration") or None)
             for n, t in enumerate(self._list(f"album/{_id(album.ref)}/tracks"), 1)
         ]
+        # some albums list each song twice; it would then be missing once
+        once: dict[tuple, Track] = {}
+        for track in listed:
+            once.setdefault((track.disc, track.number, match_key(track.title)), track)
+        listed = list(once.values())
         found: dict[tuple[int, int], Track] = {}
-        for track in listed:  # some albums list each song twice; it would then be missing once
-            place = track.disc, track.number
-            if place in found:
-                if match_key(found[place].title) == match_key(track.title):
-                    continue
+        for track in listed:
+            if (track.disc, track.number) in found:
                 last = max(t.number for t in listed if t.disc == track.disc)
                 track = replace(track, number=max(last, *(n for d, n in found if d == track.disc)) + 1)
             found[track.disc, track.number] = track

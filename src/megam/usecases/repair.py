@@ -54,7 +54,7 @@ def _named(album: Album, video: Candidate) -> bool:
 
 def other_versions(album: Album, track: Track, video: Candidate) -> set[str]:
     """What the video says it is and the album does not: live, a cover..."""
-    return versions(video.title) - versions(f"{track.title} {album.title}")
+    return versions(video.title) - versions(f"{track.title} {album.title} {album.artist.name}")
 
 
 def find_song(source: AudioSource, album: Album, track: Track, errors: list | None = None) -> list[tuple[Candidate, float]]:

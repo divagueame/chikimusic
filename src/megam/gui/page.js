@@ -221,6 +221,7 @@ async function heartbeat() {
   tellSystem(latest.player);
   const { items, copy } = latest;
   const pending = pendingItems(items);
+  started ||= items.some(i => ["done", "partial"].includes(i.state));  // the first album
   listed = new Map(items.map(i => [`${i.artist}|${i.title}`, i.state]));
   $("count").hidden = !items.length;
   $("phone").classList.toggle("copying", !!copy.running);

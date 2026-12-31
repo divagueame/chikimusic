@@ -818,3 +818,8 @@ def test_an_empty_app_offers_only_what_can_be_used(drive):
     before = "const usual = fake.settings; fake.library = async () => []; fake.settings = async () => ({ ...await usual(), started: %s, phone_host: '' });"
     assert drive(steps, before % "false") == ["true", "true", "true 1"]
     assert drive('note(at("new-albums").hidden);', before % "true") == ["false"]
+    first = """
+        state.items = [{ id: 1, artist: "Ana", title: "Uno", state: "done", note: "", done: 1, total: 1, cover: "", local: false }];
+        at("go-downloads").click(); await wait(2500); at("go-search").click(); await wait(); note(at("new-albums").hidden);
+    """
+    assert drive(first, before % "false") == ["false"]

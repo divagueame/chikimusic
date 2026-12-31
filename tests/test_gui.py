@@ -2340,7 +2340,7 @@ def test_without_internet_a_search_says_so_in_plain_words(tmp_path, make_audio, 
     api._make_metadata = lambda config: metadata
 
     def unreachable(name):
-        raise MetadataError("api.deezer.com unreachable: <urlopen error [Errno 8] nodename nor servname provided>")
+        raise MetadataError("api.deezer.com unreachable: <urlopen error [Errno 8]>") from OSError(8, "no name")
 
     metadata.search_artists = unreachable
     monkeypatch.setattr("megam.gui.api._online", lambda: online[0])
@@ -2358,4 +2358,24 @@ def test_the_page_knows_whether_there_is_any_music(tmp_path, make_audio):
     api.albums(0)
     api.download([0], False)
     finish(api)
+    assert api.settings()["started"]
+
+
+def test_what_deezer_answers_is_not_taken_for_no_internet(tmp_path, make_audio, monkeypatch):
+    api = make(tmp_path, make_audio)
+    metadata = api._make_metadata(None)
+    api._make_metadata = lambda config: metadata
+
+    def over(name):
+        raise MetadataError("Deezer is over its request limit, try again later")
+
+    metadata.search_artists = over
+    monkeypatch.setattr("megam.gui.api._online", lambda: False)  # a network that blocks YouTube, say
+    with pytest.raises(MetadataError, match="limit"):
+        api.artists("A")
+
+
+def test_a_database_that_does_not_open_leaves_the_settings(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    api._config.db_path.write_bytes(b"not a database, but long enough to be looked at as one" * 20)
     assert api.settings()["started"]

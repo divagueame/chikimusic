@@ -3,19 +3,22 @@
 import os
 import subprocess
 import sys
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 
 
 @contextmanager
 def awake():
     """Not one inside another in the same thread: on Windows the inner one would end both."""
     if sys.platform == "darwin":
-        held = subprocess.Popen(["/usr/bin/caffeinate", "-i", "-w", str(os.getpid())])  # ends with us, even if killed
+        held = None
+        with suppress(OSError):  # the work matters more
+            held = subprocess.Popen(["/usr/bin/caffeinate", "-i", "-w", str(os.getpid())])  # ends with us, even if killed
         try:
             yield
         finally:
-            held.terminate()
-            held.wait()
+            if held:
+                held.terminate()
+                held.wait()
     elif sys.platform == "win32":
         import ctypes
 

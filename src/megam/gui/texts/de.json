@@ -253,5 +253,8 @@
  "Artists": "Künstler",
  "Player": "Player",
  "Album details": "Albumdetails",
- "Missing": "Fehlt"
+ "Missing": "Fehlt",
+ "Favourites": "Favoriten",
+ "Add to favourites": "Zu Favoriten hinzufügen",
+ "Remove from favourites": "Aus Favoriten entfernen"
 }

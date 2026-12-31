@@ -283,6 +283,78 @@ function showVolume(volume) {
   $("mute").ariaLabel = volume ? t("Mute") : t("Unmute");
 }
 
+// -- favourites --
+
+const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-8-4.9-8-11a4.4 4.4 0 0 1 8-2.5A4.4 4.4 0 0 1 20 9c0 6.1-8 11-8 11z"/></svg>';
+const FAVOURITES = { artist: "", album: "", favourites: true };  // chosen like an album, in the Library
+
+function setHeart(node, on) {
+  node.classList.toggle("on", !!on);
+  node.ariaLabel = on ? t("Remove from favourites") : t("Add to favourites");
+}
+
+// `side`: the arrow keys pass it by, Tab reaches it
+function heart(on, onclick) {
+  const node = el("button", { className: "quiet heart side tip", innerHTML: HEART, onclick });
+  setHeart(node, on);
+  return node;
+}
+
+async function likeSong(id) {
+  await api().like_song(id);
+  await heartbeat();
+  await history.at(-1).live?.();
+  if (sheetOpen()) await showSheet();
+}
+
+function songHeart(id, on) {
+  const node = heart(on, () => likeSong(id));
+  node.dataset.heart = id;
+  return node;
+}
+
+// a redrawn list gives the keyboard back to the heart that had it
+function heldHeart(box) {
+  const id = box.contains(document.activeElement) && document.activeElement.dataset.heart;
+  return () => id && box.querySelector(`[data-heart="${id}"]`)?.focus();
+}
+
+const withHeart = (row, s) => el("div", { className: "song" }, row, songHeart(s.id, s.liked));
+
+// a song of the column beside the Library, or of the favourites
+function songRow(s, n, favourites, absent) {
+  const now = s.id === latest.playing, here = s.state === "have", paused = !!latest.player?.paused;
+  const row = el("button", { className: `row${now ? " now" : ""}${now && !paused ? " playing" : ""}${here ? "" : " absent"}`,
+    onclick: () => here ? play(s.id, favourites) : absent() },
+    el("span", { className: "number", textContent: s.number }),
+    el("span", { className: "what" },
+      el("b", { textContent: s.title }, favourites ? el("span", { className: "by", textContent: `  \u00b7  ${s.artist}` }) : null),
+      el("small", { textContent: length(s.seconds) })),
+    now ? stateMark(paused) : here ? null : s.state === "phone" ? mark(ICONS.phone[0], t(ICONS.phone[1]))
+      : el("span", { className: "badge", textContent: t(SONG[s.state] ?? "Missing") }));
+  row.dataset.song = n;
+  return here ? withHeart(row, s) : row;
+}
+
+// where the window is too narrow for the column, the favourites have a screen of their own
+function favouritesScreen() {
+  $("heading").textContent = t("Favourites");
+  showFavourites();
+}
+favouritesScreen.live = showFavourites;
+
+async function showFavourites() {
+  const songs = await api().favourite_songs();
+  if (history.at(-1) !== favouritesScreen) return;
+  const refocus = heldHeart($("content"));
+  const focused = document.activeElement?.closest?.("#content [data-song]")?.dataset.song;
+  $("content").replaceChildren(el("div", { className: "list" }, ...songs.map((s, n) => songRow(s, n, true))));
+  if (focused) $("content").querySelector(`[data-song="${focused}"]`)?.focus();
+  refocus();
+}
+
+$("now-heart").onclick = () => latest.player && likeSong(latest.player.id);
+
 function showPlayer(now) {
   $("player").hidden = !now;
   $("side-idle").hidden = !!now;
@@ -306,6 +378,7 @@ function showPlayer(now) {
   $("mode").ariaLabel = mode;
   $("mode-icon").setAttribute("d", icon);
   showVolume(now.volume);
+  setHeart($("now-heart"), now.liked);
   $("now-bar").value = now.seconds ? Math.min(1, now.elapsed / now.seconds) : 0;
   $("now-time").textContent = [length(now.elapsed) || "0:00", length(now.seconds)].filter(Boolean).join(" / ");
 }
@@ -347,19 +420,22 @@ async function showSheet(first = false) {
   if (drawing !== shownSongs) {
     shownSongs = drawing;
     $("sheet-title").textContent = list.album;
+    const refocus = heldHeart($("sheet-list"));
     $("sheet-list").replaceChildren(...list.songs.map((s, n) => {
       const now = s.id === latest.playing;
-      const row = el("button", { className: `row${now ? " now" : ""}${now && !paused ? " playing" : ""}`, onclick: () => play(s.id) },
+      const row = el("button", { className: `row${now ? " now" : ""}${now && !paused ? " playing" : ""}`,
+        onclick: () => play(s.id, list.favourites) },
         el("span", { className: "number", textContent: n + 1 }),
         el("span", { className: "what" },
           el("b", { textContent: s.title }),
-          el("small", { textContent: length(s.seconds) })),
+          el("small", { textContent: [list.favourites ? s.artist : "", length(s.seconds)].filter(Boolean).join("  \u00b7  ") })),
         ...(now ? [stateMark(paused)] : []));
       row.dataset.song = n;
-      return row;
+      return withHeart(row, s);
     }));
     fitSongs();
     if (focused) $("sheet-list").querySelector(`[data-song="${focused}"]`)?.focus();
+    refocus();
   }
   if (first) {
     fitSongs();
@@ -740,9 +816,9 @@ const listen = (id, song, video) => button(`\u25b6\ufe0e ${t("Listen")}`, () => 
 const ICONS = { have: ["\u25b6\ufe0e", "Play"], phone: ["\ud83d\udcf1", "On your phone"] };
 const SONG = { waiting: "Waiting", unwanted: "Left out", missing: "Missing" };
 
-async function play(id) {
+async function play(id, favourites) {
   try {
-    await api().play(id);
+    await api().play(id, !!favourites);
   } catch (error) {
     return say(t("Cannot play it: {error}", { error: error.message }));
   }
@@ -754,6 +830,7 @@ function songs(id, of, replace = false) {
   const show = async (first = false) => {
     const found = await api().songs(id);
     if (history.at(-1) !== draw) return;
+    const refocus = heldHeart($("content"));
     const focused = document.activeElement?.closest?.("#content [data-song]")?.dataset.song;
     const item = latest.items.find(i => i.id === id), pending = item && pendingItems([item]).length;
     const without = (list, yes = true) => api().do_without(id, list.map(s => s.id), yes).then(heartbeat).then(() => history.at(-1) === draw && show());
@@ -786,7 +863,7 @@ function songs(id, of, replace = false) {
       if (s.state !== "have") return row;
       row.other_ = () => videos(id, s, of, true);
       return el("div", { className: "entry" }, row,
-        iconButton("\u21c4", t("Wrong song?"), row.other_));
+        songHeart(s.id, s.liked), iconButton("\u21c4", t("Wrong song?"), row.other_));
     });
     $("content").replaceChildren(el("div", { className: "list" }, ...rows));
     say(todo.length ? [t("Songs to fix: {n}. Use the video found, choose another, or do without the song.", { n: todo.length }),
@@ -802,6 +879,7 @@ function songs(id, of, replace = false) {
       !pending && good.length ? button(t("Use the suggestions ({n})", { n: good.length }), () => use(good), true) : null,
       item ? fixNext("Next album to fix ({n}) \u2192", id, pending || !missing.length) : null);
     if (first || focused) $("content").querySelector(`[data-song="${focused ?? 0}"]`)?.focus();
+    refocus();
   };
   const draw = () => {
     $("heading").textContent = `${of.artist} \u2013 ${of.album}`;
@@ -879,11 +957,13 @@ async function openSongs({ artist, album }) {
   if (drawn === mine) songs(id, { artist, album });
 }
 
-async function playAlbum({ artist, album }) {
-  const id = await api().open_album(artist, album);
-  const first = id !== null && (await api().songs(id)).find(s => s.state === "have");
+async function playAlbum({ artist, album, favourites }) {
+  const id = favourites ? null : await api().open_album(artist, album);
+  const songs = favourites ? await api().favourite_songs() : id === null ? [] : await api().songs(id);
+  const first = songs.find(s => s.state === "have");
   if (!first) return say(t("No song of this album can be played."));
-  if (first.id !== latest.playing) await play(first.id);
+  // the same song may be playing as part of the other list
+  if (first.id !== latest.playing || !!latest.player?.favourites !== !!favourites) await play(first.id, favourites);
 }
 
 async function toComputer(pairs) {
@@ -1069,38 +1149,32 @@ async function showSide() {
   if (!docked() || !album) return;
   if (!sameAlbum($("side-of").album, album)) {
     $("side-of").album = album;
-    const box = art(album.artist, album.album);
-    $("side-art").replaceChildren(box);
-    box.show();
-    $("side-album").textContent = $("side-title").textContent = album.album;
+    if (album.favourites) {
+      $("side-art").replaceChildren(el("span", { className: "art-box", innerHTML: HEART }));
+    } else {
+      const box = art(album.artist, album.album);
+      $("side-art").replaceChildren(box);
+      box.show();
+    }
+    $("side-album").textContent = $("side-title").textContent = album.favourites ? t("Favourites") : album.album;
     $("side-artist").textContent = album.artist;
     $("side-songs").replaceChildren();
     sideSongs = "";
   }
-  const id = await api().open_album(album.artist, album.album);
-  const songs = id === null ? [] : await api().songs(id);
+  const id = album.favourites ? null : await api().open_album(album.artist, album.album);
+  const songs = album.favourites ? await api().favourite_songs() : id === null ? [] : await api().songs(id);
   if (!sameAlbum(chosen, album)) return;  // another one was chosen meanwhile
   const paused = !!latest.player?.paused;
   const drawing = JSON.stringify([songs, latest.playing, paused, t("Playing")]);
   if (drawing === sideSongs) return;
   sideSongs = drawing;
   const focused = document.activeElement?.closest?.("#side-songs [data-song]")?.dataset.song;
-  const rows = songs.map((s, n) => {
-    const now = s.id === latest.playing, here = s.state === "have";
-    const row = el("button", { className: `row${now ? " now" : ""}${now && !paused ? " playing" : ""}${here ? "" : " absent"}`,
-      onclick: () => here ? play(s.id) : openSongs(album) },
-      el("span", { className: "number", textContent: s.number }),
-      el("span", { className: "what" },
-        el("b", { textContent: s.title }),
-        el("small", { textContent: length(s.seconds) })),
-      now ? stateMark(paused) : here ? null : s.state === "phone" ? mark(ICONS.phone[0], t(ICONS.phone[1]))
-        : el("span", { className: "badge", textContent: t(SONG[s.state] ?? "Missing") }));
-    row.dataset.song = n;
-    return row;
-  });
+  const rows = songs.map((s, n) => songRow(s, n, album.favourites, () => openSongs(album)));
+  const refocus = heldHeart($("side-songs"));
   $("side-songs").replaceChildren(...(rows.length ? rows
     : [el("p", { className: "empty", textContent: t("The songs of this album are not known. Search the artist to download it.") })]));
   if (focused) $("side-songs").querySelector(`[data-song="${focused}"]`)?.focus();
+  refocus();
 }
 
 $("side-play").onclick = () => chosen && playAlbum(chosen);
@@ -1158,7 +1232,12 @@ async function library() {
     const start = el("button", { className: "play tip side", ariaLabel: t("Play"), tabIndex: -1,
       onclick: () => { choose(r); playAlbum(r); } });
     start.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${PLAY}"/></svg>`;
-    const node = el("div", { className: "album" }, card, start);
+    const like = heart(r.liked, async () => {
+      r.liked = await api().like_album(r.artist, r.album);
+      setHeart(like, r.liked);
+      arrange();
+    });
+    const node = el("div", { className: "album" }, card, start, like);
     node.album = r;
     return node;
   });
@@ -1181,6 +1260,18 @@ async function library() {
     event.preventDefault();
     artists.scrollLeft += event.deltaY;
   };
+  // the favourite songs come first, as one more album, while there are any
+  const count = el("small");
+  const favourite = el("div", { className: "album" },
+    el("button", { className: "card favourites",
+      onclick: () => narrow.matches ? screen(favouritesScreen) : choose(FAVOURITES) },
+      el("span", { className: "art-box", innerHTML: HEART }), el("b", { textContent: t("Favourites") }), count),
+    el("button", { className: "play tip side", ariaLabel: t("Play"), tabIndex: -1,
+      innerHTML: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${PLAY}"/></svg>`,
+      onclick: () => { choose(FAVOURITES); playAlbum(FAVOURITES); } }));
+  favourite.album = FAVOURITES;
+  let liked = 0;  // favourite songs on this computer
+  const grid = el("div", { className: "grid" }, ...cards);
   const nothing = el("p", { className: "empty", textContent: t("Nothing matches.") });
   const draw = () => {
     const wanted = $("filter").value.trim().toLowerCase();
@@ -1188,23 +1279,45 @@ async function library() {
       const r = node.album;
       node.hidden = !(`${r.artist} ${r.album}`.toLowerCase().includes(wanted) && (!onlyArtist || r.artist === onlyArtist));
     }
+    favourite.hidden = !!wanted || !!onlyArtist;
     for (const node of artists.children) node.setAttribute("aria-pressed", node.artist === onlyArtist);
     nothing.hidden = cards.some(node => !node.hidden);
   };
+  // the favourite albums go before the others, each group in the Library's order
+  const arrange = () => {
+    // without a favourite song its card is not there at all
+    const order = [...(liked ? [favourite] : []), ...cards.filter(n => n.album.liked), ...cards.filter(n => !n.album.liked)];
+    if (!liked) favourite.remove();
+    if (order.every((node, i) => grid.children[i] === node)) return;
+    const focused = document.activeElement;  // moving a card would lose it
+    grid.append(...order);
+    if (grid.contains(focused)) focused.focus();
+  };
+  const tally = async () => {
+    liked = (await api().favourite_songs()).length;
+    count.textContent = t(liked > 1 ? "{n} songs" : "{n} song", { n: liked });
+    arrange();
+    draw();
+  };
   // the album playing is chosen when it changes; after that the choice is the user's
   const follow = () => {
-    const now = latest.player && { artist: latest.player.artist, album: latest.player.album };
-    const key = now ? `${now.artist}|${now.album}` : "";
+    const player = latest.player;
+    const now = player && (player.favourites ? FAVOURITES : { artist: player.artist, album: player.album });
+    const key = now ? `${now.artist}|${now.album}|${!!now.favourites}` : "";
     if (key !== followed) {
       followed = key;
-      chosen = rows.find(r => sameAlbum(r, now)) ?? chosen;
+      chosen = now?.favourites ? FAVOURITES : rows.find(r => sameAlbum(r, now)) ?? chosen;
     }
-    choose(rows.find(r => sameAlbum(r, chosen)) ?? rows[0]);
+    choose(chosen?.favourites && liked ? FAVOURITES : rows.find(r => sameAlbum(r, chosen))
+      ?? rows.find(r => r.liked) ?? rows[0]);  // else the first one on screen
   };
-  $("content").replaceChildren(devices, summary, artists, el("div", { className: "grid" }, ...cards), nothing);
+  arrange();
+  $("content").replaceChildren(devices, summary, artists, grid, nothing);
   $("filter").oninput = draw;
-  library.live = follow;
   draw();
+  await tally();
+  if (drawn !== mine) return;
+  library.live = async () => { await tally(); if (drawn === mine) follow(); };
   follow();
 }
 

@@ -92,7 +92,9 @@ or the one chosen in Settings. A new one is a file in `gui/texts/` and a line in
 Library is for listening: the albums on this computer, with covers, and above them a line of artists to show
 only one's albums. On a wide window a column beside them holds the player and the songs of the album you click
 ("Album details" opens its full list, where songs can be fixed); on a narrow one a click opens that list.
-▶ plays an album. The artists' photos are asked of Deezer once and kept next to the database; without one, a
+▶ plays an album. A heart on a song makes it a favourite (the play bar has one too): the favourites are the
+first album of the Library, the last one added on top, and play like any other. A heart on an album keeps it
+before the others. Both are kept next to the database, on this computer only. The artists' photos are asked of Deezer once and kept next to the database; without one, a
 cover of theirs is shown.
 Phone is for moving music: it shows the computer on one side and the phone on the other and
 says first what has not reached the phone yet. Sent files leave this computer, each after its copy is

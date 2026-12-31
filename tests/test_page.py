@@ -38,6 +38,7 @@ const fake = {
   similar: async () => [{ name: "Other", note: "", picture: "", index: 1 }],
   albums: async () => { const at = 2 * opened++; return ["X", "Y"].map((title, n) => ({ index: at + n, title, year: 2000, type: "Album", cover: "", fans: 0, have: [] })); },
   album_size: async () => 3,
+  favourite_songs: async () => [],
   open_album: async () => 1,
   songs: async () => [1, 2].map(id => ({ id, number: id, title: "Song " + id, seconds: 60, state: "have" })),
 };
@@ -322,7 +323,7 @@ def test_missing_songs_are_fixed_on_one_screen(drive):
         "Looking for / Good / Ana  ·  Uno / 1:00 / Found / Good live / Channel: Ana / ✓ The artist's own channel"
         " / ⚠\ufe0e 0:12 longer / ⚠\ufe0e Another version: live / 1:12 | ▶\ufe0e Listen,Use this one,Other videos,Do without it",
         "Looking for / Bad / Ana  ·  Uno / 1:00 / Found / Nothing good found. | Other videos,Do without it",
-        "1. Here / 1:00 | Wrong song?", "4. Out / 1:00 | Look for it again",
+        "1. Here / 1:00 | Add to favourites,Wrong song?","4. Out / 1:00 | Look for it again",
         "Ana – Uno Do without the rest (1),Try again,Use the suggestions (1)",
         "listen [1,2,3] pick_video [1,2,3] do_without [1,[3],true]",
         "Good / Ana  ·  Uno / 1:00",
@@ -405,7 +406,7 @@ def test_the_play_bar_has_a_mode_button_and_a_volume(drive):
 
 def test_the_cover_in_the_bar_opens_now_playing_and_esc_leaves_it(drive):
     assert drive("""
-        const full = () => document.body.classList.contains("full"), rows = () => [...at("sheet-list").children];
+        const full = () => document.body.classList.contains("full"), rows = () => [...at("sheet-list").querySelectorAll(".row")];
         await wait(); at("now-art").click(); await wait();
         note(full(), at("full").hidden, one("header").inert, rows().length, at("sheet-title").textContent);
         note(rows()[1].className, rows()[1].querySelector(".state").ariaLabel, rows()[0].querySelector(".state"));
@@ -536,6 +537,41 @@ def test_on_a_wide_window_the_songs_and_the_player_are_beside_the_albums(drive):
         "false Uno side-player", "Song 1.1,Song 1.2", "false", "Library Song 2.1,Song 2.2",
         "false Tres side-player", "true", "row now playing", "Song 1.1,Song 1.2", "Song 3.1,Song 3.2 false",
         "true Tres body", "Bob – Tres true Tres body"]
+
+
+LIKES = SHELF + """
+    let liked = [];
+    const all = fake.songs;
+    fake.songs = async id => (await all(id)).map(s => ({ ...s, liked: liked.includes(s.id) }));
+    fake.like_song = async id => { liked = liked.includes(id) ? liked.filter(i => i !== id) : [id, ...liked]; };
+    fake.favourite_songs = async () => liked.map((id, n) => ({ id, number: n + 1, title: "Liked " + id, artist: "Ana", seconds: 60, state: "have", liked: true }));
+    fake.like_album = async () => true;
+    const sounds = fake.play;
+    fake.play = async (id, favourites) => { await sounds(id); state.player.favourites = favourites; };"""
+
+
+def test_hearts_make_the_favourites_and_keep_albums_on_top(drive):
+    assert drive("""
+        const albums = () => [...document.querySelectorAll(".album:not([hidden]) .card b")].map(b => b.textContent).join();
+        const songs = () => [...document.querySelectorAll("#side-songs b")].map(b => b.firstChild.textContent).join();
+        at("go-library").click(); await wait(); note(albums());
+        one("#side-songs .heart").click(); await wait(); note(albums(), one("#side-songs .heart").classList.contains("on"));
+        document.querySelectorAll(".album .heart")[2].click(); await wait(); note(albums());
+        one(".card.favourites").click(); await wait(); note(at("side-title").textContent, songs());
+        one("#side-songs .row").click(); await wait(); note(calls.findLast(c => c.startsWith("play ")));
+        at("filter").value = "uno"; at("filter").oninput(); note(albums()); at("filter").value = ""; at("filter").oninput();
+        one("#side-songs .heart").click(); await wait(); note(albums(), at("side-title").textContent);
+    """, LIKES, WIDE) == [
+        "Uno,Dos,Tres", "Favourites,Uno,Dos,Tres true", "Favourites,Tres,Uno,Dos", "Favourites Liked 11",
+        "play [11,true]", "Uno", "Tres,Uno,Dos Tres"]  # the last heart gone, so is the card
+
+
+def test_a_narrow_window_lists_the_favourites_on_their_own_screen(drive):
+    assert drive("""
+        at("go-library").click(); await wait(); one(".card.favourites").click(); await wait();
+        note(at("heading").textContent, [...document.querySelectorAll("#content .row b")].map(b => b.firstChild.textContent).join());
+        one("#content .heart").click(); await wait(); note(document.querySelectorAll("#content .row").length);
+    """, LIKES + "liked = [11, 21];") == ["Favourites Liked 11,Liked 21", "1"]
 
 
 def test_a_narrow_window_keeps_the_play_bar_below(drive):

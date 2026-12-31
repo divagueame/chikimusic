@@ -301,6 +301,21 @@ body.pictured .card { backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(
   border-radius: 50%; color: var(--on-accent); background: linear-gradient(120deg, var(--accent), var(--accent2)); box-shadow: 0 6px 16px #0006; }
 .play svg { width: 20px; height: 20px; fill: currentColor; }
 
+/* -- favourites: a heart on each song and album, and their songs as one more album -- */
+.heart { flex: none; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%;
+  background: none; color: var(--dim); }
+.heart svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+.heart.on, .heart.on:hover { color: var(--accent2); }
+.heart.on svg, #player .heart.on svg { fill: currentColor; }
+.song { position: relative; display: flex; min-width: 0; }
+.song > .row { flex: 1; min-width: 0; padding-right: 46px; }
+.song > .heart { position: absolute; right: 9px; top: calc(50% - 15px); }
+.album > .heart { position: absolute; right: 10px; bottom: 10px; }
+.album .card small { padding-right: 28px; }
+.art-box svg { width: 45%; height: 45%; fill: currentColor; }
+.by { font-weight: 400; color: var(--dim); }
+#stage:has(.favourites[aria-current]) #side-details { display: none; }
+
 /* -- the column beside the Library: the player, then the songs of the album chosen -- */
 #stage.split { display: flex; }
 #stage.split main { flex: 1; min-width: 0; }
@@ -325,6 +340,7 @@ body:not(.full) #side #now-bar { order: -2; flex: 1 0 100%; }
 body:not(.full) #side #now-time { order: -1; flex: 1 0 100%; margin-top: -6px; text-align: center; }
 body:not(.full) #side #player::after { content: ""; order: 1; flex-basis: 100%; }  /* the volume takes a line of its own */
 body:not(.full) #side #mute, body:not(.full) #side #volume { order: 2; }
+body:not(.full) #side #now-heart { order: 3; }
 body:not(.full) #side #volume { width: 140px; }
 #side-of { flex: 1; min-height: 180px; display: flex; flex-direction: column; }
 #side-head { display: flex; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
@@ -332,6 +348,7 @@ body:not(.full) #side #volume { width: 140px; }
   text-transform: uppercase; letter-spacing: .08em; color: var(--dim); }
 #side-songs { flex: 1; min-height: 0; overflow: auto; padding: 4px; }
 #side-songs .row { flex: none; padding: 7px 10px; background: none; }
+#side-songs .song > .row { flex: 1; padding-right: 46px; }  /* the heart lies over its end */
 #side-songs .row:not(.now) { border-color: transparent; }
 #side-songs .row > span.what { flex-direction: row; align-items: baseline; gap: 10px; }
 #side-songs b { flex: 1; min-width: 0; font-weight: 500; }
@@ -358,11 +375,12 @@ body.full #mode { grid-area: 5 / 1; }
 body.full #previous { grid-area: 5 / 2; }
 body.full #pause { grid-area: 5 / 3; width: 60px; height: 60px; }
 body.full #next { grid-area: 5 / 4; }
-body.full #mute { grid-area: 5 / 5; }
-body.full #mode, body.full #previous, body.full #next, body.full #mute { width: 42px; height: 42px; padding: 0; margin-top: 12px; border-radius: 50%; }
+body.full #now-heart { grid-area: 5 / 5; }  /* the speaker goes down to its slider */
+body.full #mute { grid-area: 6 / 2; }
+body.full #mode, body.full #previous, body.full #next, body.full #mute, body.full #now-heart { width: 42px; height: 42px; padding: 0; margin-top: 12px; border-radius: 50%; }
 body.full #pause { margin-top: 12px; }
 body.full #pause svg { width: 28px; height: 28px; }
-body.full #volume { grid-area: 6 / 1 / 7 / -1; width: 130px; margin-top: 14px; }
+body.full #volume { grid-area: 6 / 3 / 7 / 5; width: 130px; margin-top: 14px; }
 body.full #close-player { display: none; }
 body.full #sheet { position: fixed; inset: 62px var(--edge) 28px calc(var(--edge) + var(--left) + var(--between)); z-index: 4;
   justify-content: center; background: none; border-radius: 0; box-shadow: none; transition: none; }
@@ -383,6 +401,6 @@ body.full #sheet-list.compact b { flex: 1; min-width: 0; font-weight: 500; }
   body.full #player .what { margin-top: 12px; }
   body.full #now-title { font-size: 20px; }
   body.full #player progress { margin-top: 10px; }
-  body.full #mode, body.full #previous, body.full #next, body.full #mute, body.full #pause { margin-top: 6px; }
+  body.full #mode, body.full #previous, body.full #next, body.full #mute, body.full #now-heart, body.full #pause { margin-top: 6px; }
   body.full #volume { margin-top: 8px; }
 }

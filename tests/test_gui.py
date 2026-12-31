@@ -1931,3 +1931,31 @@ def test_an_emptied_music_folder_is_the_usual_one_now_and_after_a_restart(tmp_pa
     api = make(tmp_path, make_audio)
     shown = api.save_settings("  ", "", False)["library_dir"]
     assert shown == str(settings.load(must_exist=False).library_dir) == str(Config.library_dir)
+
+
+def test_songs_come_back_even_if_their_record_says_they_never_left(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    assert api.remove_files([["A", "B [Deluxe]"]]) == 1
+    with Store(api._config.db_path) as store:  # noted as there while it was being moved
+        store.restore(store.files("mac", include_deleted=True)[0].id)
+    api.undo_remove_files()
+    assert len(list((tmp_path / "music").rglob("*.m4a"))) == 1
+
+
+def test_the_library_takes_no_notes_while_files_are_on_the_move(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    next((tmp_path / "music").rglob("*.m4a")).unlink()
+    with api._phone_busy:
+        assert len(api.library()) == 1
+    api._worker = threading.current_thread()
+    assert len(api.library()) == 1
+    api._worker = None
+    assert api.library() == []

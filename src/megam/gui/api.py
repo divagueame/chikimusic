@@ -1304,7 +1304,7 @@ class Api:
                 return self.pause()
             else:
                 take(track_id)  # the same song goes on, and another list follows it
-                if self._now()["paused"]:
+                if self._paused_at is not None or self._waiting is not None:
                     self.pause()
             self._keep_player()
 
@@ -1580,7 +1580,8 @@ class Api:
 
     def library(self) -> list[dict]:
         with Store(self._config.db_path) as store:
-            get.owned_tracks(store, self._config.library_dir)  # notes what was deleted or put back by hand
+            if not self._worker and not self._phone_busy.locked():  # nothing of ours is moving files
+                get.owned_tracks(store, self._config.library_dir)  # notes what was deleted or put back by hand
             found = library.holdings(store)
         for h in found:
             if h.files:

@@ -17,7 +17,7 @@ import time
 import urllib.error
 import urllib.request
 import webbrowser
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime
 from itertools import count
@@ -29,6 +29,7 @@ from types import SimpleNamespace
 from megam import __version__
 from megam import config as settings
 from megam.adapters import releases, updater
+from megam.adapters.awake import awake
 from megam.adapters.deezer import DeezerCatalog, artist_photo
 from megam.adapters.musicbrainz import MetadataError
 from megam.adapters.tags import TagError, audio_length, read_cover
@@ -816,7 +817,8 @@ class Api:
                     self._worker, self._told = None, ""
                     break
                 item.state, item.note = "searching", self._t("finding the songs")
-            over = self._fetch(item)
+            with awake():
+                over = self._fetch(item)
             if over:
                 self._told = ""
                 item.searched.clear()
@@ -859,7 +861,8 @@ class Api:
         if why != self._told:  # once, however many times it is tried
             self._told = why
             self._notify(self._blocked)
-        self._resume.wait(pause)
+        with nullcontext() if self._halted else awake():  # YouTube relents in a while; the internet, who knows
+            self._resume.wait(pause)
         self._blocked = ""
 
     def stop_all(self) -> None:
@@ -1856,7 +1859,8 @@ class Api:
         rest = [p for p in old["pairs"] if p not in pairs] if (old["to"], old["keep"]) == (to, keep) else []
         self._remember(to, [*pairs, *rest], keep)
         try:
-            result = self._copy(pairs, one)
+            with awake():
+                result = self._copy(pairs, one)
             if self._cancel.is_set():  # stopped on purpose
                 self._done_with(pairs)
         except Exception as error:

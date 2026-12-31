@@ -1,5 +1,6 @@
 import shutil
 import subprocess
+from contextlib import nullcontext
 
 import pytest
 
@@ -48,3 +49,9 @@ def english(monkeypatch):
 def online(monkeypatch):
     """Whether there is internet is asked for real when a download fails."""
     monkeypatch.setattr("megam.gui.api._online", lambda: True, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def may_sleep(monkeypatch):
+    """Tests do not keep the computer awake; test_awake.py asks it for real."""
+    monkeypatch.setattr("megam.gui.api.awake", nullcontext)

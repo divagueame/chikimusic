@@ -207,6 +207,7 @@ dialog div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18p
 .help ol { margin: 8px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; max-width: 360px; }
 .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
 .column { min-width: 0; }
+@media (max-width: 860px) { .column .row .what * { white-space: normal; } }  /* two columns leave no room for a name in one line */
 .column-head { display: flex; align-items: center; justify-content: space-between; min-height: 40px; }
 .column-head h3 { margin: 0; font-size: 15px; }
 .row .what b, .row .what small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -548,7 +548,7 @@ class Api:
         before = self._config.library_dir
         self._config = replace(
             self._config,
-            library_dir=Path(values["library_dir"] or self._config.library_dir).expanduser(),
+            library_dir=Path(values["library_dir"] or Config.library_dir).expanduser(),
             phone_host=values["phone_host"] or None,
             quality=values["quality"],
             auto_copy=values["auto_copy"] or "no",
@@ -1304,6 +1304,8 @@ class Api:
                 return self.pause()
             else:
                 take(track_id)  # the same song goes on, and another list follows it
+                if self._now()["paused"]:
+                    self.pause()
             self._keep_player()
 
     def _take_favourites(self, track_id: int) -> int:

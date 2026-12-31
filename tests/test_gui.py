@@ -1906,3 +1906,28 @@ def test_an_unplugged_disk_changes_nothing_in_the_library(tmp_path, make_audio):
     finish(api)
     (tmp_path / "music").rename(tmp_path / "elsewhere")
     assert [r["computer"] for r in api.library()] == [1]
+
+
+def test_play_sounds_a_silent_song_taken_from_another_list(tmp_path, make_audio, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+    api, played, first, second = playing_two_songs(tmp_path, make_audio)
+    api._config = replace(api._config, favourites="yes")
+    api.like_song(first)
+    api.pause()
+    api.play(first, True)  # paused in its album, played from the favourites
+    assert not api.status()["player"]["paused"] and api.status()["player"]["favourites"]
+
+    api.play(first)
+    api.quit_player()
+    again, sounded = Api(api._config), []  # the window opens again: the song waits, silent
+    again._start_player = lambda *a: sounded.append(a) or Process(*a)
+    assert again.status()["player"]["waiting"]
+    again.play(first, True)
+    assert len(sounded) == 1 and not again.status()["player"]["paused"]
+
+
+def test_an_emptied_music_folder_is_the_usual_one_now_and_after_a_restart(tmp_path, make_audio, monkeypatch):
+    monkeypatch.setenv("MEGAM_CONFIG", str(tmp_path / "c.toml"))
+    api = make(tmp_path, make_audio)
+    shown = api.save_settings("  ", "", False)["library_dir"]
+    assert shown == str(settings.load(must_exist=False).library_dir) == str(Config.library_dir)

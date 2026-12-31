@@ -729,3 +729,16 @@ def test_a_window_left_open_goes_on_looking_for_what_is_new(drive):
         const looks = () => calls.filter(c => c.startsWith("look_for")).length;
         note(looks()); every.filter(([, ms]) => ms >= 60000).forEach(([act]) => act()); note(looks());
     """, "window.every = []; const real = setInterval; window.setInterval = (act, ms) => { every.push([act, ms]); return real(act, ms); };") == ["2", "4"]
+
+
+def test_play_on_an_album_goes_on_with_its_paused_first_song(drive):
+    assert drive("""
+        const plays = () => calls.filter(c => c.startsWith("play [")).length;
+        fake.open_album = async () => 7;
+        fake.songs = async () => [{ id: 5, number: 1, title: "One", seconds: 9, state: "have" }];
+        const player = { id: 5, title: "One", artist: "Ana", album: "Uno", seconds: 9, elapsed: 1, mode: "all", volume: 50, favourites: false };
+        state.playing = 5; state.player = { ...player, paused: false }; await wait();
+        await playAlbum({ artist: "Ana", album: "Uno" }); note(plays());
+        state.player = { ...player, paused: true }; await wait();
+        await playAlbum({ artist: "Ana", album: "Uno" }); note(plays());
+    """) == ["0", "1"]

@@ -1011,7 +1011,7 @@ async function playAlbum({ artist, album, favourites }) {
   const first = songs.find(s => s.state === "have");
   if (!first) return say(t("No song of this album can be played."));
   // the same song may be playing as part of the other list
-  if (first.id !== latest.playing || !!latest.player?.favourites !== !!favourites) await play(first.id, favourites);
+  if (first.id !== latest.playing || latest.player?.paused || !!latest.player?.favourites !== !!favourites) await play(first.id, favourites);
 }
 
 async function toComputer(pairs) {

@@ -22,7 +22,7 @@ from megam.gui import api as gui_api
 from megam.gui.api import Api
 from megam.gui.app import page
 from megam.usecases import phone
-from tests.fakes import FakeCover, FakeMetadata
+from tests.fakes import FakeCover, FakeDevice, FakeMetadata
 from tests.test_tui import ALBUM, ARTIST, Source, Track
 
 
@@ -1060,7 +1060,7 @@ def copies(api, broken=()):
         done.append((album, keep))
         return phone.CopyReport(verified=[album])
 
-    api._make_device = lambda config: None
+    api._make_device = lambda config: FakeDevice()
     return done, upload
 
 
@@ -2427,3 +2427,164 @@ def test_an_album_typed_in_the_search_finds_its_artist(tmp_path, make_audio):
 
     metadata.artists_of_album = fails
     assert len(api.artists("her album")) == 2  # an extra: it does not spoil the search
+
+
+def at_home(api, monkeypatch):
+    """An `api` whose phone comes and goes with `.online`, and need not have been there for long."""
+    monkeypatch.setattr("megam.gui.api.SETTLED", 0)
+    device = FakeDevice()
+    api._config = replace(api._config, phone_host="x")
+    api._make_device = lambda config: device
+    return device
+
+
+def polls(api, times=6):
+    for _ in range(times):
+        api.phone_online()
+        finish(api)
+
+
+def test_a_copy_cut_short_goes_on_when_the_phone_is_back(tmp_path, make_audio, monkeypatch):
+    api = make(tmp_path, make_audio)
+    device, done = at_home(api, monkeypatch), []
+
+    def upload(store, phone_, library, artist, album, **options):
+        if not phone_.online or album == "Two" and device.leaves:
+            device.online = device.leaves = False
+            raise OSError("gone")
+        done.append(album)
+        return phone.CopyReport(verified=[album])
+
+    device.leaves = True
+    monkeypatch.setattr(phone, "upload", upload)
+    api.to_phone([["A", "One"], ["A", "Two"], ["A", "Three"]], False)
+    finish(api)
+    polls(api)
+    assert not api.phone_online() and done == ["One"]
+    device.online = True
+    assert api.phone_online()
+    finish(api)
+    assert done == ["One", "Two", "Three"] and api.status()["copy"]["left"] == 0
+
+    api._remember("phone", [["A", "Four"]], True)  # the window closed in the middle
+    again = reopen(api)
+    at_home(again, monkeypatch)
+    polls(again, 1)
+    assert done[-1] == "Four"
+
+
+def test_a_copy_that_goes_on_failing_is_left_for_the_user(tmp_path, make_audio, monkeypatch):
+    api, tried = make(tmp_path, make_audio), []
+    device = at_home(api, monkeypatch)
+    works = set()
+
+    def upload(store, phone_, library, artist, album, **options):
+        tried.append(album)
+        if album not in works:
+            raise OSError("something else")
+        return phone.CopyReport(verified=[album])
+
+    monkeypatch.setattr(phone, "upload", upload)
+    api.to_phone([["A", "One"], ["A", "Two"]], True)
+    finish(api)
+    polls(api, 10)
+    device.online = False
+    polls(api, 1)
+    device.online = True  # coming and going makes no difference: it may be the copy that makes it go
+    polls(api, 10)
+    assert len(tried) == 1 + 3 and api.status()["copy"]["left"] == 2
+    works.add("One")
+    api.resume_copy()
+    finish(api)
+    polls(api, 10)
+    assert len(tried) == 4 + 2 + 3  # an album got there, so it is worth trying again
+
+
+def test_a_phone_just_back_or_with_an_empty_list_is_given_time(tmp_path, make_audio, monkeypatch):
+    api = make(tmp_path, make_audio)
+    device = at_home(api, monkeypatch)
+    done = []
+    monkeypatch.setattr(phone, "upload", lambda *args, **options: done.append(1) or phone.CopyReport(verified=["x"]))
+    api._remember("phone", [["A", "One"]], True)
+    with Store(api._config.db_path) as store:
+        store.add_file("phone", "before.m4a")
+    polls(api)
+    assert not done  # the phone had songs: VLC is still making its list, and they would be sent twice
+    device.files["before.m4a"] = b"x"
+    monkeypatch.setattr("megam.gui.api.SETTLED", 60)
+    polls(api)
+    assert not done
+    monkeypatch.setattr("megam.gui.api.SETTLED", 0)
+    polls(api, 1)
+    assert done
+
+
+def test_a_copy_waiting_for_a_busy_phone_has_its_turn(tmp_path, make_audio, monkeypatch):
+    api = make(tmp_path, make_audio)
+    at_home(api, monkeypatch)
+    done = []
+    monkeypatch.setattr(phone, "upload", lambda s, d, l, artist, album, **o: done.append(album) or phone.CopyReport(verified=["x"]))
+    api._remember("phone", [["A", "Old"]], True)
+    listed = []
+    api._list_is_ready = lambda device: listed.append(1) or True
+    api._phone_busy.acquire()
+    assert api.phone_online()  # says so, without a word about the copy
+    assert not listed  # nor a question more to a phone at work
+    api._phone_busy.release()
+    api.to_phone([["A", "New"]], True)
+    finish(api)
+    polls(api, 1)
+    assert done == ["New", "Old"]
+
+
+def test_stop_also_forgets_what_was_left_from_before(tmp_path, make_audio, monkeypatch):
+    api = make(tmp_path, make_audio)
+    at_home(api, monkeypatch)
+    api._remember("phone", [["A", "Old"]], False)
+
+    def upload(*args, **options):
+        api.cancel()
+        return phone.CopyReport()
+
+    monkeypatch.setattr(phone, "upload", upload)
+    api.to_phone([["A", "New"], ["A", "Newer"]], False)
+    finish(api)
+    assert api.status()["copy"]["left"] == 0
+
+
+def test_an_automatic_copy_does_not_take_the_place_of_another_kind(tmp_path, make_audio, monkeypatch):
+    api = make(tmp_path, make_audio)
+    at_home(api, monkeypatch)
+    api._config = replace(api._config, auto_copy="yes")
+    done = []
+    monkeypatch.setattr(phone, "upload", lambda *args, **options: done.append(1) or phone.CopyReport(verified=["x"]))
+    api._remember("computer", [["A", "Old"]], True)
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    assert not done and api._unfinished["pairs"] == [["A", "Old"]]
+
+
+def test_a_copy_that_found_nothing_to_do_says_nothing(tmp_path, make_audio, monkeypatch):
+    api = make(tmp_path, make_audio)
+    at_home(api, monkeypatch)
+    monkeypatch.setattr(phone, "upload", lambda *args, **options: phone.CopyReport())  # its files left long ago
+    api._remember("phone", [["A", "Old"]], False)
+    api.phone_online()
+    finish(api)
+    copy = api.status()["copy"]
+    assert (copy["left"], copy["running"], copy["result"]) == (0, False, None)
+
+
+def test_a_copy_that_cannot_be_written_down_lets_go_of_the_phone(tmp_path, make_audio, monkeypatch):
+    api = make(tmp_path, make_audio)
+    at_home(api, monkeypatch)
+
+    def full(*args):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr("megam.gui.api._write", full)
+    api.to_phone([["A", "One"]], True)
+    finish(api)
+    assert not api._phone_busy.locked() and "No space" in api.status()["copy"]["result"]["failed"][0]

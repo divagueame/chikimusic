@@ -152,3 +152,35 @@ def test_artists_by_the_name_of_an_album():
     assert (artist.name, artist.ref, artist.picture, artist.disambiguation) == (
         "The Beatles", "dz:1", "p1", "Abbey Road (Remastered)")
     assert "search/album?q=beatles+abbey+road" in urls[0]
+
+
+def listed(ident, title, day, kind="album", fans=0):
+    return {"id": ident, "title": title, "release_date": day, "record_type": kind, "fans": fans}
+
+
+def test_an_album_listed_twice_is_shown_once_as_the_better_known():
+    deezer, _ = catalog({"data": [
+        listed(1, "Viva", "2008-05-01", fans=3), listed(2, "VIVA!", "2008-11-01", fans=9),
+        listed(3, "Viva", "2018-01-01"), listed(4, "Viva", "2008-01-01", "ep"),
+    ]})
+    assert sorted(a.ref for a in deezer.albums(Artist("A", ref="dz:1"))) == ["dz:2", "dz:3", "dz:4"]
+
+
+def test_an_artist_with_only_singles_has_those():
+    deezer, _ = catalog({"data": [listed(1, "Song", "2024-01-01", "single"), listed(2, "Hits", "2024-01-01", "compile")]})
+    assert [a.title for a in deezer.albums(Artist("A", ref="dz:1"))] == ["Song"]
+
+
+def test_a_lost_connection_is_tried_once_more():
+    left = [MetadataError("unreachable"), {"data": [{"id": 1, "name": "A"}]}, MetadataError("one"), MetadataError("two")]
+
+    def fetch(url, headers):
+        answer = left.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return 200, answer
+
+    deezer = DeezerCatalog(fetch, sleep=lambda seconds: None)
+    assert [a.name for a in deezer.search_artists("A")] == ["A"]
+    with pytest.raises(MetadataError, match="two"):
+        deezer.search_artists("A")

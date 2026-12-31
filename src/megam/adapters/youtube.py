@@ -1,9 +1,11 @@
 """Playlists and audio from YouTube through yt-dlp. Audio is kept as it comes."""
 
 import hashlib
+import logging
 import re
 import shutil
 from collections.abc import Callable
+from itertools import count
 from pathlib import Path
 from urllib.parse import quote_plus
 
@@ -11,6 +13,7 @@ import yt_dlp
 
 from megam.domain.models import Candidate, Downloaded, SourceBlocked, SourceTrack
 
+log = logging.getLogger(__name__)
 PLAYLIST_SEARCH = "https://www.youtube.com/results?sp=EgIQAw%253D%253D&search_query="
 # YouTube allows a guest about 300 songs an hour, so requests and downloads are spaced out
 _QUIET = {"quiet": True, "no_warnings": True, "noprogress": True, "sleep_interval_requests": 0.75}
@@ -23,6 +26,7 @@ _BLOCKED = re.compile(
 _NOT_FOR_US = re.compile(r"Video unavailable|Private video|confirm your age", re.I)  # nor will it be in a moment
 _GONE = ("[Private video]", "[Deleted video]")
 ATTEMPTS = 3
+REFUSED = 6  # with a 403: about one address in six is refused halfway, by chance, and a fresh one is not
 # as YouTube offers it, never re-encoded: about 128 kbps, or about 48 kbps at a third the size
 FORMATS = {
     "best": "bestaudio[ext=m4a]/bestaudio/best",
@@ -104,8 +108,7 @@ class YouTube:
             "progress_hooks": [check],
             "postprocessors": [{"key": "FFmpegExtractAudio", "preferredcodec": "best"}],
         }
-        # YouTube now and then refuses with a 403 that a fresh attempt gets past
-        for attempt in range(1, ATTEMPTS + 1):
+        for attempt in count(1):
             if cancelled():
                 raise InterruptedError("cancelled")
             try:
@@ -116,7 +119,9 @@ class YouTube:
                 raise InterruptedError("cancelled") from error
             except yt_dlp.utils.YoutubeDLError as error:
                 failure = _failure(error)
-                if attempt == ATTEMPTS or isinstance(failure, SourceBlocked) or _NOT_FOR_US.search(str(error)):
+                log.warning("%s, try %d: %s", track.url, attempt, error)
+                tries = REFUSED if "HTTP Error 403" in str(error) else ATTEMPTS
+                if attempt >= tries or isinstance(failure, SourceBlocked) or _NOT_FOR_US.search(str(error)):
                     raise failure from error
         result = info["requested_downloads"][0]
         finished = Path(result["filepath"])

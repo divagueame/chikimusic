@@ -54,7 +54,11 @@ class DeezerCatalog:
 
     def _get(self, url: str) -> dict:
         for attempt in (1, 2, 3):
-            status, body = self._fetch(url, _HEADERS)
+            try:
+                status, body = self._fetch(url, _HEADERS)
+            except MetadataError:  # a connection lost now and then is no news
+                self._sleep(1)
+                status, body = self._fetch(url, _HEADERS)
             error = body.get("error")
             if status == 200 and not error:
                 return body
@@ -96,6 +100,8 @@ class DeezerCatalog:
         return [_artist(a) for a in self._get(f"{API}chart/0/artists?limit=30").get("data", [])]
 
     def albums(self, artist: Artist) -> list[Album]:
+        found = self._list(f"artist/{_id(artist.ref)}/albums")
+        kinds = {"album", "ep"} & {a.get("record_type") for a in found} or {"single"}
         albums = [
             Album(
                 artist,
@@ -107,10 +113,12 @@ class DeezerCatalog:
                 fans=a.get("fans", 0),
                 released=a.get("release_date") or "",
             )
-            for a in self._list(f"artist/{_id(artist.ref)}/albums")
-            if a.get("record_type") in ("album", "ep")
+            for a in found
+            if a.get("record_type") in kinds
         ]
-        return sorted(albums, key=lambda a: (a.year is None, a.year, a.title))
+        # the same one is sometimes listed twice: the better known stays
+        once = {(match_key(a.title), a.year, a.type): a for a in sorted(albums, key=lambda a: a.fans)}
+        return sorted(once.values(), key=lambda a: (a.year is None, a.year, a.title))
 
     def tracks(self, album: Album) -> list[Track]:
         return [

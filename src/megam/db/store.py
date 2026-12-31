@@ -273,26 +273,34 @@ class Store:
 
     def album_locations(self, album: Album) -> tuple[set[str], set[str]]:
         """Where the album has live files: (certain, only a name match without ids)."""
+        return self.albums_locations([album])[0]
+
+    def albums_locations(self, albums: list[Album]) -> list[tuple[set[str], set[str]]]:
+        """`album_locations` of each; the files are looked through once."""
         rows = self._rows(
             "SELECT DISTINCT f.location, al.mbid, al.match_key AS album, ar.match_key AS artist"
             " FROM file f JOIN track t ON t.id = f.track_id JOIN album al ON al.id = t.album_id"
             " JOIN artist ar ON ar.id = al.artist_id WHERE f.deleted_at IS NULL"
         )
-        keys = (match_key(album.title), match_key(album.artist.name))
-        sure = {r["location"] for r in rows if album.mbid and r["mbid"] == album.mbid}
-        maybe = {
-            r["location"]
-            for r in rows
-            if (r["album"], r["artist"]) == keys and (not r["mbid"] or not album.mbid)
-        }
         # phone files without a track still say which album they are from
         tagged = self._rows(
             "SELECT DISTINCT artist, album FROM file WHERE location = 'phone'"
             " AND deleted_at IS NULL AND artist != '' AND album != ''"
         )
-        if any((match_key(r["album"]), match_key(r["artist"])) == keys for r in tagged):
-            maybe.add("phone")
-        return sure, maybe - sure
+        on_phone = {(match_key(r["album"]), match_key(r["artist"])) for r in tagged}
+        found = []
+        for album in albums:
+            keys = (match_key(album.title), match_key(album.artist.name))
+            sure = {r["location"] for r in rows if album.mbid and r["mbid"] == album.mbid}
+            maybe = {
+                r["location"]
+                for r in rows
+                if (r["album"], r["artist"]) == keys and (not r["mbid"] or not album.mbid)
+            }
+            if keys in on_phone:
+                maybe.add("phone")
+            found.append((sure, maybe - sure))
+        return found
 
     def add_file(
         self,

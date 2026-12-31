@@ -49,6 +49,8 @@ _COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
 _JPEG = "data:image/jpeg;base64,"  # how the page hands over a background picture, and gets it back
 BLUR, VEIL = (0, 20, 3), (30, 95, 70)  # of the picture: least, most, and at first
 PAUSE = 30 * 60  # seconds to leave YouTube alone once it refuses
+RESUMES = 3  # times a copy cut short goes on by itself without an album getting there
+SETTLED = 8  # seconds the phone answers before that: VLC has just been opened
 SOON = 2 * 60  # seconds until looking whether there is internet or room again
 _FULL = re.compile(r"No space left|not enough space|disk is full", re.I)  # as macOS, Windows and SQLite say it
 MODES = ("all", "one", "shuffle")  # what the play bar does after a song, in the order of its button
@@ -346,6 +348,8 @@ class Api:
         self._queue_file = config.db_path.with_suffix(".queue.json")
         self._copy_file = config.db_path.with_suffix(".copy.json")
         self._unfinished = {"to": "phone", "pairs": [], "keep": True}  # albums a copy did not get to
+        self._phone_since = None  # when it began to answer
+        self._resumes = 0  # copies gone on with by itself since an album last got there
         self._choices_file = config.db_path.with_suffix(".choices.jsonl")
         self._new = {"date": "", "albums": [], "seen": []}  # of the artists you have
         self._new_file = config.db_path.with_suffix(".new.json")
@@ -364,7 +368,7 @@ class Api:
     def _load(self) -> None:
         """Bring back the albums that were not finished, and carry on with them.
 
-        A copy waits to be asked: the phone may not be there."""
+        A copy waits for the phone to be there."""
         with suppress(OSError, ValueError, KeyError, TypeError):
             values = json.loads(self._copy_file.read_text(encoding="utf-8"))
             self._unfinished = {key: values[key] for key in self._unfinished}
@@ -461,12 +465,37 @@ class Api:
         self._cancel.set()
 
     def phone_online(self) -> bool | None:
-        """None: no phone set up. Else whether VLC's WiFi sharing answers."""
+        """None: no phone set up. Else whether VLC's WiFi sharing answers; asked every few seconds.
+
+        When it is, a copy that was cut short goes on."""
         if not self._config.phone_host:
             return None
+        device = self._make_device(self._config)
         try:
-            return self._make_device(self._config).is_online()
+            online = device.is_online()
         except (OSError, ValueError):  # a mistyped address is not reachable either
+            online = False
+        if not online:
+            self._phone_since = None
+            return False
+        self._phone_since = self._phone_since or time.monotonic()
+        waits = self._unfinished["pairs"] and not self._phone_busy.locked()
+        if waits and self._resumes < RESUMES and time.monotonic() - self._phone_since >= SETTLED:
+            with suppress(RuntimeError):  # busy: the next time, then
+                if self._list_is_ready(device):
+                    self.resume_copy()
+                    self._resumes += 1
+        return True
+
+    def _list_is_ready(self, device) -> bool:
+        """An empty one, where there were songs, is VLC still making it: they would be sent twice."""
+        with Store(self._config.db_path) as store:
+            if not store.files("phone"):
+                return True
+        try:
+            return bool(device.list_files())
+        except Exception as error:  # gone again
+            log.warning("the phone does not say what it has: %s", error)
             return False
 
     # -- settings --
@@ -862,6 +891,8 @@ class Api:
         config = self._config
         if config.auto_copy != "yes" or not config.phone_host or not (item.got or item.resumed) or not item.saved:
             return
+        if self._unfinished["pairs"] and (self._unfinished["to"], self._unfinished["keep"]) != ("phone", config.remove_sent != "yes"):
+            return  # it would take the place of that one
         if item.cancel.is_set() or not self._phone_busy.acquire(blocking=False):
             return  # it stays on the computer, for the Library to copy later
         self._cancel.clear()
@@ -1827,6 +1858,7 @@ class Api:
                 if report.kept and not device.is_online():
                     break
                 self._done_with([pairs[number - 1]])
+                self._resumes = 0
         return {"copied": copied, "failed": failed}
 
     def _remember(self, to: str, pairs: list, keep: bool) -> None:
@@ -1882,19 +1914,20 @@ class Api:
         """Call holding the phone; lets go of it when finished."""
         self._copy_status = {"running": True, "to": to, "text": self._t("Connecting to the phone..."),
                              "done": 0, "total": 0, "result": None}
-        old = self._unfinished  # of the same kind: still to be continued after this one
-        rest = [p for p in old["pairs"] if p not in pairs] if (old["to"], old["keep"]) == (to, keep) else []
-        self._remember(to, [*pairs, *rest], keep)
         try:
+            old = self._unfinished  # of the same kind: still to be continued after this one
+            rest = [p for p in old["pairs"] if p not in pairs] if (old["to"], old["keep"]) == (to, keep) else []
+            self._remember(to, [*pairs, *rest], keep)
             with awake():
                 result = self._copy(pairs, one)
-            if self._cancel.is_set():  # stopped on purpose
-                self._done_with(pairs)
+            if self._cancel.is_set():  # stopped on purpose, so nothing is to start again by itself
+                self.forget_copy()
         except Exception as error:
             result = {"copied": 0, "failed": [str(error)]}
-        finally:
-            self._phone_busy.release()
+        if not result["copied"] and not result["failed"]:
+            result = None  # there was nothing to copy, so nothing to say
         self._copy_status = {"running": False, "to": to, "text": "", "done": 0, "total": 0, "result": result}
+        self._phone_busy.release()  # last: another may start at once
 
     @_task
     def sync(self) -> str:

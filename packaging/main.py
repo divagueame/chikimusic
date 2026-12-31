@@ -1,5 +1,6 @@
 """What runs when the packaged ChikiMusic is opened. `--selftest` checks the package."""
 
+import logging
 import os
 import shutil
 import sys
@@ -83,6 +84,7 @@ def main() -> int:
     # a Windows app has no console at all: what it says goes to the log, tests too
     if not testing or sys.stdout is None or sys.platform == "win32":
         sys.stdout = sys.stderr = log_file().open("a", encoding="utf-8", buffering=1)
+    logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     if testing:
         return selftest()
     try:

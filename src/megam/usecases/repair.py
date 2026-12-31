@@ -192,7 +192,7 @@ def fetch_alone(source: AudioSource, album: Album, track: Track, fetch) -> tuple
     guesses = [v for v in good_enough(album, track, [v for v, _ in found]) if v.url not in tried][:2]
     for video, score in sure + [(v, EXACT) for v in guesses]:
         report = fetch(one(track, video, score), video.url)
-        if track.id in {t.id for t in report.downloaded}:
+        if track.id in {t.id for t in report.downloaded + report.owned}:  # owned: it came from elsewhere meanwhile
             return found, True, True
     return found, False, not errors
 

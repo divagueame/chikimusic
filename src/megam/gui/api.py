@@ -1111,7 +1111,7 @@ class Api:
                 had = any(f.track_id == track.id for f in store.files("mac"))
                 report = self._download_songs(
                     item, store, tracks, repair.one(track, video), video.url,
-                    replace=frozenset({track.id} if had else ()),
+                    replace=frozenset({track.id}),  # what comes from elsewhere meanwhile too
                 )
                 item.picked.pop(0)
                 if track.id in {t.id for t in report.downloaded}:
@@ -1622,7 +1622,7 @@ class Api:
         named = lambda album: (match_key(album.artist.name), match_key(album.title)) in keys
         self._phone_task()  # not while they are being copied
         try:
-            self._not_downloading(keys)
+            self._not_downloading(keys, waiting=True)
             folder = self._config.library_dir
             with Store(self._config.db_path) as store:
                 if sent:
@@ -1647,9 +1647,10 @@ class Api:
         finally:
             self._phone_busy.release()
 
-    def _not_downloading(self, keys: set) -> None:
+    def _not_downloading(self, keys: set, waiting: bool = False) -> None:
+        """`waiting`: nor about to. One that waits looks at what is here when it starts."""
         with self._lock:
-            albums = [i.saved or i.album for i in self._queue if i.pending]
+            albums = [i.saved or i.album for i in self._queue if i.pending and (waiting or i.state != "waiting")]
         if any((match_key(a.artist.name), match_key(a.title)) in keys for a in albums):
             raise RuntimeError(self._t("Wait for the downloads to finish first."))
 

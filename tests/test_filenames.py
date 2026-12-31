@@ -58,6 +58,6 @@ def test_a_whole_path_fits_in_what_windows_takes(monkeypatch):
     assert mac_path(ALBUM, song, "m4a").parts[0] == "AC-DC"
     monkeypatch.setattr("sys.platform", "win32")
     path = mac_path(long, song, "m4a")
-    assert len(str(path)) <= 200 and path.name.startswith("07 - Welcher Wechsel") and path.suffix == ".m4a"
+    assert len(str(path)) <= 165 and path.name.startswith("07 - Welcher Wechsel") and path.suffix == ".m4a"
     short = Track("One", 1)
     assert mac_path(ALBUM, short, "m4a").as_posix() == "AC-DC/Who- (1990)/01 - One.m4a"

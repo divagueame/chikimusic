@@ -312,6 +312,7 @@ def test_a_song_downloaded_meanwhile_is_not_copied_from_the_phone_too(env, monke
         return size(file)
 
     monkeypatch.setattr(env.device, "size", meanwhile)
-    use.download(env.store, env.device, env.library, "A", "B", apply=True)
+    report = use.download(env.store, env.device, env.library, "A", "B", apply=True)
+    assert len(report.verified) == 1  # it is here, as asked
     assert env.mac_files() == ["new.m4a"] and len(env.store.files("mac")) == 1
     assert not list((env.library / ".tmp").iterdir())

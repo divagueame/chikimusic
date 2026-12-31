@@ -358,6 +358,7 @@ def download(
             f.track_id == record.track_id and (library / f.path).is_file() for f in store.files("mac")
         ):  # downloaded meanwhile
             temp.unlink()
+            report.verified.append(remote.name)
             continue
         (library / relative).parent.mkdir(parents=True, exist_ok=True)
         temp.replace(library / relative)

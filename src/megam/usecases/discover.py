@@ -2,14 +2,16 @@
 
 import logging
 import random
+import re
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 
-from megam.domain.match import match_key, without_brackets
+from megam.domain.match import BRACKETS, match_key, without_brackets
 from megam.domain.models import Album, Artist
 
 log = logging.getLogger(__name__)
+_VOLUME = re.compile(r"\b(vol|volume|volumen|part|parte|pt|chapter|act)\b", re.I)
 REISSUES = 3  # more releases than this on one day: an old catalogue put online again
 
 
@@ -64,7 +66,9 @@ def new_albums(catalog, owned: dict[str, set[str]], today: date, tell=lambda don
     since, until = str(today - timedelta(days=365)), str(today)
 
     def plain(title: str) -> str:
-        return match_key(without_brackets(title))  # a deluxe edition is no news
+        # a deluxe edition is no news, and another volume is
+        volumes = [aside for aside in BRACKETS.findall(title) if _VOLUME.search(aside)]
+        return match_key(without_brackets(title) + "".join(volumes))
 
     def of(name: str) -> list[Album]:
         mine = {plain(title) for title in owned[name]}

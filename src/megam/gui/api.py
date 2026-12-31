@@ -38,7 +38,7 @@ from megam.adapters.vlc import DeviceError
 from megam.cli import common
 from megam.config import Config
 from megam.db.store import Store
-from megam.domain.match import match_key, same_alphabet, without_brackets
+from megam.domain.match import match_key, same_alphabet
 from megam.domain.models import Album, Artist, Candidate, SourceBlocked, SourceTrack, Track
 from megam.usecases import discover, get, library, phone, playlists, repair, search
 
@@ -729,8 +729,8 @@ class Api:
         self._report(self._t("Loading the albums of {name}...", name=artist.name))
         with Store(self._config.db_path) as store:
             found = search.albums_with_ownership(self._metadata, store, artist)
-        by = match_key(without_brackets(artist.disambiguation))  # the album typed in the search, perhaps
-        return [r | {"wanted": match_key(without_brackets(r["title"])) == by} for r in self._album_rows(found)]
+        # found by an album typed in the search, the artist has its title for a note
+        return [r | {"wanted": r["title"] == artist.disambiguation} for r in self._album_rows(found)]
 
     def _album_rows(self, found: list) -> list[dict]:
         start = len(self._albums)

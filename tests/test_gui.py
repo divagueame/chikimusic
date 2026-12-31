@@ -2676,10 +2676,10 @@ def test_a_name_in_another_alphabet_is_looked_for_in_ours_too(tmp_path, make_aud
 
 
 def test_the_album_an_artist_was_found_by_is_marked(tmp_path, make_audio):
-    metadata, artist = FakeMetadata(), Artist("Hers", ref="1", disambiguation="Her Album (Deluxe)")
+    metadata, artist = FakeMetadata(), Artist("Hers", ref="1", disambiguation="Her Album (Vol. II)")
     metadata.artists_of_album = lambda q: [artist]
-    metadata.albums = lambda a: [Album(artist, title, ref=title) for title in ("Other", "Her Album")]
+    metadata.albums = lambda a: [Album(artist, title, ref=title) for title in ("Her Album (Vol. I)", "Her Album (Vol. II)")]
     api = make(tmp_path, make_audio)
     api._make_metadata = lambda config: metadata
     api.artists("her album")
-    assert {a["title"]: a["wanted"] for a in api.albums(0)} == {"Other": False, "Her Album": True}
+    assert {a["title"]: a["wanted"] for a in api.albums(0)} == {"Her Album (Vol. I)": False, "Her Album (Vol. II)": True}

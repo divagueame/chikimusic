@@ -184,3 +184,14 @@ def test_a_lost_connection_is_tried_once_more():
     assert [a.name for a in deezer.search_artists("A")] == ["A"]
     with pytest.raises(MetadataError, match="two"):
         deezer.search_artists("A")
+
+
+def test_what_deezer_leaves_out_does_not_empty_the_list():
+    odd = {"id": 1, "title": "Odd", "record_type": "album", "release_date": "0000-00-00", "fans": None, "cover_medium": None}
+    deezer, _ = catalog({"data": [odd, listed(2, "Fine", "2001-01-01"), {"id": 3, "record_type": "album", "title": ""}]},
+                        {"data": [{"title": "T", "track_position": None, "duration": 0}, {"title": "U"}]},
+                        {"data": [{"id": 1, "name": "A", "nb_fan": None, "picture_medium": None}, {"id": 2, "name": ""}]})
+    albums = deezer.albums(Artist("A", ref="dz:1"))
+    assert [(a.title, a.year, a.fans, a.picture) for a in albums] == [("Fine", 2001, 0, ""), ("Odd", None, 0, "")]
+    assert [(t.title, t.number, t.disc, t.duration) for t in deezer.tracks(albums[0])] == [("T", 1, 1, None), ("U", 2, 1, None)]
+    assert [(a.name, a.fans, a.picture) for a in deezer.search_artists("A")] == [("A", 0, "")]

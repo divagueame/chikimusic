@@ -64,3 +64,27 @@ def test_there_is_always_a_cover():
     assert struct.unpack(">II", data[16:24]) == (500, 500)
     assert Placeholder().cover(ALBUM) == data  # the same album keeps its colour
     assert CoverChain([CoverArtArchive(lambda url: None), Thumbnail(), Deezer(lambda url: None)]).cover(ALBUM) is None
+
+
+def test_a_picture_or_photo_cut_short_by_the_network_is_not_taken():
+    import socket
+    import threading
+
+    import pytest
+
+    from megam.adapters import cover, deezer
+    from megam.adapters.musicbrainz import MetadataError
+
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        def answer():
+            for _ in range(2):
+                client, _ = server.accept()
+                with client:
+                    client.recv(4096)
+                    client.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n\xff\xd8\xffhalf")
+
+        threading.Thread(target=answer, daemon=True).start()
+        url = f"http://127.0.0.1:{server.getsockname()[1]}/"
+        assert cover.http_bytes(url) is None
+        with pytest.raises(MetadataError):
+            deezer._download(url)

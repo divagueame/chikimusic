@@ -286,3 +286,14 @@ def test_a_file_of_no_known_album_there_already_does_not_hide_the_others(env):
     (env.library / second.path).unlink()
     report = use.download(env.store, env.device, env.library, "A", "B", apply=True)
     assert len(report.verified) == 2 and len(env.mac_files()) == 2
+
+
+def test_a_file_that_is_another_track_is_not_called_copied(env):
+    env.phone("one.m4a", Tags("A", "B", "One", 1))
+    use.refresh(env.store, env.device)
+    use.download(env.store, env.device, env.library, "A", "B", apply=True)
+    (record,) = env.store.files("mac")
+    album = env.store.save_album(Album(Artist("A"), "B"))
+    env.store.set_file_track(record.id, env.store.save_track(album.id, Track("One", 1)).id)
+    report = use.download(env.store, env.device, env.library, "A", "B", apply=True)
+    assert report.verified == [] and len(report.kept) == 1

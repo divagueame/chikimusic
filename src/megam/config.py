@@ -2,12 +2,14 @@
 
 import json
 import os
+import threading
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, fields
 from pathlib import Path
 
 DEFAULT_PATH = "~/.config/megam/config.toml"
+_saving = threading.Lock()  # the window saves from several threads
 
 
 class ConfigError(Exception):
@@ -79,10 +81,11 @@ def save(changes: Mapping[str, str], env: Mapping[str, str] = os.environ) -> Non
     Comments in the file are not kept.
     """
     path = Path(env.get("MEGAM_CONFIG") or DEFAULT_PATH).expanduser().resolve()  # a link stays one
-    values = tomllib.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    values |= changes
-    path.parent.mkdir(parents=True, exist_ok=True)
-    lines = [f"{k} = {json.dumps(v, ensure_ascii=False)}\n" for k, v in values.items() if v]
-    partial = path.with_suffix(".tmp")  # all of it or nothing: a broken file would stop the start
-    partial.write_text("".join(lines), encoding="utf-8")
-    os.replace(partial, path)
+    with _saving:
+        values = tomllib.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        values |= changes
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lines = [f"{k} = {json.dumps(v, ensure_ascii=False)}\n" for k, v in values.items() if v]
+        partial = path.with_suffix(".tmp")  # all of it or nothing: a broken file would stop the start
+        partial.write_text("".join(lines), encoding="utf-8")
+        os.replace(partial, path)

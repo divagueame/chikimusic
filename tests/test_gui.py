@@ -16,7 +16,7 @@ from megam import config as settings
 from megam.adapters.vlc import Vlc
 from megam.config import Config
 from megam.db.store import Store
-from megam.domain.models import Artist, Candidate, SourceBlocked, SourceTrack
+from megam.domain.models import Album, Artist, Candidate, SourceBlocked, SourceTrack
 from megam.gui import api as gui_api
 from megam.gui.api import Api
 from megam.gui.app import page
@@ -1959,3 +1959,58 @@ def test_the_library_takes_no_notes_while_files_are_on_the_move(tmp_path, make_a
     assert len(api.library()) == 1
     api._worker = None
     assert api.library() == []
+
+
+def test_songs_edited_or_unknown_come_back_to_the_library_with_their_folder(tmp_path, make_audio):
+    music = tmp_path / "music"
+    (music / "A").mkdir(parents=True)
+    api = make(tmp_path, make_audio)
+    with Store(api._config.db_path) as store:
+        album = store.save_album(Album(Artist("A"), "B"))
+        track = store.save_track(album.id, Track("One", 1))
+        store.add_file("mac", "A/one.m4a", track_id=track.id, size=3)
+        store.add_file("mac", "A/stray.m4a", size=3)
+    (music / "A/one.m4a").write_bytes(b"longer than it was")  # its tags were edited
+    (music / "A/stray.m4a").write_bytes(b"abc")
+    (music / "A").rename(tmp_path / "away")
+    assert api.library() == [] and api.strays()["songs"] == 0
+    (tmp_path / "away").rename(music / "A")
+    assert api.library()[0]["computer"] == 1 and api.strays()["songs"] == 1
+
+
+def test_bringing_back_an_album_whose_newer_copy_was_deleted_by_hand(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    api.remove_files([["A", "B [Deluxe]"]])
+    api.download([0], True)
+    finish(api)
+    next(p for p in (tmp_path / "music").rglob("*.m4a") if ".removed" not in str(p) and "01 - One" in p.name and p.parent.parent.parent == tmp_path / "music").unlink()
+    api.undo_remove_files()
+    assert api.library()[0]["computer"] == 1
+
+
+def test_a_music_folder_that_cannot_be_read_does_not_empty_the_library(tmp_path, make_audio, monkeypatch):
+    api = make(tmp_path, make_audio)
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+
+    def refused(*_):
+        raise PermissionError("no")
+
+    monkeypatch.setattr(gui_api.get, "owned_tracks", refused)
+    assert len(api.library()) == 1
+
+
+def test_no_other_version_is_looked_for_while_one_is_being_put_in_place(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    asked = []
+    api._latest_release = lambda: asked.append(1) or "99.0.0"
+    api._updating = {"done": 1, "total": 1, "ready": True, "error": ""}
+    api.look_for_update()
+    time.sleep(0.05)
+    assert asked == []

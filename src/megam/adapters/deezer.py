@@ -2,6 +2,7 @@
 
 import time
 import urllib.request
+from http.client import HTTPException
 from urllib.parse import urlencode
 
 from megam.domain.match import match_key
@@ -29,8 +30,11 @@ def _artist(a: dict) -> Artist:
 
 
 def _download(url: str) -> bytes:
-    with urllib.request.urlopen(urllib.request.Request(url, headers=_HEADERS), timeout=20) as response:
-        return response.read()
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=_HEADERS), timeout=20) as response:
+            return response.read()
+    except HTTPException as error:  # cut short
+        raise MetadataError(f"Deezer: {error}") from error
 
 
 def artist_photo(name: str, catalog=None, download=_download) -> bytes:

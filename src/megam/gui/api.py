@@ -637,6 +637,8 @@ class Api:
     # -- a newer ChikiMusic, asked for once a day; the page only says so --
 
     def look_for_update(self) -> None:
+        if self._updating and not self._updating["error"]:
+            return  # one is being put in place
         if self._update["date"] != str(date.today()):
             threading.Thread(target=self._look_for_update, daemon=True).start()
 
@@ -1581,7 +1583,10 @@ class Api:
     def library(self) -> list[dict]:
         with Store(self._config.db_path) as store:
             if not self._worker and not self._phone_busy.locked():  # nothing of ours is moving files
-                get.owned_tracks(store, self._config.library_dir)  # notes what was deleted or put back by hand
+                try:
+                    get.owned_tracks(store, self._config.library_dir)  # notes what was deleted or put back by hand
+                except OSError as error:  # a folder that cannot be read: what is known will do
+                    log.warning("cannot look at the music folder: %s", error)
             found = library.holdings(store)
         for h in found:
             if h.files:

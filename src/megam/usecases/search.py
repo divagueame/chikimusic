@@ -39,11 +39,10 @@ def albums_with_ownership(
 
 
 def with_ownership(store: Store, albums: list[Album]) -> list[OwnedAlbum]:
-    result = []
-    for album in albums:
-        sure, maybe = store.album_locations(album)
-        result.append(OwnedAlbum(album, sorted(sure), sorted(maybe)))
-    return result
+    return [
+        OwnedAlbum(album, sorted(sure), sorted(maybe))
+        for album, (sure, maybe) in zip(albums, store.albums_locations(albums), strict=True)
+    ]
 
 
 def album_size(metadata: MetadataProvider, album: Album) -> tuple[int | None, float | None]:

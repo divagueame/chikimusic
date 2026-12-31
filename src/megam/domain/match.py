@@ -2,8 +2,10 @@
 
 import re
 import unicodedata
+from functools import lru_cache
 
 
+@lru_cache(maxsize=50_000)  # the Library asks for thousands of names each time
 def match_key(text: str) -> str:
     # normalize first: it can produce capitals (the numero sign becomes "No")
     decomposed = unicodedata.normalize("NFKD", unicodedata.normalize("NFKD", text).casefold())

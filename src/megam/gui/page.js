@@ -1526,7 +1526,7 @@ function fill(s) {
   $("language").value = s.language;
   $("theme").replaceChildren(...Object.entries(s.themes).map(([value, textContent]) => el("option", { value, textContent })));
   $("theme").value = theme = s.theme;
-  $("appearance").value = appearance = s.appearance ?? "";
+  appearance = s.appearance ?? "";
   look = { accent: s.look?.accent || "#8b5cf6", accent2: s.look?.accent2 || "#ec4899",
     blur:s.look?.blur ?? 3, veil: s.look?.veil ?? 70, picture: s.look?.picture ?? "" };
   paint(theme);
@@ -1574,14 +1574,16 @@ function showScheme() {
   const paper = document.documentElement.dataset.theme === "paper";  // it is always light
   document.documentElement.style.colorScheme = paper ? "" : appearance;
   $("appearance").disabled = paper;
+  $("appearance").textContent = !paper && isDark() ? `\ud83c\udf19 ${t("Dark")}` : `\u2600\ufe0f ${t("Light")}`;  // how it is now
 }
 
 // after light or dark changes, what is on screen is worked out again
 const repaint = () => $("look").hidden ? paint(document.documentElement.dataset.theme) : preview();
 darkComputer.onchange = repaint;
 
-$("appearance").onchange = () => {  // shown at once, kept by Save
-  appearance = $("appearance").value;
+$("appearance").onclick = () => {  // shown at once, kept by Save
+  const wanted = isDark() ? "light" : "dark";
+  appearance = (wanted === "dark") === darkComputer.matches ? "" : wanted;  // back to the computer's: follow it again
   repaint();
 };
 

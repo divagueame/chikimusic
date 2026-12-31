@@ -464,7 +464,7 @@ def test_the_custom_theme_is_shown_while_chosen_and_dropped_on_cancel(drive):
         await choose(); note(at("settings").open, at("look").hidden, document.activeElement.id, shown("--accent"));
         at("look-accent").value = "#ffe14d"; at("look-accent").oninput();
         note(at("look-adjusted").hidden);
-        at("appearance").value = "dark"; at("appearance").onchange(); note(shown("color-scheme"), at("look-adjusted").hidden);
+        at("appearance").click(); note(shown("color-scheme"), at("look-adjusted").hidden);
         press("Escape"); note(at("look").hidden, "[" + shown("--accent") + "]", calls.find(c => c.startsWith("save_settings")).includes('"custom"'));
         at("go-settings").click(); await wait(); await choose();
         at("look-save").click(); await wait(); note(calls.find(c => c.startsWith("save_look")), at("look").hidden, shown("--accent"));
@@ -482,17 +482,19 @@ def test_light_or_dark_is_chosen_in_settings_and_kept_only_by_save(drive):
         const kept = () => calls.filter(c => c.startsWith("set_appearance")).join(" ");
         const closed = at("settings").onclose;  // called by hand, as in the custom theme's test
         at("settings").onclose = null;
-        const pick = async (value, button) => { at("go-settings").click(); await wait();
-            box.value = value; box.onchange(); note(scheme()); at("settings").close(button); await closed(); await wait(); };
-        await pick("dark", ""); note(scheme(), "|" + box.value, "|" + kept());
-        await pick("dark", "save"); note(scheme(), box.value, kept());
+        const flip = async button => { at("go-settings").click(); await wait();
+            box.click(); note(scheme(), box.textContent.slice(-5)); at("settings").close(button); await closed(); await wait(); };
+        await flip(""); note(scheme(), box.textContent.slice(-5), "|" + kept());
+        await flip("save"); note(scheme(), kept());
+        await flip("save"); note(scheme(), kept());  // the computer's again: it is followed
         at("go-settings").click(); await wait(); at("theme").value = "paper"; at("theme").onchange();
         note(box.disabled, scheme());
     """, """let look = "";
         const all = fake.settings; fake.settings = async () => ({ ...await all(), appearance: look, themes: { "": "Violet", paper: "Paper" } });
         fake.set_appearance = async value => { look = value; };
         fake.save_settings = async () => fake.settings();""") == [
-        "[dark]", "[] | |", "[dark]", '[dark] dark set_appearance ["dark"]', "true []"]
+        "[dark]  Dark", "[] Light |", "[dark]  Dark", '[dark] set_appearance ["dark"]',
+        "[] Light", '[] set_appearance ["dark"] set_appearance [""]', "true []"]
 
 
 def test_the_colours_follow_the_cover_of_what_is_playing(drive):

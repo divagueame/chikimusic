@@ -45,6 +45,8 @@ input { background: var(--card); border: 1px solid var(--line); border-radius: 1
 .quiet { background: none; border-color: transparent; color: var(--dim); }
 .quiet:hover { color: var(--text); background: var(--card); }
 .icon { font-size: 18px; padding: 6px 11px; }
+#go-settings { display: grid; place-items: center; width: 35px; height: 40px; padding: 0; }
+#go-settings svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 header { display: flex; align-items: center; gap: 20px; padding: 14px 24px; border-bottom: 1px solid var(--line); }
 header form { flex: 1; max-width: 460px; margin: 0 auto; }
@@ -244,6 +246,7 @@ body:has(#look:not([hidden])) { padding-right: 290px; }
 #look div { display: flex; flex-wrap: wrap; gap: 8px; }
 #look .end { justify-content: flex-end; margin-top: auto; }
 @media (max-width: 860px) { body:has(#look:not([hidden])) { padding-right: 0; } }  /* no room to share: the panel lies over */
+#settings .switch { display: flex; align-items: center; justify-content: space-between; }
 #settings #customize { display: block; margin-bottom: 10px; }
 /* the background picture lies behind everything, under a veil of the theme's colour */
 body { isolation: isolate; }

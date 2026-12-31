@@ -84,3 +84,5 @@ def test_an_album_of_other_recordings_is_not_taken_from_the_usual_ones():
     assert _of("A - Hits", 0, "Hits (Instrumentals)") == 0
     assert _of("A - Hits Instrumentals", 0, "Hits (Instrumentals)") == 3
     assert _of("A - Hits (Karaoke)", 0, "Hits") == 0  # said once, for all its songs
+    # a live album that does not say so in its title, and the usual one
+    assert _of("A - At the Prison (Live)", 1, "At the Prison") == 3 and _of("A - Hits (Live)", 6, "Hits") == 0

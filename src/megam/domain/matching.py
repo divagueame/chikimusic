@@ -21,6 +21,7 @@ _ELSEWHERE = {
     "acoustic": r"\b(acoustique|acustic[oa]|akustik|akustisch|акустик\w*|акустичн\w*)\b",
     "sped up": r"\b(sped up|speed up|nightcore)\b", "slowed": r"\bslowed\b",
 }
+VOICELESS = {"instrumental", "karaoke"}
 _LIVE = re.compile(  # as `match_key` writes it
     r"\b(live|unplugged|tour|directo(?! al?\b)|(en|dal|ao|al) vivo|en direct[oe]?|en concierto|en concert|in concerto)\b"
 )
@@ -31,7 +32,7 @@ CLOSE = 0.8  # title and length near enough to take without asking
 _ASIDE = re.compile(
     r"\s*[\(\[](feat|ft|featuring|with)\b[^\)\]]*[\)\]]"
     r"|\s*[\(\[][^\)\]]*remaster[^\)\]]*[\)\]]"
-    r"|\s*[\(\[]((album|studio) version|version (album|studio)|explicit)\b(?![^\)\]]*(edited|clean))[^\)\]]*[\)\]]"
+    r"|\s*[\(\[]((album|studio) version|version (album|studio)|explicit)\b(?![^\)\]]*\b(edited|clean|edit|mix|remix|dub|live|instrumental|acoustic)\b)[^\)\]]*[\)\]]"
     r"|\s*[\(\[]from\s[^\)\]]*(soundtrack|motion picture)[^\)\]]*[\)\]]"
     r"|\s-\s(\d{4}\s)?remaster(ed)?(\s\d{4})?$"
     r"|\s(feat|ft)\.\s.*$",
@@ -61,12 +62,15 @@ def versions(text: str) -> set[str]:
     }
 
 
+def as_long(track: Track, source: SourceTrack) -> bool:
+    return bool(track.duration and source.duration and abs(track.duration - source.duration) <= SAME_LENGTH)
+
+
 def doubtful(track: Track, source: SourceTrack, album: str, said: str = "") -> bool:
     """The song is live, acoustic... and neither the source nor `said` tells it is: it may be the
     usual recording. Only the length can show it is not, and for one without the voice not even that."""
     unsaid = versions(f"{track.title} {album}") - versions(f"{source.title} {said}")
-    timed = track.duration and source.duration and abs(track.duration - source.duration) <= SAME_LENGTH
-    return bool(unsaid & {"instrumental", "karaoke"} or unsaid and not timed)
+    return bool(unsaid & VOICELESS or unsaid and not as_long(track, source))
 
 
 def _score(track: Track, source: SourceTrack, artist: str, album: str) -> float:

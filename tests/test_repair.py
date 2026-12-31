@@ -182,6 +182,8 @@ def test_what_a_bracket_adds_to_the_title_is_not_another_recording(artist, title
 @pytest.mark.parametrize("title, video_title, channel, there", [
     ("Song (Part 2)", "Song", "Ortiga", 180), ("Song (Reprise)", "Song", "Ortiga", 180),
     ("Song (Sloy Mix)", "Song", "Ortiga", 180), ("Song (Flute)", "Song", "Ortiga", 190),
+    ("Song (Pt. 2)", "Song", "Ortiga", 180), ("Song (Dub)", "Song", "Ortiga", 180), ("Song (II)", "Song", "Ortiga", 180),
+    ("Song (Explicit Club Mix)", "Ortiga - Song", "x", 180), ("Song (Album Version / Edit)", "Ortiga - Song", "x", 180),
     ("Song (Flute)", "Song", "Somebody", 180), ("Song", "Ortiga - Song (Directo MTV)", "x", 180),
     ("Song", "Ortiga - Song RMX", "x", 180), ("Song (Flute)", "Song (Guitar)", "Ortiga", 180),
 ])

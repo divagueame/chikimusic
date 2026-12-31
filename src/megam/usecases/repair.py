@@ -16,7 +16,10 @@ _ABOUT = {"tutorial", "lesson", "reaction", "reaccion"}  # videos about a song
 # what a video often leaves out of its title; the rest (part 2, instrumental) is another recording
 _UNSAID = {"live", "vivo", "directo", "demo", "unplugged", "bonus", "edit"}
 _TELLING = {"instrumental", "karaoke", "version", "part", "remix", "cover", "acoustic"}
-_NO_SUBTITLE = _UNSAID | _TELLING | {"mix", "reprise", "radio", "extended", "intro", "outro", "interlude"}
+_NO_SUBTITLE = _UNSAID | _TELLING | {"mix", "reprise", "radio", "extended", "intro", "outro", "interlude"} | set(
+    "dub acapella cappella stripped orchestral remixed remezcla remaster".split()
+)
+_PART = {"part", "pt", "parte", "ii", "iii", "iv", "2", "3", "4"}
 
 
 def _asides(title: str) -> list[set[str]]:
@@ -36,7 +39,7 @@ def _same_asides(title: str, video: str) -> bool:
 
 def _subtitled(title: str) -> bool:
     """Its brackets are more of the title, not which recording it is: (à ton étoile), (The Tale Part 2)."""
-    return not any(a & _NO_SUBTITLE - ({"part"} if len(a) > 2 else set()) for a in _asides(title))
+    return not any(a & (_NO_SUBTITLE - _PART if len(a) > 2 else _NO_SUBTITLE | _PART) for a in _asides(title))
 
 
 def _score(album: Album, track: Track, video: Candidate) -> float:

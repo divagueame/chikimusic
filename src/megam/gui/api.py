@@ -670,7 +670,7 @@ class Api:
             return SequenceMatcher(None, match_key(artist.name).replace(" ", ""), wanted).ratio()
 
         called = [a for a in found if alike(a) == 1] or [a for a in found[:1] if alike(a) >= 0.8]  # misspelled
-        called = sorted(called, key=lambda a: -a.fans)[:1]
+        called.sort(key=lambda a: -a.fans)
         if not called or called[0].fans < FAMOUS:
             with suppress(MetadataError):
                 known = self._metadata.artists_of_album(text)

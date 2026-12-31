@@ -96,7 +96,7 @@ only one's albums. On a wide window a column beside them holds the player and th
 cover of theirs is shown.
 Phone is for moving music: it shows the computer on one side and the phone on the other and
 says first what has not reached the phone yet. Sent files leave this computer, each after its copy is
-checked (a setting), so Library then holds only what was not sent. A play bar at the bottom plays an album (P pauses;
+checked (a setting), so Library then holds only what was not sent. A play bar at the bottom plays an album (Space or P pauses;
 on the Mac and Windows, elsewhere your usual player opens). Its first button switches between
 repeat all, repeat one and shuffle, and there is a volume slider (on the Mac the song restarts from the same
 point when you let go of it). On the Mac and Windows the bar is there as soon as the app opens, paused on the
@@ -134,7 +134,8 @@ How each missing song was resolved, by you or by itself, is written to `megam.ch
 database, with the videos offered: to find better rules from. It never leaves the computer.
 Folders the music has left are removed when the window opens. Settings can open the music folder.
 
-Keys: arrows move, Space selects, Enter opens or plays, Esc goes back, / searches, P pauses, Delete
+Keys: arrows move, Space selects, Enter opens or plays, Esc goes back, / searches, P pauses (so does
+Space while something plays, except on what it selects), Delete
 removes a download, Ctrl or ⌘ with Enter presses the main button.
 
 In the window: a song that turned out wrong can be swapped for another video (R in the

@@ -65,7 +65,9 @@ def drive(tmp_path):
         file.write_text(page().replace("<style>", script + "<style>", 1), encoding="utf-8")
         for _ in range(2):  # now and then Chrome starts and says nothing at all
             shown = subprocess.run(
-                [CHROME, "--headless=new", "--disable-gpu", f"--user-data-dir={tmp_path / 'chrome'}",
+                [CHROME, "--headless=new", "--disable-gpu",
+                 "--blink-settings=preferredColorScheme=1",  # light, whatever this computer is set to
+                 f"--user-data-dir={tmp_path / 'chrome'}",
                  f"--window-size={size}", "--virtual-time-budget=30000", "--dump-dom", file.as_uri()],
                 capture_output=True, encoding="utf-8", timeout=30,  # not the Windows code page
             ).stdout
@@ -388,6 +390,22 @@ def test_new_albums_of_your_artists_are_one_click_from_the_start(drive):
         "3 songs  ·  about 1 min  ·  5 MBDownload 1 selected", "download [[5],true]", "true,false"]
 
 
+def test_the_media_keys_do_what_the_buttons_do(drive):
+    assert drive("""
+        const media = navigator.mediaSession, pauses = () => calls.filter(c => c.startsWith("pause")).length;
+        await wait(); note(media.playbackState, media.metadata.title, media.metadata.artist);
+        keys.play(); await wait(); note(pauses());  // already playing
+        keys.pause(); await wait(); note(pauses(), media.playbackState);
+        keys.pause(); await wait(); note(pauses());
+        keys.play(); await wait(); note(pauses(), media.playbackState);
+        keys.nexttrack(); await wait(); note(calls.findLast(c => c.startsWith("skip")));
+    """, """const keys = {}; navigator.mediaSession.setActionHandler = (key, action) => { keys[key] = action; };
+        state.player = { title: "One", artist: "Ana", album: "Uno", seconds: 60, elapsed: 5, paused: false, mode: "all", volume: 70 };
+        fake.cover = async () => "";
+        fake.pause = async () => { state.player.paused = !state.player.paused; };""") == [
+        "playing One Ana", "0", "1 paused", "1", "2 playing", "skip [1]"]
+
+
 def test_the_play_bar_has_a_mode_button_and_a_volume(drive):
     assert drive("""
         await wait(); note(at("mode").ariaLabel, at("volume").value, at("mute").ariaLabel);
@@ -402,6 +420,17 @@ def test_the_play_bar_has_a_mode_button_and_a_volume(drive):
         fake.set_volume = async volume => { state.player.volume = volume; };""") == [
         "Repeat all 70 Mute", "Repeat one", "0 Unmute true", "70", "volume", "false"]
 
+
+def test_space_pauses_except_while_typing_or_selecting(drive):
+    assert drive("""
+        const paused = () => calls.filter(c => c.startsWith("pause")).length;
+        await wait(); at("artist").focus(); press(" "); note(paused());
+        at("go-library").click(); await wait(); at("go-library").focus(); press(" "); note(paused());
+        at("volume").focus(); press(" "); note(paused());
+        await search("Ana"); one(".card").click(); await wait();
+        one(".card").focus(); press(" "); note(paused(), one(".card").getAttribute("aria-pressed"));
+    """, """state.player = { title: "One", artist: "Ana", album: "Uno", seconds: 60, elapsed: 5, paused: false, mode: "all", volume: 70 };
+        fake.cover = async () => "";""") == ["0", "1", "2", "2 true"]
 
 def test_the_cover_in_the_bar_opens_now_playing_and_esc_leaves_it(drive):
     assert drive("""
@@ -552,5 +581,7 @@ def test_an_artist_shows_only_their_albums(drive):
         document.querySelectorAll("#artists button")[2].click(); note(shown());
         at("filter").value = "uno"; at("filter").oninput(); note("[" + shown() + "]", document.querySelector("#content .empty").hidden);
         document.querySelector("#artists button").click(); note(shown());
+        // without frames to draw, Chrome may never say what is on screen: a face is shown by hand
+        await document.querySelectorAll("#artists .face")[1].show();
         note(calls.some(c => c.startsWith("artist_picture")));
     """, SHELF, WIDE) == ["All,Ana,Bob", "Uno,Dos,Tres", "Tres", "[] false", "Uno", "true"]

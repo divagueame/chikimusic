@@ -685,6 +685,7 @@ function albums(name, found, index) {
     const main = found.map((a, i) => i).filter(i => found[i].type !== "EP");
     const best = several ? undefined : main.reduce((top, i) => found[i].fans > (found[top]?.fans || 0) ? i : top, undefined);
     if (best !== undefined) main.unshift(...main.splice(main.indexOf(best), 1));  // the best known first
+    main.sort((a, b) => !!found[b].wanted - !!found[a].wanted);  // before it, the one typed in the search
     const missing = main.filter(i => !found[i].have.length);
     const mine = drawn;
     const counts = [];  // songs per album, as they arrive
@@ -762,6 +763,10 @@ async function download(numbers, again) {
   let added;
   try {
     added = await api().download(numbers, again);
+  } catch (error) {
+    adding = false;
+    history.at(-1).live?.();  // the buttons again
+    return say(t("Something went wrong: {error}", { error: error.message }));
   } finally {
     adding = false;
   }

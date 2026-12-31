@@ -2672,3 +2672,13 @@ def test_a_name_in_another_alphabet_is_looked_for_in_ours_too(tmp_path, make_aud
     found, asked = _search(tmp_path, make_audio, "океан ельзи", {"okean elzi": [("Okean Elzy", 9)]}, [])
     assert found == ["Okean Elzy"] and asked == ["океан ельзи", "okean elzi"]
     assert _search(tmp_path / "2", make_audio, "nobody", {}, [])[1] == ["nobody"]
+
+
+def test_the_album_an_artist_was_found_by_is_marked(tmp_path, make_audio):
+    metadata, artist = FakeMetadata(), Artist("Hers", ref="1", disambiguation="Her Album (Deluxe)")
+    metadata.artists_of_album = lambda q: [artist]
+    metadata.albums = lambda a: [Album(artist, title, ref=title) for title in ("Other", "Her Album")]
+    api = make(tmp_path, make_audio)
+    api._make_metadata = lambda config: metadata
+    api.artists("her album")
+    assert {a["title"]: a["wanted"] for a in api.albums(0)} == {"Other": False, "Her Album": True}

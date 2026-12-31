@@ -841,3 +841,22 @@ def test_the_folder_chosen_is_written_in_the_settings(drive):
         fake.choose_folder = async () => "/Volumes/Disk/Music"; at("choose-folder").click(); await wait(); note(at("library-dir").value);
     """
     assert drive(steps) == ["true", "/Volumes/Disk/Music"]
+
+
+def test_adding_that_fails_is_said_and_can_be_tried_again(drive):
+    steps = """
+        await search("A"); one("#content .card").click(); await wait();
+        fake.download = async () => { throw new Error("disk"); };
+        [...document.querySelectorAll("#actions button")].at(-1).click(); await wait();
+        note(at("status").textContent); note([...document.querySelectorAll("#actions button")].at(-1).disabled);
+    """
+    assert drive(steps) == ["Something went wrong: disk", "false"]
+
+
+def test_the_album_searched_for_comes_first(drive):
+    steps = """
+        fake.albums = async () => ["X", "Y", "Z"].map((title, index) => ({ index, title, year: 2000, type: "Album", cover: "", fans: index ? 0 : 9, have: [], wanted: title === "Z" }));
+        await search("z"); one("#content .card").click(); await wait();
+        note([...document.querySelectorAll("#content .card b")].map(b => b.textContent).join());
+    """
+    assert drive(steps) == ["Z,X,Y"]

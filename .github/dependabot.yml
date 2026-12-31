@@ -1,0 +1,16 @@
+# YouTube changes often, and an app that is handed out keeps the yt-dlp it was built with:
+# merging one of these proposals releases the apps with the newest.
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: daily
+    allow:
+      - dependency-name: "yt-dlp*"
+    groups:
+      yt-dlp:
+        patterns: ["yt-dlp*"]
+    versioning-strategy: lockfile-only
+    commit-message:
+      prefix: fix

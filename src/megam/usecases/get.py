@@ -107,9 +107,8 @@ def owned_tracks(store: Store, library: Path) -> set[int]:
         elif library.is_dir():  # not merely an unplugged disk
             store.mark_deleted(file.id)
     for file in reversed(store.files("mac", include_deleted=True)):  # the last record of a path is the right one
-        if file.track_id and file.track_id not in here and file.path not in paths:
-            local = library / file.path
-            if local.is_file() and local.stat().st_size == file.size:
+        if file.path not in paths and (not file.track_id or file.track_id not in here):
+            if (library / file.path).is_file():  # of another size when its tags were edited
                 store.restore(file.id)
                 here.add(file.track_id)
                 paths.add(file.path)

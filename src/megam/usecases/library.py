@@ -372,7 +372,13 @@ def bring_back(store: Store, library: Path, aside: Path, records: list[FileRecor
     """Undo `remove`, except for songs downloaded again since. After an error it can be repeated."""
     if not aside.is_dir():
         raise FileNotFoundError(f"{aside} is not there")
-    have = {f.track_id for f in store.files("mac") if (library / f.path).is_file()} - {None}
+    have = set()
+    for file in store.files("mac"):
+        if (library / file.path).is_file():
+            have.add(file.track_id)
+        else:  # downloaded again and deleted by hand: it would be in the way
+            store.mark_deleted(file.id)
+    have.discard(None)
     for record in records:
         there, home = aside / record.path, library / record.path
         if record.track_id in have or home.exists() or not there.is_file():

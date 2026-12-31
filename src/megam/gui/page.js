@@ -198,7 +198,7 @@ const pendingItems = items => items.filter(i => PENDING.includes(i.state));
 const coming = r => PENDING.includes(listed.get(`${r.artist}|${r.album}`));  // a Library album still in the queue
 
 // for comparing: rosalia finds ROSALÍA
-const plain = text => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+const plain = text => text.normalize("NFD").replace(/(\p{Script=Latin})\p{M}+/gu, "$1").toLowerCase();
 
 // one heartbeat keeps the header, the top bar and the downloads screen current
 let asked = 0, answered = 0;

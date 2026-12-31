@@ -18,8 +18,9 @@ def http_bytes(url: str) -> bytes | None:
     try:
         request = urllib.request.Request(url, headers={"User-Agent": "megam/0.1"})
         with urllib.request.urlopen(request, timeout=20) as response:
-            return response.read(10 * 1024 * 1024)
-    except (OSError, HTTPException):  # the second when it is cut short
+            data = response.read(10 * 1024 * 1024)
+            return None if response.length else data  # some of it never came, or it is far too large
+    except (OSError, HTTPException):
         return None
 
 

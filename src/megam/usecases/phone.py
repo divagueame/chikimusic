@@ -278,16 +278,18 @@ def _confirm(store, record: FileRecord, album, remote: RemoteFile, size, local, 
         store.mark_deleted(record.id)
 
 
-def _take_note(store: Store, record: FileRecord, path: str) -> None:
-    """The file of `record`, a phone one, is at `path` on this computer, unknown or not linked."""
+def _take_note(store: Store, record: FileRecord, path: str) -> bool:
+    """The file of `record`, a phone one, is at `path` on this computer, unknown or not linked.
+    False when what is there is another track."""
     if known := next((f for f in store.files("mac") if f.path == path), None):
         if not known.track_id and record.track_id:
             store.set_file_track(known.id, record.track_id)
-        return
+        return known.track_id in (None, record.track_id)
     store.add_file(
         "mac", path, track_id=record.track_id, size=record.size, codec=record.codec,
         bitrate=record.bitrate, source_url=record.source_url, artist=record.artist, album=record.album,
     )
+    return True
 
 
 def download(
@@ -322,7 +324,9 @@ def download(
         target = library / relative
         if target.is_file() and target.stat().st_size == record.size:
             if apply:  # put back by hand, say
-                _take_note(store, record, str(relative))
+                if not _take_note(store, record, str(relative)):
+                    report.kept.append((remote.name, "the file of that name here is another track"))
+                    continue
                 report.verified.append(remote.name)
                 if record.track_id:
                     have.add(record.track_id)

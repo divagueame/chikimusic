@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -69,3 +70,12 @@ def test_settings_survive_a_save_that_fails_half_way(tmp_path, monkeypatch):
     with pytest.raises(OSError):
         save({"theme": "ocean"}, env)
     assert load(env).phone_host == "phone.local"
+
+
+def test_settings_saved_at_the_same_time_are_all_kept(tmp_path):
+    env = {"MEGAM_CONFIG": str(tmp_path / "config.toml")}
+    names = ["contact", "accent", "accent2", "blur", "veil", "theme"]
+    with ThreadPoolExecutor(6) as pool:
+        for n in range(20):
+            list(pool.map(lambda name: save({name: str(n)}, env), names))
+            assert {getattr(load(env), name) for name in names} == {str(n)}

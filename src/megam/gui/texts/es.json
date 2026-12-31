@@ -114,6 +114,7 @@
  "Unmute": "Activar el sonido",
  "Volume": "Volumen",
  "YouTube is refusing for now. Trying again at {time}.": "YouTube está rechazando las peticiones. Se reintentará a las {time}.",
+ "There is no internet connection.": "No hay conexión a internet.",
  "There is no connection to YouTube. Trying again at {time}.": "No hay conexión con YouTube. Se reintentará a las {time}.",
  "The disk is full. Trying again at {time}.": "El disco está lleno. Se reintentará a las {time}.",
  "Downloader updated from {before} to {after}. Close ChikiMusic and open it again.": "Descargador actualizado de {before} a {after}. Cierra ChikiMusic y vuelve a abrirlo.",

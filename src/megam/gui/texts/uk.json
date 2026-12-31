@@ -114,6 +114,7 @@
  "Unmute": "Увімкнути звук",
  "Volume": "Гучність",
  "YouTube is refusing for now. Trying again at {time}.": "YouTube поки відмовляє. Наступна спроба о {time}.",
+ "There is no internet connection.": "Немає підключення до інтернету.",
  "There is no connection to YouTube. Trying again at {time}.": "Немає з'єднання з YouTube. Наступна спроба о {time}.",
  "The disk is full. Trying again at {time}.": "Диск заповнений. Наступна спроба о {time}.",
  "Downloader updated from {before} to {after}. Close ChikiMusic and open it again.": "Завантажувач оновлено з {before} до {after}. Закрий ChikiMusic і відкрий знову.",

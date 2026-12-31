@@ -2332,3 +2332,50 @@ def test_a_later_outage_is_notified_too(tmp_path, make_audio, monkeypatch):
         songs.api.stop_all()
         finish(songs.api)
     assert sum("no connection" in text for text in told) == 2
+
+
+def test_without_internet_a_search_says_so_in_plain_words(tmp_path, make_audio, monkeypatch):
+    api = make(tmp_path, make_audio)
+    metadata, online = api._make_metadata(None), [False]
+    api._make_metadata = lambda config: metadata
+
+    def unreachable(name):
+        raise MetadataError("api.deezer.com unreachable: <urlopen error [Errno 8]>") from OSError(8, "no name")
+
+    metadata.search_artists = unreachable
+    monkeypatch.setattr("megam.gui.api._online", lambda: online[0])
+    with pytest.raises(RuntimeError, match="^There is no internet connection.$"):
+        api.artists("A")
+    online[0] = True  # then it is something else, and worth telling
+    with pytest.raises(MetadataError, match="deezer"):
+        api.artists("A")
+
+
+def test_the_page_knows_whether_there_is_any_music(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    assert not api.settings()["started"]
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    assert api.settings()["started"]
+
+
+def test_what_deezer_answers_is_not_taken_for_no_internet(tmp_path, make_audio, monkeypatch):
+    api = make(tmp_path, make_audio)
+    metadata = api._make_metadata(None)
+    api._make_metadata = lambda config: metadata
+
+    def over(name):
+        raise MetadataError("Deezer is over its request limit, try again later")
+
+    metadata.search_artists = over
+    monkeypatch.setattr("megam.gui.api._online", lambda: False)  # a network that blocks YouTube, say
+    with pytest.raises(MetadataError, match="limit"):
+        api.artists("A")
+
+
+def test_a_database_that_does_not_open_leaves_the_settings(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    api._config.db_path.write_bytes(b"not a database, but long enough to be looked at as one" * 20)
+    assert api.settings()["started"]

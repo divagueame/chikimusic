@@ -17,7 +17,7 @@ import time
 import urllib.error
 import urllib.request
 import webbrowser
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime
 from itertools import count
@@ -29,6 +29,7 @@ from types import SimpleNamespace
 from megam import __version__
 from megam import config as settings
 from megam.adapters import releases, updater
+from megam.adapters.awake import awake
 from megam.adapters.deezer import DeezerCatalog, artist_photo
 from megam.adapters.musicbrainz import MetadataError
 from megam.adapters.tags import TagError, audio_length, read_cover
@@ -170,6 +171,10 @@ def _task(method):
         try:
             self._report()
             return method(self, *args)
+        except MetadataError as error:
+            if not isinstance(error.__cause__, OSError) or _online():  # it answered, so there is internet
+                raise
+            raise RuntimeError(self._t("There is no internet connection.")) from error
         finally:
             self._busy.release()
 
@@ -475,6 +480,7 @@ class Api:
             "favourites": self._config.favourites == "yes",
             "side_column": self._config.side_column == "yes",
             "ffmpeg": bool(shutil.which("ffmpeg")),
+            "started": self._has_music(),
             "updates_itself": self._updater.place() is not None,
             "language": self._config.language,
             "languages": LANGUAGES,
@@ -491,6 +497,15 @@ class Api:
                 "picture": self._picture(),
             },
         }
+
+    def _has_music(self) -> bool:
+        if not self._config.db_path.is_file():
+            return False
+        try:
+            with Store(self._config.db_path) as store:
+                return bool(store.files("mac") or store.files("phone"))
+        except Exception:  # it does not open: the window must, to say so where it matters
+            return True
 
     def _picture(self) -> str:
         """The background picture as the page can show it: it cannot read the disk."""
@@ -816,7 +831,8 @@ class Api:
                     self._worker, self._told = None, ""
                     break
                 item.state, item.note = "searching", self._t("finding the songs")
-            over = self._fetch(item)
+            with awake():
+                over = self._fetch(item)
             if over:
                 self._told = ""
                 item.searched.clear()
@@ -856,10 +872,13 @@ class Api:
         until = time.strftime("%H:%M", time.localtime(time.time() + pause))
         why = self._halted or "YouTube is refusing for now. Trying again at {time}."
         self._blocked = self._t(why, time=until)
-        if why != self._told:  # once, however many times it is tried
+        first = why != self._told
+        if first:  # once, however many times it is tried
             self._told = why
             self._notify(self._blocked)
-        self._resume.wait(pause)
+        # YouTube mostly relents by then; for longer, or for the internet, a laptop is not kept on
+        with awake() if first and not self._halted else nullcontext():
+            self._resume.wait(pause)
         self._blocked = ""
 
     def stop_all(self) -> None:
@@ -1622,7 +1641,12 @@ class Api:
         if not item.videos.get(track_id):
             track = next(t for t in self._tracks_of(item) if t.id == track_id)
             source = self._make_source(self._config)
-            item.found(track_id, repair.find_song(source, item.saved, track))
+            try:
+                item.found(track_id, repair.find_song(source, item.saved, track))
+            except Exception as error:
+                if _online():
+                    raise
+                raise RuntimeError(self._t("There is no internet connection.")) from error
         return self._videos(item, track_id)
 
     def pick_video(self, ident: int, track_id: int, number: int) -> None:
@@ -1856,7 +1880,8 @@ class Api:
         rest = [p for p in old["pairs"] if p not in pairs] if (old["to"], old["keep"]) == (to, keep) else []
         self._remember(to, [*pairs, *rest], keep)
         try:
-            result = self._copy(pairs, one)
+            with awake():
+                result = self._copy(pairs, one)
             if self._cancel.is_set():  # stopped on purpose
                 self._done_with(pairs)
         except Exception as error:

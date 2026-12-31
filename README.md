@@ -120,6 +120,8 @@ until you close the window.
 
 Closing the window loses nothing: downloads carry on when it opens again, and a copy that was cut
 short (also by the phone going away) is offered on Phone, to continue with the albums left.
+Without internet or with a full disk, downloads wait and carry on by themselves. While it downloads or copies
+the computer does not go to sleep by itself (the screen may, and closing the lid still does it).
 Albums say how many songs they lack; their song list has a button to look for all of them.
 Library starts with what each device holds: artists, albums, songs and size (the phone as it was last
 read). It tells how many albums are incomplete, on the phone too. "Complete all" looks for all their

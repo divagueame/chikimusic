@@ -30,7 +30,7 @@ let opened = 0;
 const album = (artist, title, computer, phone) => ({ artist, album: title, computer, phone, both: Math.min(computer, phone), computer_size: 1e6, phone_size: 1e6, missing: 0 });
 const fake = {
   status: async () => structuredClone(state),
-  settings: async () => ({ library_dir: "", phone_host: "p.local", small: true, auto_copy: false, remove_sent: true, ffmpeg: true,
+  settings: async () => ({ library_dir: "", phone_host: "p.local", small: true, auto_copy: false, remove_sent: true, ffmpeg: true, started: true,
     language: "en", lang: "en", languages: { en: "English" }, words: {}, theme: "", themes: {} }),
   phone_online: async () => true,
   library: async () => [album("Ana", "Uno", 2, 0), album("Bob", "Dos", 0, 3)],
@@ -807,3 +807,19 @@ def test_a_cover_that_cannot_be_loaded_leaves_no_hole(drive):
         at("go-downloads").click(); await wait(); await wait(); note(one("#content .row .art-box")?.textContent);
     """
     assert drive(steps) == ["U"]
+
+
+def test_an_empty_app_offers_only_what_can_be_used(drive):
+    steps = """
+        note(at("new-albums").hidden);
+        at("go-library").click(); await wait(); note(at("filter").hidden);
+        at("phone").click(); await wait(); note(at("filter").hidden, at("content").textContent.split("Set up your phone in").length - 1);
+    """
+    before = "const usual = fake.settings; fake.library = async () => []; fake.settings = async () => ({ ...await usual(), started: %s, phone_host: '' });"
+    assert drive(steps, before % "false") == ["true", "true", "true 1"]
+    assert drive('note(at("new-albums").hidden);', before % "true") == ["false"]
+    first = """
+        state.items = [{ id: 1, artist: "Ana", title: "Uno", state: "done", note: "", done: 1, total: 1, cover: "", local: false }];
+        at("go-downloads").click(); await wait(2500); at("go-search").click(); await wait(); note(at("new-albums").hidden);
+    """
+    assert drive(first, before % "false") == ["false"]

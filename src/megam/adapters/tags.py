@@ -4,7 +4,7 @@ import base64
 from pathlib import Path
 
 import mutagen
-from mutagen.flac import Picture
+from mutagen.flac import FLAC, Picture
 from mutagen.id3 import APIC, ID3, PictureType
 from mutagen.mp4 import MP4, MP4Cover
 
@@ -20,7 +20,7 @@ def _open(path, easy: bool = True):
     try:
         audio = mutagen.File(path, easy=easy)
         name = Path(path.name).name
-    except mutagen.MutagenError as error:
+    except Exception as error:  # a damaged file makes mutagen stumble in ways of its own
         raise TagError(f"cannot read {Path(path.name).name}: {error}") from error
     if audio is None:
         raise TagError(f"not an audio file: {name}")
@@ -85,10 +85,14 @@ def _write_cover(path: Path, data: bytes) -> None:
         audio["covr"] = [MP4Cover(data, imageformat=image)]
     elif isinstance(audio.tags, ID3):
         audio.tags.setall("APIC", [APIC(mime=mime, type=PictureType.COVER_FRONT, data=data)])
-    else:  # opus, ogg
+    else:  # flac, opus, ogg
         picture = Picture()
         picture.data, picture.mime, picture.type = data, mime, PictureType.COVER_FRONT
-        audio["metadata_block_picture"] = [base64.b64encode(picture.write()).decode()]
+        if isinstance(audio, FLAC):
+            audio.clear_pictures()
+            audio.add_picture(picture)
+        else:
+            audio["metadata_block_picture"] = [base64.b64encode(picture.write()).decode()]
     audio.save()
 
 
@@ -97,7 +101,7 @@ def has_cover(path: Path) -> bool:
     if isinstance(audio.tags, ID3):
         return bool(audio.tags.getall("APIC"))
     tags = audio.tags or {}
-    return "covr" in tags or "metadata_block_picture" in tags
+    return bool(getattr(audio, "pictures", None)) or "covr" in tags or "metadata_block_picture" in tags
 
 
 def read_cover(path: Path) -> bytes | None:
@@ -105,11 +109,16 @@ def read_cover(path: Path) -> bytes | None:
     audio = _open(path, easy=False)
     if isinstance(audio.tags, ID3):
         return next((p.data for p in audio.tags.getall("APIC")), None)
+    if pictures := getattr(audio, "pictures", None):  # flac
+        return pictures[0].data
     tags = audio.tags or {}
     if "covr" in tags:
         return bytes(tags["covr"][0])
     if "metadata_block_picture" in tags:
-        return Picture(base64.b64decode(tags["metadata_block_picture"][0])).data
+        try:
+            return Picture(base64.b64decode(tags["metadata_block_picture"][0])).data
+        except (ValueError, mutagen.MutagenError) as error:
+            raise TagError(f"damaged cover in {path.name}: {error}") from error
     return None
 
 

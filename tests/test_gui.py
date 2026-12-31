@@ -21,6 +21,7 @@ from megam.domain.models import Album, Artist, Candidate, SourceBlocked, SourceT
 from megam.gui import api as gui_api
 from megam.gui.api import Api
 from megam.gui.app import page
+from megam.gui.i18n import Translator
 from megam.usecases import phone
 from tests.fakes import FakeCover, FakeDevice, FakeMetadata
 from tests.test_tui import ALBUM, ARTIST, Source, Track
@@ -2605,3 +2606,17 @@ def test_the_music_folder_is_chosen_from_the_disk_and_must_be_usable(tmp_path, m
             api.save_settings(unusable, "", False)
         assert api._config.library_dir == before and not (tmp_path / "c.toml").exists()
     assert api.save_settings(str(tmp_path / "new" / "music"), "", False)["library_dir"].endswith("music")
+
+
+def test_a_phone_that_does_not_answer_is_said_in_the_language_of_the_window(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    api._config = replace(api._config, phone_host="127.0.0.1:9", language="es")
+    api._make_device = lambda config: Vlc(config.phone_host)
+    api._t = Translator("es")
+    api.to_phone([["A", "One"]], True)
+    finish(api)
+    assert api.status()["copy"]["result"]["failed"] == ["Teléfono no disponible: abre VLC y activa Compartir por WiFi"]
+    for task in (api.sync, lambda: api.remove_files([["A", "One"]], True)):
+        with pytest.raises(RuntimeError, match="Teléfono no disponible"):
+            task()
+    assert not api._phone_busy.locked()

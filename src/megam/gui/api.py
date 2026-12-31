@@ -33,6 +33,7 @@ from megam.adapters.awake import awake
 from megam.adapters.deezer import DeezerCatalog, artist_photo
 from megam.adapters.musicbrainz import MetadataError
 from megam.adapters.tags import TagError, audio_length, read_cover
+from megam.adapters.vlc import DeviceError
 from megam.cli import common
 from megam.config import Config
 from megam.db.store import Store
@@ -188,6 +189,8 @@ def _task(method):
             if not isinstance(error.__cause__, OSError) or _online():  # it answered, so there is internet
                 raise
             raise RuntimeError(self._t("There is no internet connection.")) from error
+        except DeviceError as error:
+            raise RuntimeError(self._why(error)) from error
         finally:
             self._busy.release()
 
@@ -1802,7 +1805,10 @@ class Api:
             raise RuntimeError(self._t("Wait for the downloads to finish first."))
 
     def _check_on_phone(self, store: Store, keys: set) -> None:
-        listed = {f.path for f in self._make_device(self._config).list_files()}
+        try:
+            listed = {f.path for f in self._make_device(self._config).list_files()}
+        except DeviceError as error:
+            raise RuntimeError(self._why(error)) from error
         there = {f.track_id for f in store.files("phone") if f.path in listed}
         for h in library.holdings(store):
             if (match_key(h.artist), match_key(h.album)) in keys and any(f.track_id not in there for f in h.files):
@@ -1852,6 +1858,12 @@ class Api:
             _write_bytes(kept, data)  # empty too: an artist with no photo is not asked about again
         return _picture_url(data) if data else ""
 
+    def _why(self, error: Exception) -> str:
+        """What went wrong with the phone, for the user; the details go to the log."""
+        log.warning("phone: %s", error)
+        gone = isinstance(error, DeviceError) and error.__cause__ and not isinstance(error.__cause__, urllib.error.HTTPError)
+        return self._t("Phone not reachable: open VLC and turn on WiFi Sharing") if gone else str(error)
+
     def _copy(self, pairs: list, one) -> dict:
         """Run `one(store, device, artist, album, progress)` for each album."""
         device = self._make_device(self._config)
@@ -1870,7 +1882,7 @@ class Api:
                 try:
                     report = one(store, device, artist, album, progress)
                 except Exception as error:  # the phone is gone: the next albums would only wait for it
-                    failed.append(str(error))
+                    failed.append(self._why(error))
                     break
                 copied += len(report.verified)
                 failed += [f"{name}: {reason}" for name, reason in report.kept]
@@ -1942,7 +1954,7 @@ class Api:
             if self._cancel.is_set():  # stopped on purpose, so nothing is to start again by itself
                 self.forget_copy()
         except Exception as error:
-            result = {"copied": 0, "failed": [str(error)]}
+            result = {"copied": 0, "failed": [self._why(error)]}
         if not result["copied"] and not result["failed"]:
             result = None  # there was nothing to copy, so nothing to say
         self._copy_status = {"running": False, "to": to, "text": "", "done": 0, "total": 0, "result": result}

@@ -200,9 +200,9 @@ def _get_list(config: Config, args) -> int:
                     print(f"already have: {label}")
                     continue
                 ranked = playlists.rank_candidates(source, album, saved)
-                matching, url = playlists.usable(ranked, saved)
+                matching, url = playlists.usable(ranked, album, saved)
                 if url:
-                    _say(f"{label}: using {ranked[0].candidate.title}")
+                    _say(f"{label}: using {next(r.candidate.title for r in ranked if r.candidate.url == url)}")
 
                 def fetch(matching, url, album=album, saved=saved):
                     return get.download_album(

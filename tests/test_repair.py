@@ -154,3 +154,48 @@ SUFJAN = "Riffs and Variations on a Single Note for Jelly Roll, Earl Hines, Loui
 def test_a_video_good_enough_not_to_ask_about(artist, title, seconds, video_, taken):
     album, track = Album(Artist(artist), "Album"), Track(title, 1, duration=seconds)
     assert repair.good_enough(album, track, [video_]) == ([video_] if taken else [])
+
+
+@pytest.mark.parametrize("title", ["Hits (Acoustic)", "Hits: The Remixes, Remix", "Early Demo", "Hits (Live)"])
+def test_of_another_recording_a_video_that_does_not_say_so_is_taken_only_by_its_length(title):
+    album, track = Album(Artist("Radiohead"), title), Track("Creep", 1, duration=240)
+    plain = lambda seconds: Source([video("Radiohead - Creep", "Radiohead", seconds)])
+    assert repair.closest(album, track, repair.find_song(plain(239), album, track))
+    assert not repair.closest(album, track, repair.find_song(plain(234), album, track))
+
+
+@pytest.mark.parametrize("artist, title, seconds, video_title, channel, there", [
+    # picked by hand by a user, the right one each time
+    ("Joe Strummer", "Yalla Yalla (Album Version)", 417, "Joe Strummer - Yalla Yalla", "Resist Stance", 417),
+    ("Jovanotti", "L'Estate Addosso (From \"L'Estate Addosso\" Soundtrack)", 233, "Jovanotti - L'Estate Addosso", "Cherub", 234),
+    ("Eminem", "Amityville (Album Version Explicit)", 254, "Eminem - Amityville", "x", 254),
+    ("Noir Désir", "Hasta tu estrella (à ton étoile)", 200, "Hasta Tu Estrella", "Noir Désir", 199),
+    ("Ortiga", "Ayemé (Flötenlied)", 180, "09 Ayeme", "Ortiga oficial", 179),
+    ("Ortiga", "Oración (Guardián del fuego azul Part 2)", 180, "10 Oración", "Ortiga oficial", 181),
+])
+def test_what_a_bracket_adds_to_the_title_is_not_another_recording(artist, title, seconds, video_title, channel, there):
+    album, track = Album(Artist(artist), "Album"), Track(title, 1, duration=seconds)
+    found = repair.find_song(Source([video(video_title, channel, there)]), album, track)
+    assert repair.closest(album, track, found)
+
+
+@pytest.mark.parametrize("title, video_title, channel, there", [
+    ("Song (Part 2)", "Song", "Ortiga", 180), ("Song (Reprise)", "Song", "Ortiga", 180),
+    ("Song (Sloy Mix)", "Song", "Ortiga", 180), ("Song (Flute)", "Song", "Ortiga", 190),
+    ("Song (Pt. 2)", "Song", "Ortiga", 180), ("Song (Dub)", "Song", "Ortiga", 180), ("Song (II)", "Song", "Ortiga", 180),
+    ("Song (Explicit Club Mix)", "Ortiga - Song", "x", 180), ("Song (Album Version / Edit)", "Ortiga - Song", "x", 180),
+    ("Song (Flute)", "Song", "Somebody", 180), ("Song", "Ortiga - Song (Directo MTV)", "x", 180),
+    ("Song", "Ortiga - Song RMX", "x", 180), ("Song (Flute)", "Song (Guitar)", "Ortiga", 180),
+])
+def test_what_a_bracket_says_of_the_recording_still_counts(title, video_title, channel, there):
+    album, track = Album(Artist("Ortiga"), "Album"), Track(title, 1, duration=180)
+    found = repair.find_song(Source([video(video_title, channel, there)]), album, track)
+    assert not repair.closest(album, track, found)
+
+
+def test_the_censored_one_is_not_taken_before_the_song():
+    album, track = Album(Artist("Kanye West"), "Album"), Track("All Of The Lights", 1, duration=300)
+    source = Source([video("All Of The Lights (Album Version (Edited))", "Kanye West", 300),
+                     video("Kanye West - All of the Lights", "RevollineumRadio", 300)])
+    found = repair.closest(album, track, repair.find_song(source, album, track))
+    assert found[0][0].channel == "RevollineumRadio"

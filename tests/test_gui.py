@@ -2425,7 +2425,7 @@ def test_an_unreadable_entry_does_not_take_the_rest_of_the_queue(tmp_path, make_
 
 def test_an_album_typed_in_the_search_finds_its_artist(tmp_path, make_audio):
     api = make(tmp_path, make_audio)
-    other, hers = Artist("Other", ref="dz:2"), Artist("Hers", ref="dz:3", disambiguation="Her Album")
+    other, hers = Artist("Other", ref="dz:2", fans=10**6), Artist("Hers", ref="dz:3", disambiguation="Her Album")
     metadata = FakeMetadata([other, replace(hers, disambiguation="Deezer, 5 fans")], [ALBUM])
     asked = []
     metadata.artists_of_album = lambda name: asked.append(name) or [hers]
@@ -2631,3 +2631,44 @@ def test_a_phone_that_does_not_answer_is_said_in_the_language_of_the_window(tmp_
         with pytest.raises(RuntimeError, match="Teléfono no disponible"):
             task()
     assert not api._phone_busy.locked()
+
+
+def _search(tmp_path, make_audio, text, artists, of_album):
+    metadata = FakeMetadata()
+    asked = []
+    metadata.search_artists = lambda q: asked.append(q) or [Artist(n, ref=n, fans=f) for n, f in artists.get(q, [])]
+    metadata.artists_of_album = lambda q: [Artist(n, ref=n, disambiguation="an album") for n in of_album]
+    api = make(tmp_path, make_audio)
+    api._make_metadata = lambda config: metadata
+    return [a["name"] for a in api.artists(text)], asked
+
+
+@pytest.mark.parametrize("text, artists, of_album, shown", [
+    # Deezer has the famous album's artist first: a small band called the same does not go before
+    ("nevermind", [("Nirvana", 10**7), ("Nevermind", 56)], ["Nirvana", "Stuck"], ["Nirvana", "Nevermind", "Stuck"]),
+    # and the album is looked for beside a band called so that few know
+    ("Graceland", [("Graceland", 57), ("Other", 9)], ["Paul Simon"], ["Graceland", "Paul Simon", "Other"]),
+    # a well-known artist is what was meant, even misspelled
+    ("pink", [("P!nk", 10**7), ("Pink Floyd", 10**7)], ["Doja Cat"], ["P!nk", "Pink Floyd"]),
+    ("metalica", [("Metallica", 10**7), ("Metalican", 2)], ["Cidinei"], ["Metallica", "Metalican"]),
+    # all those called exactly so
+    ("Junip", [("Junip", 9000), ("Other", 9), ("JUNIP", 50)], ["K1"], ["Junip", "JUNIP", "K1", "Other"]),
+    ("low", [("Flow", 10**6), ("Low", 23099)], ["David Bowie"], ["Low", "David Bowie", "Flow"]),
+])
+def test_what_the_search_puts_first(tmp_path, make_audio, text, artists, of_album, shown):
+    assert _search(tmp_path, make_audio, text, {text: artists}, of_album)[0] == shown
+
+
+def test_an_artist_with_an_album_of_that_name_too_is_shown_as_an_artist(tmp_path, make_audio):
+    metadata, junip = FakeMetadata(), Artist("Junip", ref="1", disambiguation="9 fans", fans=9)
+    metadata.search_artists = lambda q: [junip]
+    metadata.artists_of_album = lambda q: [replace(junip, disambiguation="Junip")]
+    api = make(tmp_path, make_audio)
+    api._make_metadata = lambda config: metadata
+    assert [a["note"] for a in api.artists("junip")] == ["9 fans"]
+
+
+def test_a_name_in_another_alphabet_is_looked_for_in_ours_too(tmp_path, make_audio):
+    found, asked = _search(tmp_path, make_audio, "океан ельзи", {"okean elzi": [("Okean Elzy", 9)]}, [])
+    assert found == ["Okean Elzy"] and asked == ["океан ельзи", "okean elzi"]
+    assert _search(tmp_path / "2", make_audio, "nobody", {}, [])[1] == ["nobody"]

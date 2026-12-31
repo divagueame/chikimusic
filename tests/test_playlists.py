@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 from megam.domain.models import Album, Artist, Candidate, SourceTrack, Track
+from megam.usecases import playlists
 from megam.usecases.playlists import rank_candidates
 
 from tests.fakes import FakeSource
@@ -63,3 +64,25 @@ def test_recorded_search_needs_only_the_promising_playlists():
         [Track(t, n) for n, t in enumerate(titles, 1)],
     )
     assert ranked[0].exact and len(fetched) == 5
+
+
+def _of(title, off, album):
+    """What is taken for an album from a playlist called `title`, whose songs are `off` seconds longer."""
+    tracks = [Track(name, n, duration=200) for n, name in enumerate(("One", "Two", "Three"), 1)]
+    songs = tuple(SourceTrack(f"u{t.number}", t.title, 200 + off) for t in tracks)
+    album = Album(Artist("A"), album)
+    ranked = playlists.rank(Candidate("p", title, "", songs), album, tracks)
+    return len(playlists.usable([ranked], album, tracks)[0].pairs)
+
+
+def test_an_album_of_other_recordings_is_not_taken_from_the_usual_ones():
+    assert _of("A - Hits", 6, "Hits") == 3
+    for album in ("Hits (Live)", "Hits (Acoustic)", "Hits Remixes"):
+        assert _of("A - Hits", 6, album) == 0
+        assert _of("A - Hits", 1, album) == _of(f"A - {album}", 6, album) == 3
+    # sung or not, a song is as long
+    assert _of("A - Hits", 0, "Hits (Instrumentals)") == 0
+    assert _of("A - Hits Instrumentals", 0, "Hits (Instrumentals)") == 3
+    assert _of("A - Hits (Karaoke)", 0, "Hits") == 0  # said once, for all its songs
+    # a live album that does not say so in its title, and the usual one
+    assert _of("A - At the Prison (Live)", 1, "At the Prison") == 3 and _of("A - Hits (Live)", 6, "Hits") == 0

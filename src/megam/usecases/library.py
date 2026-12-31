@@ -329,7 +329,7 @@ def forget_removed(library: Path) -> None:
 
 
 def tidy(store: Store, library: Path) -> None:
-    """Remove the folders our files have left, and only those. Never call it while files arrive:
+    """Remove the folders our files have left, only those, and old half downloads. Never call it while files arrive:
     a folder is empty just before its first song."""
     for folder in {(library / f.path).parent for f in store.files("mac", include_deleted=True)}:
         while folder != library and library in folder.parents:
@@ -342,6 +342,13 @@ def tidy(store: Store, library: Path) -> None:
             except OSError:
                 break
             folder = folder.parent
+    before = time.time() - 7 * 86400  # half downloads nobody went on with
+    for path in sorted((library / ".tmp" / ".part").rglob("*"), reverse=True):  # what a folder has, before it
+        try:
+            if path.stat().st_mtime < before:
+                path.rmdir() if path.is_dir() else path.unlink()
+        except OSError:
+            pass  # not empty, or in use
 
 
 def remove(

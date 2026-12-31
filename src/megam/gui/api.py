@@ -20,6 +20,7 @@ import webbrowser
 from contextlib import nullcontext, suppress
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime
+from difflib import SequenceMatcher
 from itertools import count
 from functools import wraps
 from http.client import HTTPException
@@ -37,7 +38,7 @@ from megam.adapters.vlc import DeviceError
 from megam.cli import common
 from megam.config import Config
 from megam.db.store import Store
-from megam.domain.match import match_key
+from megam.domain.match import match_key, same_alphabet
 from megam.domain.models import Album, Artist, Candidate, SourceBlocked, SourceTrack, Track
 from megam.usecases import discover, get, library, phone, playlists, repair, search
 
@@ -50,6 +51,7 @@ _COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
 _JPEG = "data:image/jpeg;base64,"  # how the page hands over a background picture, and gets it back
 BLUR, VEIL = (0, 20, 3), (30, 95, 70)  # of the picture: least, most, and at first
 PAUSE = 30 * 60  # seconds to leave YouTube alone once it refuses
+FAMOUS = 100_000  # fans: who types this name means them, not an album called the same
 PHONE_GONE = "Phone not reachable: open VLC and turn on WiFi Sharing"
 RESUMES = 3  # times a copy cut short goes on by itself without an album getting there
 SETTLED = 8  # seconds the phone answers before that: VLC has just been opened
@@ -656,18 +658,35 @@ class Api:
 
     # -- search --
 
+    def _look_for(self, text: str) -> list[Artist]:
+        """Artists called so, and those with an album called so."""
+        found = self._metadata.search_artists(text)
+        latin = same_alphabet(text, "a")[0]  # some are only listed as Okean Elzy
+        if not found and latin != match_key(text):
+            found = self._metadata.search_artists(latin)
+        wanted = match_key(text).replace(" ", "")
+
+        def alike(artist: Artist) -> float:
+            return SequenceMatcher(None, match_key(artist.name).replace(" ", ""), wanted).ratio()
+
+        called = [a for a in found if alike(a) == 1] or [a for a in found[:1] if alike(a) >= 0.8]  # misspelled
+        called.sort(key=lambda a: -a.fans)
+        if not called or called[0].fans < FAMOUS:
+            with suppress(MetadataError):
+                known = self._metadata.artists_of_album(text)
+                # the search itself puts the artist of a famous album before a small band called the same
+                famous = [a for a in known if a.ref == found[0].ref] if found and found[0] not in called else []
+                called = famous + called + known
+        first: dict = {}
+        for artist in called + found:
+            first.setdefault(artist.ref or artist, artist)
+        return list(first.values())
+
     @_task
     def artists(self, name: str) -> list[dict]:
         self._report(self._t("Looking for {name}...", name=name.strip()))
         self._metadata = self._make_metadata(self._config)
-        found = self._metadata.search_artists(name.strip())
-        wanted = match_key(name).replace(" ", "")  # the ones called exactly that come first
-        found.sort(key=lambda a: match_key(a.name).replace(" ", "") != wanted)
-        if not found or match_key(found[0].name).replace(" ", "") != wanted:  # an album, then?
-            with suppress(MetadataError):
-                known = self._metadata.artists_of_album(name.strip())
-                found = known + [a for a in found if a.ref not in {k.ref for k in known}]
-        self._artists = found
+        self._artists = self._look_for(name.strip())
         self._albums = []
         return [
             {"name": a.name, "note": a.disambiguation, "picture": a.picture} for a in self._artists
@@ -1116,7 +1135,7 @@ class Api:
         if not item.tracks:
             raise RuntimeError(self._t("no track list found"))
         ranked = playlists.rank_candidates(self._make_source(config), item.album, item.tracks)
-        matching, url = playlists.usable(ranked, item.tracks)
+        matching, url = playlists.usable(ranked, item.album, item.tracks)
         if item.cancel.is_set():
             return
         item.state, item.note, item.done = "downloading", self._t("starting"), 0

@@ -4,7 +4,7 @@ import logging
 from dataclasses import dataclass
 
 from megam.domain.match import match_key
-from megam.domain.matching import CLOSE, Matching, match_tracks
+from megam.domain.matching import CLOSE, VOICELESS, Matching, Pair, as_long, doubtful, match_tracks, versions
 from megam.domain.models import Album, Candidate, SourceBlocked, Track
 from megam.domain.ports import AudioSource
 
@@ -53,12 +53,21 @@ def rank_candidates(
     return sorted(ranked, key=lambda r: -r.score)
 
 
-def usable(ranked: list[Ranked], tracks: list[Track]) -> tuple[Matching, str | None]:
+def usable(ranked: list[Ranked], album: Album, tracks: list[Track]) -> tuple[Matching, str | None]:
     """What to take from the best playlist, and its address; the rest go song by song.
 
     Only close songs, and only if there are enough to show it is this album.
     """
-    pairs = [p for p in ranked[0].matching.pairs if p.score >= CLOSE] if ranked else []
-    if not pairs or 2 * len(pairs) < len(tracks):
-        return Matching([], list(tracks), []), None
-    return Matching(pairs, [], []), ranked[0].candidate.url
+
+    def right(pair: Pair, title: str) -> bool:
+        if pair.score < CLOSE or doubtful(pair.track, pair.source, album.title, title):
+            return False
+        # a playlist may say what it is once, for all its songs
+        other = versions(title) - versions(f"{album.title} {album.artist.name} {pair.track.title}")
+        return not other or not other & VOICELESS and as_long(pair.track, pair.source)
+
+    for found in ranked:
+        pairs = [p for p in found.matching.pairs if right(p, found.candidate.title)]
+        if pairs and 2 * len(pairs) >= len(tracks):
+            return Matching(pairs, [], []), found.candidate.url
+    return Matching([], list(tracks), []), None

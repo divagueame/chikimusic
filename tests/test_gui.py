@@ -15,6 +15,7 @@ import pytest
 from megam import config as settings
 from megam.adapters.vlc import Vlc
 from megam.config import Config
+from megam.db.store import Store
 from megam.domain.models import Artist, Candidate, SourceBlocked, SourceTrack
 from megam.gui import api as gui_api
 from megam.gui.api import Api
@@ -397,6 +398,36 @@ def playing_two_songs(tmp_path, make_audio):
     api._start_player = lambda *a: played.append(Process(*a)) or played[-1]
     api.play(first)
     return api, played, first, second
+
+
+def test_a_song_whose_file_has_left_for_the_phone_plays_on(tmp_path, make_audio):
+    """On the Mac the volume and another point take a new player, which needs the file."""
+    api, played, first, _ = playing_two_songs(tmp_path, make_audio)
+    api._songs[0] = (*api._songs[0][:3], 100, api._songs[0][4])
+    api._since -= 20
+    api._songs[0][4].unlink()
+    api.set_volume(50)
+    api.seek(0.5)
+    assert len(played) == 1 and not played[0].over
+    assert api.status()["playing"] == first and api.status()["player"]["elapsed"] == 20
+    api.skip(1)
+    assert played[-1].volume == 0.5  # the next one takes it
+
+
+def test_songs_of_no_known_album_are_told_apart(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    assert api.strays() == {"songs": 0, "folders": []}
+    folder = api._config.library_dir / "Future" / "Pluto"
+    folder.mkdir(parents=True)
+    with Store(api._config.db_path) as store:
+        for name in ("1.m4a", "2.m4a", "gone.m4a"):
+            store.add_file("mac", f"Future/Pluto/{name}", size=1)
+            if name != "gone.m4a":
+                (folder / name).write_bytes(b"x")
+        (folder / "old.m4a").write_bytes(b"x")  # the phone has the same video, under another record
+        store.add_file("mac", "Future/Pluto/old.m4a", size=1, source_url="https://y/1")
+        store.add_file("phone", "/Pluto.m4a", size=2, source_url="https://y/1")
+    assert api.strays() == {"songs": 2, "folders": ["Future/Pluto"]}
 
 
 def test_the_mode_button_repeats_all_or_one_or_shuffles(tmp_path, make_audio):

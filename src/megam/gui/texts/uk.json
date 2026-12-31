@@ -258,5 +258,7 @@
  "Add to favourites": "Додати в улюблене",
  "Remove from favourites": "Прибрати з улюбленого",
  "Favourites: hearts on songs and albums": "Улюблене: сердечка на піснях і альбомах",
- "Player and songs beside the Library": "Програвач і пісні поруч із бібліотекою"
+ "Player and songs beside the Library": "Програвач і пісні поруч із бібліотекою",
+ "{n} song on this computer belongs to no known album, so it cannot be sent": "Пісень на цьому комп'ютері без відомого альбому: {n}. Її не можна надіслати",
+ "{n} songs on this computer belong to no known album, so they cannot be sent": "Пісень на цьому комп'ютері без відомого альбому: {n}. Їх не можна надіслати"
 }

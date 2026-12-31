@@ -39,6 +39,7 @@ const fake = {
   albums: async () => { const at = 2 * opened++; return ["X", "Y"].map((title, n) => ({ index: at + n, title, year: 2000, type: "Album", cover: "", fans: 0, have: [] })); },
   album_size: async () => 3,
   favourite_songs: async () => [],
+  strays: async () => ({ songs: 0, folders: [] }),
   open_album: async () => 1,
   songs: async () => [1, 2].map(id => ({ id, number: id, title: "Song " + id, seconds: 60, state: "have" })),
 };
@@ -179,6 +180,16 @@ def test_sending_takes_one_click_and_follows_the_setting(drive):
     assert drive(steps) == ["1 MB  ·  then removed from this computer", 'to_phone [[["Ana","Uno"]]]']
     keeping = "const all = fake.settings; fake.settings = async () => ({ ...await all(), remove_sent: false });"
     assert drive(steps, keeping)[0] == "1 MB"
+
+
+def test_songs_that_cannot_be_sent_are_said_not_hidden(drive):
+    assert drive("""
+        at("phone").click(); await wait();
+        note([...document.querySelectorAll("#content .summary:not([hidden])")].map(n => n.textContent).join(" | "));
+        one(".strays button").click(); await wait(); note(calls.some(c => c.startsWith("open_folder")));
+    """, """fake.library = async () => [{ ...album("Ana", "Uno", 2, 2), both: 2 }];
+        fake.strays = async () => ({ songs: 3, folders: ["Future/Pluto"] });""") == [
+        "3 songs on this computer belong to no known album, so they cannot be sentFuture/PlutoOpen folder", "true"]
 
 
 def test_finished_downloads_lead_to_the_phone(drive):

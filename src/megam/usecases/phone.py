@@ -354,6 +354,11 @@ def download(
             temp.unlink(missing_ok=True)
             report.kept.append((remote.name, str(error)))
             continue
+        if record.track_id and any(
+            f.track_id == record.track_id and (library / f.path).is_file() for f in store.files("mac")
+        ):  # downloaded meanwhile
+            temp.unlink()
+            continue
         (library / relative).parent.mkdir(parents=True, exist_ok=True)
         temp.replace(library / relative)
         store.add_file(

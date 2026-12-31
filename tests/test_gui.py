@@ -130,8 +130,21 @@ def test_the_theme_is_kept_and_an_unknown_one_ignored(tmp_path, make_audio, monk
     assert api.save_settings("", "", False, False, "", "forest")["theme"] == "forest"
     assert settings.load({"MEGAM_CONFIG": str(path)}).theme == "forest"
     assert api.save_settings("", "", False, False, "", "neon")["theme"] == ""
-    for theme in gui_api.THEMES:
-        assert not theme or f"[data-theme={theme}]" in page()
+    for theme in gui_api.THEMES:  # the custom one is painted by the page from the chosen colours
+        assert theme in ("", "custom") or f"[data-theme={theme}]" in page()
+
+
+def test_the_colours_of_the_custom_theme_are_kept_and_bad_ones_ignored(tmp_path, make_audio, monkeypatch):
+    path = tmp_path / "c.toml"
+    monkeypatch.setenv("MEGAM_CONFIG", str(path))
+    api = make(tmp_path, make_audio)
+    shown = api.save_look("#112233", "#AABBCC", "dark")
+    assert shown["theme"] == "custom"
+    assert shown["look"] == {"accent": "#112233", "accent2": "#AABBCC", "appearance": "dark"}
+    assert settings.load({"MEGAM_CONFIG": str(path)}).accent == "#112233"
+    # the settings dialog keeps them
+    assert api.save_settings("", "", False, False, "", "custom")["look"]["accent2"] == "#AABBCC"
+    assert api.save_look("red", "url(x)", "neon")["look"] == {"accent": "", "accent2": "", "appearance": ""}
 
 
 def test_the_page_is_self_contained():

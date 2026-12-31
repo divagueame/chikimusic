@@ -37,7 +37,9 @@ from megam.usecases import discover, get, library, phone, playlists, repair, sea
 from .i18n import LANGUAGES, Translator
 
 log = logging.getLogger(__name__)
-THEMES = {"": "Violet", "ocean": "Ocean", "forest": "Forest", "sunset": "Sunset", "paper": "Paper"}
+THEMES = {"": "Violet", "ocean": "Ocean", "forest": "Forest", "sunset": "Sunset", "paper": "Paper",
+          "custom": "Custom"}
+_COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
 PAUSE = 30 * 60  # seconds to leave YouTube alone once it refuses
 MODES = ("all", "one", "shuffle")  # what the play bar does after a song, in the order of its button
 
@@ -381,7 +383,25 @@ class Api:
             "words": self._t.words,
             "theme": self._config.theme,
             "themes": {key: self._t(name) for key, name in THEMES.items()},
+            "look": {
+                "accent": self._config.accent,
+                "accent2": self._config.accent2,
+                "appearance": self._config.appearance,
+            },
         }
+
+    @_task
+    def save_look(self, accent: str, accent2: str, appearance: str = "") -> dict:
+        """Keep the colours of the custom theme, and switch to it."""
+        values = {
+            "theme": "custom",
+            "accent": accent if _COLOUR.fullmatch(accent) else "",
+            "accent2": accent2 if _COLOUR.fullmatch(accent2) else "",
+            "appearance": appearance if appearance in ("light", "dark") else "",
+        }
+        settings.save(values)
+        self._config = replace(self._config, **values)
+        return self.settings()
 
     @_task
     def save_settings(

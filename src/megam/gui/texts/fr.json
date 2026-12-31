@@ -232,5 +232,14 @@
  "Another version: {name}": "Autre version : {name}",
  "Download": "Télécharger",
  "ChikiMusic {version} is available": "ChikiMusic {version} est disponible",
- "You have {version}. The download page opens in your browser.": "Vous avez la {version}. La page de téléchargement s'ouvre dans le navigateur."
+ "You have {version}. The download page opens in your browser.": "Vous avez la {version}. La page de téléchargement s'ouvre dans le navigateur.",
+ "Custom": "Personnalisé",
+ "Customize…": "Personnaliser…",
+ "Custom theme": "Thème personnalisé",
+ "Main colour": "Couleur principale",
+ "Second colour": "Seconde couleur",
+ "Appearance": "Apparence",
+ "Light": "Clair",
+ "Dark": "Sombre",
+ "Colours adjusted a little so text stays readable.": "Couleurs un peu ajustées pour que le texte reste lisible."
 }

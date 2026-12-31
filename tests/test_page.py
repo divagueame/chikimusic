@@ -401,3 +401,26 @@ def test_the_play_bar_has_a_mode_button_and_a_volume(drive):
         fake.change_mode = async () => { state.player.mode = "one"; };
         fake.set_volume = async volume => { state.player.volume = volume; };""") == [
         "Repeat all 70 Mute", "Repeat one", "0 Unmute true", "70", "volume", "false"]
+
+
+def test_the_custom_theme_is_shown_while_chosen_and_dropped_on_cancel(drive):
+    assert drive("""
+        const style = document.documentElement.style, shown = name => style.getPropertyValue(name);
+        at("go-settings").click(); await wait(); note(at("customize").hidden);
+        at("theme").value = "custom"; at("theme").onchange(); note(at("customize").hidden, shown("--accent"));
+        // without frames to draw, a dialog says late that it closed: its handler is called by hand
+        const closed = at("settings").onclose;
+        at("settings").onclose = null;
+        const customize = async () => { at("customize").click(); await closed(); await wait(); };
+        await customize(); note(at("settings").open, at("look").hidden, document.activeElement.id);
+        at("look-appearance").value = "light"; at("look-accent").value = "#ffe14d"; at("look-accent").oninput();
+        note(shown("--accent") !== "#ffe14d", at("look-adjusted").hidden, shown("color-scheme"));
+        press("Escape"); note(at("look").hidden, shown("--accent"));
+        at("go-settings").click(); await wait(); await customize();
+        at("look-save").click(); await wait(); note(calls.find(c => c.startsWith("save_look")), at("look").hidden, shown("--accent"));
+    """, """let saved = "";
+        const all = fake.settings; fake.settings = async () => ({ ...await all(), theme: saved, themes: { "": "Violet", custom: "Custom" } });
+        fake.save_settings = async (...args) => { saved = args[5]; return fake.settings(); };
+        fake.save_look = async () => fake.settings();""") == [
+        "true", "false #8b5cf6", "false false look-accent", "true false light",
+        "true #8b5cf6", 'save_look ["#8b5cf6","#ec4899",""] true #8b5cf6']

@@ -65,10 +65,12 @@ class Deezer:
                 if match_key(found.get("name", "")) == artist
             ]
         else:
-            query = f'artist:"{album.artist.name}" album:"{album.title}"'
+            if album.picture and (data := _image(self._fetch(album.picture.replace("/250x250-", "/500x500-")))):
+                return data  # the one chosen on screen
             urls = [
                 found.get("cover_big")
-                for found in self._search("album", query)
+                # artist:"" album:"" would be stricter, but it finds few of the albums they have
+                for found in self._search("album", f"{album.artist.name} {album.title}")
                 if match_key(found.get("title", "")) == match_key(album.title)
                 and match_key(found.get("artist", {}).get("name", "")) == artist
             ]

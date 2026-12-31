@@ -1,5 +1,6 @@
 import json
 import struct
+from dataclasses import replace
 
 from megam.adapters.cover import CoverArtArchive, CoverChain, Deezer, Placeholder, Thumbnail, chain
 from megam.domain.models import Album, Artist
@@ -88,3 +89,18 @@ def test_a_picture_or_photo_cut_short_by_the_network_is_not_taken():
         assert cover.http_bytes(url) is None
         with pytest.raises(MetadataError):
             deezer._download(url)
+
+
+def test_deezer_is_asked_as_a_person_would():
+    """Its artist:"" album:"" search finds few of the albums it has."""
+    fetch, asked = web()
+    Deezer(fetch).cover(Album(Artist("Neil Young"), "Landing On Water"))
+    assert "q=Neil+Young+Landing+On+Water&" in asked[0]
+
+
+def test_the_cover_of_the_album_chosen_is_taken_without_searching():
+    chosen = replace(ALBUM, mbid=None, picture="https://cdn/cover/abc/250x250-000000-80-0-0.jpg")
+    provider, asked = covers(**{"abc/500x500": JPEG})
+    assert provider.cover(chosen) == JPEG and provider.used == "album" and len(asked) == 1
+    provider, _ = covers(**{"search/album": deezer_album("Beyonce", "4"), "img/album": JPEG})
+    assert provider.cover(chosen) == JPEG  # that one does not load: looked for

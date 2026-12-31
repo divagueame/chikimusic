@@ -2359,3 +2359,19 @@ def test_the_page_knows_whether_there_is_any_music(tmp_path, make_audio):
     api.download([0], False)
     finish(api)
     assert api.settings()["started"]
+
+
+def test_a_download_gets_the_cover_that_was_on_screen(tmp_path, make_audio):
+    api, seen = make(tmp_path, make_audio), []
+
+    class Cover:
+        def cover(self, album, url=None):
+            seen.append(album.picture)
+
+    metadata = FakeMetadata([ARTIST], [replace(ALBUM, picture="https://cdn/250x250-0.jpg")], [Track("One", 1, duration=1)])
+    api._make_metadata, api._make_cover = lambda config: metadata, lambda config: Cover()
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    assert seen == ["https://cdn/250x250-0.jpg"]

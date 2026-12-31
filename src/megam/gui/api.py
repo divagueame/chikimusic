@@ -1061,7 +1061,7 @@ class Api:
                 owned = {f.track_id for f in store.files("mac")}
             # the whole album, so what was had before (say, before a restart) shows as done
             item.total, item.done = len(tracks), sum(t.id in owned for t in tracks)
-            item.saved, item.missing = album, []
+            item.saved, item.missing = replace(album, picture=item.album.picture), []
             if url:
                 self._download_songs(item, store, tracks, matching, url)
             had = {f.track_id for f in store.files("mac")} if item.again else get.owned_tracks(

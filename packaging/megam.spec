@@ -1,11 +1,11 @@
 # PyInstaller: built by build-mac.sh or build-windows.ps1, which put ffmpeg and deno in build/bin
+import re
 import sys
-import tomllib
 from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
-version = tomllib.loads(Path(SPECPATH, "..", "pyproject.toml").read_text())["project"]["version"]
+version = re.search(r'__version__ = "([^"]+)"', Path(SPECPATH, "../src/megam/__init__.py").read_text())[1]
 
 windows = sys.platform == "win32"
 exe_suffix = ".exe" if windows else ""

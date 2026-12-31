@@ -1642,7 +1642,8 @@ def test_a_log_that_cannot_be_written_stops_nothing(tmp_path, make_audio):
     assert api.library()[0]["missing"] == 0
 
 
-def test_a_newer_release_is_told_and_leads_to_its_page(tmp_path, make_audio):
+def test_a_newer_release_is_told_and_leads_to_its_page(tmp_path, make_audio, monkeypatch):
+    monkeypatch.setattr(gui_api, "__version__", "0.1.1")
     api = make(tmp_path, make_audio)
     asked, opened = [], []
     api._latest_release = lambda: asked.append(1) or "99.0.0"
@@ -1655,7 +1656,8 @@ def test_a_newer_release_is_told_and_leads_to_its_page(tmp_path, make_audio):
     assert reopen(api).status()["update"] == "99.0.0"  # remembered
 
 
-def test_nothing_is_said_when_the_release_is_not_newer_or_cannot_be_read(tmp_path, make_audio):
+def test_nothing_is_said_when_the_release_is_not_newer_or_cannot_be_read(tmp_path, make_audio, monkeypatch):
+    monkeypatch.setattr(gui_api, "__version__", "0.1.1")
     api = make(tmp_path, make_audio)
     opened = []
     api._open_web = opened.append

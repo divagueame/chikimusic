@@ -1,3 +1,3 @@
 """megam: private music manager."""
 
-__version__ = "0.1.1"  # as in pyproject.toml; raise both before each release
+__version__ = "0.dev0"  # a release has its own number, written here by .github/workflows/release.yml

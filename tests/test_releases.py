@@ -1,3 +1,4 @@
+import runpy
 import tomllib
 from pathlib import Path
 
@@ -8,8 +9,19 @@ from megam.adapters import releases
 from megam.adapters.musicbrainz import MetadataError
 
 
-def test_the_newest_release_is_read_from_its_tag():
-    assert releases.latest(lambda url, headers: (200, {"tag_name": "v0.2.0"})) == "0.2.0"
+def release(*names):
+    return lambda url, headers: (200, {"tag_name": "v0.2.0", "assets": [{"name": n} for n in names]})
+
+
+@pytest.mark.parametrize(("platform", "mine", "other"), [
+    ("darwin", "ChikiMusic-mac-arm64.dmg", "ChikiMusic-windows-x64.zip"),
+    ("win32", "ChikiMusic-windows-x64.zip", "ChikiMusic-mac-arm64.dmg"),
+])
+def test_the_newest_release_counts_once_it_has_the_app_for_this_computer(monkeypatch, platform, mine, other):
+    monkeypatch.setattr("sys.platform", platform)
+    assert releases.latest(release(other, mine)) == "0.2.0"
+    with pytest.raises(MetadataError, match="yet"):
+        releases.latest(release(other))
 
 
 @pytest.mark.parametrize("answer", [(404, {}), (200, {}), (200, {"tag_name": "nightly"})])
@@ -23,6 +35,30 @@ def test_versions_are_compared_as_numbers():
     assert not releases.newer("0.1.1", "0.1.1")
     assert not releases.newer("0.1.0", "0.1.1")
     assert not releases.newer("", "0.1.1")
+
+
+def test_from_the_source_no_release_is_newer():
+    assert not releases.newer("99.0.0", __version__)
+
+
+next_version = runpy.run_path(str(Path(__file__).parents[1] / "packaging" / "next_version.py"))["next_version"]
+
+
+@pytest.mark.parametrize(("subjects", "number"), [
+    (["fix: a", "test: b"], "0.1.10"),
+    (["fix: a", "feat(gui): b"], "0.2.0"),
+    (["fix!: a"], "0.2.0"),
+    (["test: a", "ci: b", "docs: c", "fixing things", "Merge pull request #1"], ""),
+    ([], ""),
+])
+def test_the_commits_decide_the_next_version(subjects, number):
+    assert next_version("v0.1.9", subjects)[0] == number
+
+
+def test_the_notes_say_what_is_new_and_what_is_fixed():
+    notes = next_version("v0.1.9", ["fix: `$(x)` no longer hangs", "feat: hearts", "ci: quiet"])[1]
+    assert notes.startswith("## New\n- Hearts\n\n## Fixed\n- `$(x)` no longer hangs\n\n")
+    assert "quiet" not in notes
 
 
 def test_the_app_knows_the_version_it_is_built_as():

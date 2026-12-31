@@ -172,7 +172,7 @@ def _task(method):
             self._report()
             return method(self, *args)
         except MetadataError as error:
-            if _online():
+            if not isinstance(error.__cause__, OSError) or _online():  # it answered, so there is internet
                 raise
             raise RuntimeError(self._t("There is no internet connection.")) from error
         finally:
@@ -501,8 +501,11 @@ class Api:
     def _has_music(self) -> bool:
         if not self._config.db_path.is_file():
             return False
-        with Store(self._config.db_path) as store:
-            return bool(store.files("mac") or store.files("phone"))
+        try:
+            with Store(self._config.db_path) as store:
+                return bool(store.files("mac") or store.files("phone"))
+        except Exception:  # it does not open: the window must, to say so where it matters
+            return True
 
     def _picture(self) -> str:
         """The background picture as the page can show it: it cannot read the disk."""
@@ -869,10 +872,12 @@ class Api:
         until = time.strftime("%H:%M", time.localtime(time.time() + pause))
         why = self._halted or "YouTube is refusing for now. Trying again at {time}."
         self._blocked = self._t(why, time=until)
-        if why != self._told:  # once, however many times it is tried
+        first = why != self._told
+        if first:  # once, however many times it is tried
             self._told = why
             self._notify(self._blocked)
-        with nullcontext() if self._halted else awake():  # YouTube relents in a while; the internet, who knows
+        # YouTube mostly relents by then; for longer, or for the internet, a laptop is not kept on
+        with awake() if first and not self._halted else nullcontext():
             self._resume.wait(pause)
         self._blocked = ""
 

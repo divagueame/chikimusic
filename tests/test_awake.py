@@ -7,6 +7,8 @@ import pytest
 
 from megam.adapters.awake import awake
 
+from megam.domain.models import SourceBlocked
+
 from .test_gui import finish, make
 
 
@@ -81,3 +83,33 @@ def test_it_stays_awake_while_copying(tmp_path, make_audio, vlc, holding):
     api.to_phone([["A", "B [Deluxe]"]])
     api._copier.join(30)
     assert seen == [True] and not holding
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="a program does it only on the Mac")
+def test_work_goes_on_when_the_mac_cannot_be_told(monkeypatch):
+    def none_left(*args, **options):
+        raise BlockingIOError("Resource temporarily unavailable")
+
+    monkeypatch.setattr("megam.adapters.awake.subprocess.Popen", none_left)
+    done = []
+    with awake():
+        done.append(1)
+    assert done
+
+
+def test_it_stays_awake_for_the_first_wait_for_youtube_only(tmp_path, make_audio, holding):
+    api = make(tmp_path, make_audio)
+    source, seen = api._make_source(None), []
+    good = source.download
+
+    def refused(*args):
+        if len(seen) < 3:
+            raise SourceBlocked("no")
+        return good(*args)
+
+    source.download, api._resume.wait = refused, lambda seconds: seen.append(bool(holding))
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    assert seen == [True, False, False]

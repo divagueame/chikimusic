@@ -136,3 +136,12 @@ def test_the_cover_of_an_album_is_asked_by_its_names():
     for silence in (None, b'{"error":{"type":"Exception","message":"Quota limit exceeded","code":4}}'):
         with pytest.raises(OSError):  # no answer is not "there is none"
             album_cover("Ana", "Two", lambda url: silence)
+
+
+def test_an_odd_answer_from_one_place_leaves_the_cover_to_the_next():
+    odd = b'{"data":[{"title":"Two","artist":null,"cover_big":"u"}]}'
+    album = Album(Artist("Ana"), "Two")
+    with pytest.raises(AttributeError):
+        Deezer(lambda url: odd).cover(album)
+    covers = CoverChain([Deezer(lambda url: odd), Placeholder()])
+    assert covers.cover(album).startswith(b"\x89PNG") and covers.used == "plain image"

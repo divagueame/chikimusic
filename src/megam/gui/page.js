@@ -110,7 +110,8 @@ document.addEventListener("click", event => {
 }, true);
 
 // Each tab keeps its own screens, scroll and filter.
-const ROOTS = { search: () => home, library: () => library, downloads: () => queue, phone: () => phoneScreen };
+const ROOTS = { search: () => home, library: () => library, playlists: () => playlistsScreen, downloads: () => queue,
+  phone: () => phoneScreen };
 const tabs = {};  // what the tabs out of sight left behind
 let tab = "search";
 
@@ -136,7 +137,8 @@ function openTab(kind) {
 }
 
 function markTab() {
-  const buttons = { search: "go-search", library: "go-library", downloads: "go-downloads", phone: "phone" };
+  const buttons = { search: "go-search", library: "go-library", playlists: "go-playlists", downloads: "go-downloads",
+    phone: "phone" };
   for (const node of document.querySelectorAll("header nav button")) {
     if (node.id === buttons[tab]) node.setAttribute("aria-current", "page");
     else node.removeAttribute("aria-current");
@@ -154,6 +156,7 @@ function screen(draw, { reset = false, replace = false } = {}) {
 function redraw() {
   drawn++;
   selected = new Set();
+  closeMenu();
   $("content").replaceChildren();
   $("content").className = "";
   $("info").hidden = tip.hidden = true;
@@ -197,7 +200,8 @@ function bar(done, total) {
 async function busy(message, work) {
   working = true;
   $("back").hidden = true;
-  $("go-search").disabled = $("go-library").disabled = $("go-downloads").disabled = $("go-settings").disabled = true;
+  const tabButtons = ["go-search", "go-library", "go-playlists", "go-downloads", "go-settings"].map($);
+  tabButtons.forEach(node => { node.disabled = true; });
   $("artist").disabled = true;
   say(message);
   bar(0, 0);
@@ -208,7 +212,7 @@ async function busy(message, work) {
   } finally {
     working = false;
     $("back").hidden = history.length < 2;
-    $("go-search").disabled = $("go-library").disabled = $("go-downloads").disabled = $("go-settings").disabled = false;
+    tabButtons.forEach(node => { node.disabled = false; });
     $("artist").disabled = false;
   }
 }
@@ -325,6 +329,313 @@ function setHeart(node, on) {
   node.ariaLabel = on ? t("Remove from favourites") : t("Add to favourites");
 }
 
+// -- playlists, for who chose them in Settings --
+
+let listsOn = false;
+let openList = null;  // on the Playlists screen: its number, or "favourites"
+let carrying = false;  // a song is in the hand: the screen is left alone
+let listsShown, listsAsked = 0;  // what the screen was drawn from, and the last time it was asked for
+
+// one for each list, none near the purple and pink of the favourites
+const COLOURS = ["#0d9488", "#ea580c", "#2563eb", "#16a34a", "#b45309", "#dc2626"];
+const PLUS = "M12 5v14M5 12h14", CROSS = "M6 6l12 12M18 6L6 18";
+const icon = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+const NOTES = icon("M4 5h12v2H4zM4 10h12v2H4zM4 15h8v2H4zM18 10v6.3a2.6 2.6 0 1 0 1.5 2.4V13h3v-3z");
+const GRIP = icon("M8 5h3v3H8zM13 5h3v3h-3zM8 10.5h3v3H8zM13 10.5h3v3h-3zM8 16h3v3H8zM13 16h3v3h-3z");
+const songCount = n => t(n === 1 ? "{n} song" : "{n} songs", { n });
+
+// `songs` says which, once asked: an album's are looked up only then
+function addButton(name, songs) {
+  const node = el("button", { className: "quiet add side tip", innerHTML: icon(PLUS), ariaLabel: t("Add to playlist"),
+    onclick: () => openMenu(node, name, songs) });
+  return node;
+}
+
+const albumSongs = async ({ artist, album }) => {
+  const id = await api().open_album(artist, album);
+  return id === null ? [] : (await api().songs(id)).filter(s => s.state === "have").map(s => s.id);
+};
+
+function closeMenu() {
+  $("menu")?.remove();
+}
+
+function tinted(node, list) {
+  if (list.fixed) node.classList.add("favourite");
+  else node.style.setProperty("--list", COLOURS[list.colour % COLOURS.length]);
+  return node;
+}
+
+async function openMenu(anchor, name, songs) {
+  const at = anchor.getBoundingClientRect();  // the list under it may be drawn again meanwhile
+  tip.hidden = true;
+  closeMenu();
+  const ids = await songs();
+  if (!ids.length) return say(t("No song of this album can be played."));
+  const lists = await api().playlists();
+  closeMenu();
+  const leave = () => { closeMenu(); if (anchor.isConnected) anchor.focus(); };
+  const item = (props, ...children) => el("button", { role: "menuitem", ...props }, ...children);
+  const box = el("div", { id: "menu", role: "menu" }, el("small", { textContent: t("Add \u201c{name}\u201d to", { name }) }),
+    ...lists.map(list => tinted(item({ onclick: async () => {
+      leave();
+      await api().add_to_playlist(list.id, ids);
+      await heartbeat();
+    } }, el("i", { className: "dot" }), el("span", { textContent: list.name }), el("small", { textContent: list.count })), list)),
+    item({ className: "new", textContent: t("+ New playlist\u2026"), onclick: () => { leave(); namePlaylist(null, ids); } }));
+  box.onkeydown = event => {
+    event.stopPropagation();  // the keys of the page are not for here
+    const items = [...box.querySelectorAll("button")], by = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+    if (event.key === "Escape") leave();
+    else if (by) items.at((items.indexOf(document.activeElement) + by) % items.length).focus();
+    else return;
+    event.preventDefault();
+  };
+  box.addEventListener("focusout", ({ relatedTarget }) => { if (relatedTarget && !box.contains(relatedTarget)) closeMenu(); });
+  document.body.append(box);
+  box.style.left = `${Math.max(8, Math.min(at.right - box.offsetWidth, innerWidth - box.offsetWidth - 8))}px`;
+  box.style.top = `${Math.max(8, at.bottom + box.offsetHeight + 8 > innerHeight ? at.top - box.offsetHeight - 4 : at.bottom + 4)}px`;
+  box.querySelector("button").focus();
+}
+addEventListener("pointerdown", event => { if (!event.target.closest?.("#menu, .add")) closeMenu(); });
+addEventListener("scroll", event => { if (event.target !== $("menu")) closeMenu(); }, true);
+addEventListener("resize", closeMenu);
+
+// a question over the page; `done` only on yes
+function question(title, body, yes, done, className = "primary") {
+  const leave = () => { box.close(); box.remove(); };
+  const send = event => { event.preventDefault(); leave(); done(); };
+  const box = el("dialog", {}, el("form", { onsubmit: send }, el("h2", { textContent: title }), body,
+    el("div", {},
+      el("button", { type: "button", textContent: t("Cancel"), onclick: leave }),  // or Enter would press it
+      el("button", { value: "yes", className, textContent: yes }))));
+  box.onclose = () => box.remove();  // Esc
+  document.body.append(box);
+  box.showModal();
+}
+
+async function listsChanged() {
+  await heartbeat();  // the list playing may be this one
+  if (sheetOpen()) await showSheet();
+  if (history.at(-1) === playlistsScreen) await showPlaylists();
+}
+
+// a new list with these songs, or a new name for `list`
+function namePlaylist(list, songs = []) {
+  const input = el("input", { value: list?.name ?? "", maxLength: 60, required: true, autofocus: true });
+  question(list ? t("Rename playlist") : t("New playlist"), el("label", {}, t("Name"), input), list ? t("Save") : t("Create"), async () => {
+    const name = input.value.trim();
+    if (!name) return;
+    if (list) await api().rename_playlist(list.id, name);
+    else openList = await api().create_playlist(name, songs);
+    await listsChanged();
+  });
+}
+
+const deletePlaylist = list => question(t("Delete \u201c{name}\u201d?", { name: list.name }),
+  el("p", { textContent: t("The songs stay on this computer. Only the list is deleted.") }), t("Delete"), async () => {
+    await api().delete_playlist(list.id);
+    openList = null;
+    await listsChanged();
+  }, "danger");
+
+function playlistsScreen() {
+  $("heading").textContent = t("Playlists");
+  listsShown = "";
+  return showPlaylists();  // the tab's scroll comes back once it is drawn
+}
+playlistsScreen.live = showPlaylists;
+
+const listTile = list => el("span", { className: "tile", innerHTML: list.fixed ? HEART : NOTES });
+
+// the lists on the left, the songs of the one open on the right
+async function showPlaylists() {
+  if (carrying) return;
+  const asked = ++listsAsked;
+  const [lists, favourites] = await Promise.all([api().playlists(), hearts ? api().favourite_songs() : []]);
+  const all = [...(hearts ? [{ id: "favourites", name: t("Favourites"), fixed: true, count: favourites.length,
+    seconds: favourites.reduce((sum, s) => sum + (s.seconds || 0), 0) }] : []), ...lists];
+  const open = all.find(l => l.id === openList) ?? all[0];
+  const songs = !open ? [] : open.fixed ? favourites : await api().playlist_songs(open.id);
+  if (asked !== listsAsked || carrying || history.at(-1) !== playlistsScreen) return;
+  openList = open?.id ?? null;
+  const drawing = JSON.stringify([all, openList, songs, latest.playing, t("Play")]);
+  if (drawing === listsShown) return;
+  listsShown = drawing;
+
+  const focused = $("content").contains(document.activeElement) && document.activeElement.dataset.key;
+  const side = el("div", { className: "lists" },
+    ...all.map(list => {
+      const node = tinted(el("button", { onclick: () => { openList = list.id; showPlaylists(); } }, listTile(list),
+        el("span", { className: "what" }, el("b", { textContent: list.name }), el("small", { textContent: songCount(list.count) }))), list);
+      node.dataset.key = `list-${list.id}`;
+      if (list === open) node.setAttribute("aria-current", "true");
+      return node;
+    }),
+    el("button", { className: "new", onclick: () => namePlaylist() }, el("span", { className: "tile", innerHTML: icon(PLUS) }),
+      el("span", { className: "what" }, el("b", { textContent: t("New playlist") }))));
+  $("content").className = "playlists";
+  $("content").replaceChildren(side, open ? listPanel(open, songs)
+    : el("p", { className: "empty", textContent: t("No songs yet. Use + on a song or an album in the Library.") }));
+  if (focused) $("content").querySelector(`[data-key="${focused}"]`)?.focus();
+}
+
+function listPanel(list, songs) {
+  const action = (key, props) => {
+    const node = el("button", props);
+    node.dataset.key = key;
+    return node;
+  };
+  const head = el("div", { className: "head" }, listTile(list),
+    el("div", { className: "what" }, el("h2", { textContent: list.name }),
+      el("small", { textContent: [songCount(list.count), length(list.seconds)].filter(Boolean).join("  \u00b7  ") })),
+    songs.length ? action("play", { className: "go", textContent: `\u25b6\ufe0e ${t("Play")}`, onclick: () => playList(list, songs[0]) }) : null,
+    list.fixed ? null : action("rename", { textContent: t("Rename"), onclick: () => namePlaylist(list) }),
+    list.fixed ? null : action("delete", { className: "quiet", textContent: t("Delete"), onclick: () => deletePlaylist(list) }));
+  const tracks = el("div", { className: "tracks" });
+  tracks.append(...songs.map((s, n) => songTrack(list, songs, n, tracks)));
+  return tinted(el("div", {}, head, songs.length ? tracks
+    : el("p", { className: "empty", textContent: t("No songs yet. Use + on a song or an album in the Library.") })), list);
+}
+
+const playSong = (list, s) => list.fixed ? play(s.id, true) : play(s.id, false, list.id);
+
+async function playList(list, first) {
+  const player = latest.player, same = list.fixed ? player?.favourites : player?.playlist === list.id;
+  if (first.id !== latest.playing || player?.paused || !same) await playSong(list, first);
+}
+
+function songTrack(list, songs, n, tracks) {
+  const s = songs[n];
+  const row = el("div", { className: `track${s.id === latest.playing ? " now" : ""}` });
+  const main = el("button", { className: "what", onclick: () => playSong(list, s) },
+    el("span", { className: "number", textContent: n + 1 }),
+    el("span", { className: "names" }, el("b", { textContent: s.title }), el("small", { textContent: s.artist })),
+    el("small", { textContent: length(s.seconds) }));
+  main.dataset.key = `song-${s.id}`;
+  row.song = s;
+  const like = heart(s.liked, () => likeSong(s.id));
+  like.dataset.key = like.dataset.heart = s.id;
+  if (list.fixed) {
+    row.append(main, like);
+    return row;
+  }
+  const move = async before => {
+    await api().move_in_playlist(list.id, s.id, before);
+    await listsChanged();
+  };
+  const grip = el("button", { className: "grip side", innerHTML: GRIP, title: t("Drag to move"),
+    ariaLabel: t("Move {name}: drag, or use the up and down arrows", { name: s.title }) });
+  grip.dataset.key = `grip-${s.id}`;
+  grip.onpointerdown = event => liftRow(event, row, tracks, move);
+  grip.onkeydown = event => {
+    const by = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+    if (!by) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (songs[n + by]) move(by < 0 ? songs[n - 1].id : songs[n + 2]?.id ?? null);
+  };
+  main.remove_ = async () => {  // Delete on the song, as in Downloads
+    await api().remove_from_playlist(list.id, s.id);
+    await listsChanged();
+  };
+  const drop = el("button", { className: "quiet drop side tip", innerHTML: icon(CROSS), ariaLabel: t("Remove from playlist"),
+    onclick: main.remove_ });
+  drop.dataset.key = `drop-${s.id}`;
+  row.append(grip, main, like, drop);
+  return row;
+}
+
+// how much the row in the hand leans: degrees at most, and how quickly it gets there
+const TILT = { most: 10, per: .45 };
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const within = (value, most) => Math.max(-most, Math.min(most, value));
+
+// A copy of the row is lifted and follows the pointer; the row itself stays in the list as the gap.
+function liftRow(event, row, tracks, move) {
+  if (event.button || carrying) return;
+  event.preventDefault();
+  carrying = true;
+  closeMenu();
+  const main = document.querySelector("main");
+  const from = row.getBoundingClientRect();
+  const was = row.nextElementSibling;
+  const ghost = row.cloneNode(true);
+  ghost.classList.add("ghost");
+  ghost.setAttribute("aria-hidden", "true");
+  Object.assign(ghost.style, { left: `${from.left}px`, top: `${from.top}px`, width: `${from.width}px`, height: `${from.height}px` });
+  tracks.after(ghost);
+  row.classList.add("gap");
+  document.body.classList.add("carrying");  // and `main` is what rows are measured from
+
+  let x = event.clientX, y = event.clientY;
+  const start = { x, y };
+  const pos = { x: 0, y: 0, lift: 0 };  // where the copy is: it trails the pointer a little
+  let frame;
+  const follow = () => {
+    const to = { x: within((x - start.x) * .25, 60), y: y - start.y };
+    const still = calm.matches, ease = still ? 1 : .28;
+    pos.x += (to.x - pos.x) * ease;
+    pos.y += (to.y - pos.y) * ease;
+    pos.lift += (1 - pos.lift) * ease;
+    const lagY = still ? 0 : to.y - pos.y, lagX = still ? 0 : to.x - pos.x, lift = still ? 0 : pos.lift;
+    ghost.style.transform = `perspective(900px) translate3d(${pos.x}px, ${pos.y}px, 0) `
+      + `rotateX(${within(-lagY * TILT.per, TILT.most) + lift * 4}deg) rotateY(${within(lagX * TILT.per, TILT.most / 3)}deg) `
+      + `rotateZ(${lift * -.6 + within(lagY * TILT.per * .05, 2)}deg) scale(${1 + lift * .035})`;
+    frame = requestAnimationFrame(follow);
+  };
+
+  // the others slide to make room: from where they were to where they are now
+  const place = () => {
+    const others = [...tracks.children].filter(n => n !== row);
+    // offsetTop, so a row still sliding does not change where it belongs
+    const next = others.find(n => y < n.offsetTop - main.scrollTop + main.getBoundingClientRect().top + n.offsetHeight / 2) ?? null;
+    if (row.nextElementSibling === next) return;
+    const before = new Map(others.map(n => [n, n.getBoundingClientRect().top]));
+    tracks.insertBefore(row, next);
+    [...tracks.children].forEach((n, i) => { n.querySelector(".number").textContent = i + 1; });
+    ghost.querySelector(".number").textContent = row.querySelector(".number").textContent;
+    if (calm.matches) return;
+    for (const node of others) {
+      const by = before.get(node) - node.getBoundingClientRect().top;
+      if (by) node.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { duration: 220, easing: "cubic-bezier(.2, .8, .3, 1)" });
+    }
+  };
+
+  const scrolling = setInterval(() => {
+    const box = main.getBoundingClientRect();
+    const by = y < box.top + 50 ? -10 : y > box.bottom - 50 ? 10 : 0;
+    if (by) { main.scrollTop += by; place(); }
+  }, 30);
+  const follows = e => { x = e.clientX; y = e.clientY; place(); };
+  const end = async e => {
+    clearInterval(scrolling);
+    cancelAnimationFrame(frame);
+    removeEventListener("pointermove", follows);
+    removeEventListener("pointerup", end);
+    removeEventListener("pointercancel", end);
+    const kept = e.type === "pointerup" && row.isConnected && row.nextElementSibling !== was;
+    if (!calm.matches && row.isConnected) {  // it comes down into its place, with a small settle
+      const land = row.getBoundingClientRect();
+      ghost.classList.add("landing");
+      const settle = ghost.animate([{ transform: ghost.style.transform },
+        { transform: `perspective(900px) translate3d(0, ${land.top - from.top}px, 0) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1)` }],
+        { duration: 260, easing: "cubic-bezier(.3, 1.35, .5, 1)", fill: "forwards" });
+      // a window that draws no frames never finishes it: the move is kept all the same
+      await Promise.race([settle.finished, new Promise(done => setTimeout(done, 400))]);
+    }
+    document.body.classList.remove("carrying");
+    carrying = false;
+    listsShown = "";  // the rows have moved: drawn again, moved or not
+    if (kept) await move(row.nextElementSibling?.song.id ?? null);
+    else if (history.at(-1) === playlistsScreen) await showPlaylists();
+  };
+  addEventListener("pointermove", follows);
+  addEventListener("pointerup", end);
+  addEventListener("pointercancel", end);
+  follow();
+}
+
 // `side`: the arrow keys pass it by, Tab reaches it
 function heart(on, onclick) {
   const node = el("button", { className: "quiet heart side tip", innerHTML: HEART, onclick });
@@ -351,7 +662,8 @@ function heldHeart(box) {
   return () => id && box.querySelector(`[data-heart="${id}"]`)?.focus();
 }
 
-const withHeart = (row, s) => el("div", { className: "song" }, row, songHeart(s.id, s.liked));
+// and the + that puts it in a playlist
+const withHeart = (row, s) => el("div", { className: "song" }, row, addButton(s.title, async () => [s.id]), songHeart(s.id, s.liked));
 
 // a song of the column beside the Library, or of the favourites
 function songRow(s, n, favourites, absent) {
@@ -483,11 +795,11 @@ async function showSheet(first = false) {
     $("sheet-list").replaceChildren(...list.songs.map((s, n) => {
       const now = s.id === latest.playing;
       const row = el("button", { className: `row${now ? " now" : ""}${now && !paused ? " playing" : ""}`,
-        onclick: () => play(s.id, list.favourites) },
+        onclick: () => play(s.id, list.favourites, list.playlist ?? undefined) },
         el("span", { className: "number", textContent: n + 1 }),
         el("span", { className: "what" },
           el("b", { textContent: s.title }),
-          el("small", { textContent: [list.favourites ? s.artist : "", length(s.seconds)].filter(Boolean).join("  \u00b7  ") })),
+          el("small", { textContent: [list.favourites || list.mixed ? s.artist : "", length(s.seconds)].filter(Boolean).join("  \u00b7  ") })),
         ...(now ? [stateMark(paused)] : []));
       row.dataset.song = n;
       return withHeart(row, s);
@@ -898,9 +1210,9 @@ const listen = (id, song, video) => button(`\u25b6\ufe0e ${t("Listen")}`, () => 
 const ICONS = { have: ["\u25b6\ufe0e", "Play"], phone: ["\ud83d\udcf1", "On your phone"] };
 const SONG = { waiting: "Waiting", unwanted: "Left out", missing: "Missing" };
 
-async function play(id, favourites) {
+async function play(id, favourites, playlist) {
   try {
-    await api().play(id, !!favourites);
+    await (playlist === undefined ? api().play(id, !!favourites) : api().play(id, false, playlist));
   } catch (error) {
     return say(t("Cannot play it: {error}", { error: error.message }));
   }
@@ -945,7 +1257,7 @@ function songs(id, of, replace = false) {
       if (s.state !== "have") return row;
       row.other_ = () => videos(id, s, of, true);
       return el("div", { className: "entry" }, row,
-        songHeart(s.id, s.liked), iconButton("\u21c4", t("Wrong song?"), row.other_));
+        addButton(s.title, async () => [s.id]), songHeart(s.id, s.liked), iconButton("\u21c4", t("Wrong song?"), row.other_));
     });
     $("content").replaceChildren(el("div", { className: "list" }, ...rows));
     say(todo.length ? [t("Songs to fix: {n}. Use the video found, choose another, or do without the song.", { n: todo.length }),
@@ -1045,7 +1357,8 @@ async function playAlbum({ artist, album, favourites }) {
   const first = songs.find(s => s.state === "have");
   if (!first) return say(t("No song of this album can be played."));
   // the same song may be playing as part of the other list
-  if (first.id !== latest.playing || latest.player?.paused || !!latest.player?.favourites !== !!favourites) await play(first.id, favourites);
+  const other = !!latest.player?.favourites !== !!favourites || latest.player?.playlist != null;
+  if (first.id !== latest.playing || latest.player?.paused || other) await play(first.id, favourites);
 }
 
 async function toComputer(pairs) {
@@ -1323,7 +1636,7 @@ async function library() {
       setHeart(like, r.liked);
       arrange();
     });
-    const node = el("div", { className: "album" }, card, start, like);
+    const node = el("div", { className: "album" }, card, start, addButton(r.album, () => albumSongs(r)), like);
     node.album = r;
     return node;
   });
@@ -1583,6 +1896,9 @@ function fill(s) {
   $("remove-sent").checked = s.remove_sent;
   $("favourites").checked = hearts = !!s.favourites;
   document.body.classList.toggle("hearts", hearts);
+  $("playlists").checked = listsOn = !!s.playlists;
+  $("go-playlists").hidden = !listsOn;
+  document.body.classList.toggle("lists-on", listsOn);
   $("side-column").checked = column = !!s.side_column;
   phoneSet = !!s.phone_host;
   started = s.started;
@@ -1818,12 +2134,15 @@ $("settings").onclose = async () => {
   const kept = chosen === "customize" ? theme : $("theme").value;  // the custom one is kept by its own Save
   const shade = appearance;
   const s = await busy(t("Saving..."), async () => {
-    const saved = await api().save_settings($("library-dir").value, $("host").value, $("small").checked, $("auto-copy").checked, $("language").value, kept, $("remove-sent").checked, $("favourites").checked, $("side-column").checked);
+    const saved = await api().save_settings($("library-dir").value, $("host").value, $("small").checked, $("auto-copy").checked, $("language").value, kept, $("remove-sent").checked, $("favourites").checked, $("side-column").checked, $("playlists").checked);
     await api().set_appearance(shade);
     return { ...saved, appearance: shade };
   });
   if (!s) { paint(theme); return fill(await api().settings()); }  // refused: what was there still counts
-  fill(s); redraw(); say(t("Saved.")); checkPhone();
+  fill(s);
+  if (!listsOn && tab === "playlists") showTab("library");  // turned off from its own screen
+  else redraw();
+  say(t("Saved.")); checkPhone();
   if (chosen === "customize") openLook();
 };
 
@@ -1857,6 +2176,7 @@ $("home").onclick = () => { if (!working) { showTab("search"); screen(home, { re
 $("go-search").onclick = () => openTab("search");
 $("go-library").onclick = () => openTab("library");
 $("go-downloads").onclick = () => openTab("downloads");
+$("go-playlists").onclick = () => openTab("playlists");
 $("go-settings").onclick = openSettings;
 $("back").onclick = back;
 

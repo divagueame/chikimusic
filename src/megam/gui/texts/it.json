@@ -274,5 +274,22 @@
  "Getting it ready...": "Preparazione...",
  "You have {version}. ChikiMusic downloads it, closes and opens again by itself.": "Hai la {version}. ChikiMusic la scarica, si chiude e si riapre da solo.",
  "Update": "Aggiorna",
- "the app could not be replaced": "non è stato possibile sostituire l'app"
+ "the app could not be replaced": "non è stato possibile sostituire l'app",
+ "Playlists": "Playlist",
+ "Playlists: your own lists of songs": "Playlist: le tue liste di brani",
+ "Add to playlist": "Aggiungi a una playlist",
+ "Add “{name}” to": "Aggiungi «{name}» a",
+ "+ New playlist…": "+ Nuova playlist…",
+ "New playlist": "Nuova playlist",
+ "Rename playlist": "Rinomina playlist",
+ "Rename": "Rinomina",
+ "Name": "Nome",
+ "Create": "Crea",
+ "Delete": "Elimina",
+ "Delete “{name}”?": "Eliminare «{name}»?",
+ "The songs stay on this computer. Only the list is deleted.": "I brani restano su questo computer. Viene eliminata solo la lista.",
+ "No songs yet. Use + on a song or an album in the Library.": "Ancora nessun brano. Usa + su un brano o un album della libreria.",
+ "Drag to move": "Trascina per spostare",
+ "Move {name}: drag, or use the up and down arrows": "Sposta {name}: trascina, o usa le frecce su e giù",
+ "Remove from playlist": "Togli dalla playlist"
 }

@@ -723,6 +723,50 @@ def test_favourite_songs_and_albums_are_kept_and_play_as_a_list(tmp_path, make_a
     assert again.favourite_songs() == []
 
 
+def test_playlists_keep_their_order_and_play_as_a_list(tmp_path, make_audio, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+    api, played, first, second = playing_two_songs(tmp_path, make_audio)
+    api._config = replace(api._config, playlists="yes")
+    assert api.create_playlist("  ") is None and api.playlists() == []
+    road = api.create_playlist(" Road ", [second])
+    calm = api.create_playlist("Calm")
+    assert api.add_to_playlist(road, [first, second, first]) == 1  # no song twice
+    assert [s["id"] for s in api.playlist_songs(road)] == [second, first]
+    assert [(p["name"], p["count"]) for p in api.playlists()] == [("Road", 2), ("Calm", 0)]
+    assert [p["colour"] for p in api.playlists()] == [0, 1]
+
+    api.play(first, False, road)  # playing already: it goes on, and the playlist follows it
+    assert len(played) == 1 and api.status()["player"]["playlist"] == road and not api.status()["player"]["paused"]
+    shown = api.playlist()
+    assert shown["album"] == "Road" and shown["mixed"] and [s["id"] for s in shown["songs"]] == [second, first]
+    api.move_in_playlist(road, first, second)  # the list playing follows the new order
+    assert [s["id"] for s in api.playlist()["songs"]] == [first, second] and len(played) == 1
+    api.skip(1)
+    assert api.status()["playing"] == second
+    api.move_in_playlist(road, first)  # to the end
+    api.remove_from_playlist(road, second)  # the song playing goes on
+    assert [s["id"] for s in api.playlist_songs(road)] == [first] and api.status()["playing"] == second
+    api.add_to_playlist(road, [second])
+
+    api.rename_playlist(road, "Trip")
+    api.rename_playlist(calm, " ")
+    api.quit_player()
+    again = Api(api._config)  # the window opens again
+    again._start_player = lambda *a: Process(*a)
+    assert [p["name"] for p in again.playlists()] == ["Trip", "Calm"]
+    assert again.status()["player"]["playlist"] == road and again.playlist()["album"] == "Trip"
+    off = Api(replace(api._config, playlists="no"))  # turned off: its album plays, nothing is lost
+    assert off.status()["player"]["playlist"] is None
+
+    again.delete_playlist(road)
+    assert again.status()["player"]["playlist"] is None and again.playlist()["album"] == "Trip"
+    assert [p["name"] for p in again.playlists()] == ["Calm"]
+    assert api._songs[0][4].is_file()  # only the list went
+    again.add_to_playlist(calm, [first, second])
+    api._songs[[s[0] for s in api._songs].index(first)][4].unlink()  # gone from the computer: not listed
+    assert [s["id"] for s in Api(api._config).playlist_songs(calm)] == [second]
+
+
 def sound(path, tone, silence):
     """A file with `tone` seconds of sound and `silence` seconds of nothing after it."""
     source = f"sine=frequency=440:duration={tone}" if tone else "anullsrc"

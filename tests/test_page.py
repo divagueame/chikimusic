@@ -352,7 +352,7 @@ def test_missing_songs_are_fixed_on_one_screen(drive):
         "Looking for / Good / Ana  ·  Uno / 1:00 / Found / Good live / Channel: Ana / ✓ The artist's own channel"
         " / ⚠\ufe0e 0:12 longer / ⚠\ufe0e Another version: live / 1:12 | ▶\ufe0e Listen,Use this one,Other videos,Do without it",
         "Looking for / Bad / Ana  ·  Uno / 1:00 / Found / Nothing good found. | Other videos,Do without it",
-        "1. Here / 1:00 | Add to favourites,Wrong song?","4. Out / 1:00 | Look for it again",
+        "1. Here / 1:00 | Add to playlist,Add to favourites,Wrong song?","4. Out / 1:00 | Look for it again",
         "Ana – Uno Do without the rest (1),Try again,Use the suggestions (1)",
         "listen [1,2,3] pick_video [1,2,3] do_without [1,[3],true]",
         "Good / Ana  ·  Uno / 1:00",
@@ -700,12 +700,97 @@ def test_hearts_and_the_column_are_off_until_chosen(drive):
         at("go-settings").click(); await wait(); note(at("favourites").checked, at("side-column").checked);
         at("favourites").checked = at("side-column").checked = true;
         at("settings").close("save"); await closed(); await wait();
-        note(calls.findLast(c => c.startsWith("save_settings")).endsWith("true,true,true]"));
+        note(calls.findLast(c => c.startsWith("save_settings")).endsWith("true,true,true,false]"));
         at("go-library").click(); await wait(); note(at("side").hidden, seen(one(".album .heart")), !!one(".card.favourites"));
     """, LIKES + """liked = [11]; let on = false;
         fake.settings = async () => ({ ...await plain(), favourites: on, side_column: on });
         fake.save_settings = async (...args) => { on = args[7] && args[8]; return fake.settings(); };""", WIDE) == [
         "true false false ", "Ana – Uno", "false false", "true", "false true true"]
+
+
+LISTS = SHELF + """
+    const bare = fake.settings; fake.settings = async () => ({ ...await bare(), playlists: true });
+    let lists = [{ id: 1, name: "Road", colour: 0, songs: [11, 21, 31] }];
+    const row = (id, n) => ({ id, number: n + 1, title: "T" + id, artist: "Ana", seconds: 60, state: "have", liked: false });
+    const find = id => lists.find(l => l.id === id);
+    fake.playlists = async () => lists.map(l => ({ id: l.id, name: l.name, colour: l.colour, count: l.songs.length, seconds: 60 * l.songs.length }));
+    fake.playlist_songs = async id => find(id).songs.map(row);
+    fake.create_playlist = async (name, songs) => { lists.push({ id: lists.length + 1, name, colour: 1, songs: [...songs] }); return lists.length; };
+    fake.rename_playlist = async (id, name) => { find(id).name = name; };
+    fake.delete_playlist = async id => { lists = lists.filter(l => l.id !== id); };
+    fake.add_to_playlist = async (id, songs) => { find(id).songs.push(...songs); };
+    fake.remove_from_playlist = async (id, song) => { find(id).songs = find(id).songs.filter(s => s !== song); };
+    fake.move_in_playlist = async (id, song, before) => { const songs = find(id).songs.filter(s => s !== song);
+        songs.splice(before === null ? songs.length : songs.indexOf(before), 0, song); find(id).songs = songs; };
+    const titles = () => [...document.querySelectorAll("#content .track:not(.ghost) b")].map(b => b.textContent).join();
+    const names = () => [...document.querySelectorAll(".lists b")].map(b => b.textContent).join();
+    const button = (box, text) => [...document.querySelectorAll(box + " button")].find(b => b.textContent.includes(text));
+    const ASKED = "dialog:not(#settings)";
+    const answer = name => { if (name !== undefined) one(ASKED + " input").value = name;
+        one(ASKED + " form").requestSubmit(one(ASKED + " button[value=yes]")); };"""
+
+
+def test_playlists_are_off_until_chosen(drive):
+    assert drive("""
+        const seen = node => !!node && getComputedStyle(node).display !== "none";
+        note(at("go-playlists").hidden);
+        at("go-library").click(); await wait(); note(seen(one(".album .add")));
+    """, SHELF) == ["true", "false"]
+
+
+def test_a_playlist_is_made_renamed_played_and_deleted(drive):
+    assert drive("""
+        at("go-playlists").click(); await wait(); note(names(), titles());
+        one(".track .what").click(); await wait(); note(calls.findLast(c => c.startsWith("play ")));
+        button(".lists", "New playlist").click(); answer("  Calm  "); await wait(); note(names(), "[" + titles() + "]");
+        button(".head", "Rename").click(); answer("Slow"); await wait(); note(names());
+        button(".head", "Delete").click(); button(ASKED, "Cancel").click(); await wait(); note(names());
+        button(".head", "Delete").click(); one(ASKED + " .danger").click(); await wait(); note(names(), titles());
+    """, LISTS) == ["Road,New playlist T11,T21,T31", "play [11,false,1]", "Road,Calm,New playlist []",
+                    "Road,Slow,New playlist", "Road,Slow,New playlist", "Road,New playlist T11,T21,T31"]
+
+
+def test_songs_of_a_playlist_are_moved_with_the_arrows_and_removed(drive):
+    assert drive("""
+        const grip = n => document.querySelectorAll(".grip")[n];
+        const key = async (node, name) => { node.focus(); press(name); await wait(); };
+        at("go-playlists").click(); await wait();
+        await key(grip(0), "ArrowDown"); note(titles(), document.activeElement.dataset.key);
+        await key(grip(2), "ArrowUp"); note(titles());
+        await key(grip(2), "ArrowDown"); note(titles());
+        one(".track .drop").click(); await wait(); note(titles(), one(".lists small").textContent);
+        await key(one(".track .what"), "Delete"); note(titles());
+    """, LISTS) == ["T21,T11,T31 grip-11", "T21,T31,T11", "T21,T31,T11", "T31,T11 2 songs", "T11"]
+
+
+def test_a_song_is_dragged_to_another_place(drive):
+    assert drive("""
+        at("go-playlists").click(); await wait();
+        const rows = document.querySelectorAll(".track");
+        const spot = (node, by) => { const r = node.getBoundingClientRect(); return { bubbles: true, clientX: r.left + 20, clientY: r.top + by }; };
+        const from = spot(rows[2], 10), to = spot(rows[0], 5);
+        rows[2].querySelector(".grip").dispatchEvent(new PointerEvent("pointerdown", from));
+        dispatchEvent(new PointerEvent("pointermove", to)); await wait();
+        note(titles(), !!one(".track.ghost"));
+        dispatchEvent(new PointerEvent("pointerup", to)); await wait(1500);
+        note(titles(), !!one(".track.ghost"), calls.findLast(c => c.startsWith("move_in_playlist")));
+    """, LISTS) == ["T31,T11,T21 true", "T31,T11,T21 false move_in_playlist [1,31,11]"]
+
+
+def test_the_plus_puts_songs_and_albums_in_a_playlist(drive):
+    assert drive("""
+        at("go-library").click(); await wait();
+        one(".album .add").click(); await wait(); note(one("#menu small").textContent, document.activeElement.textContent);
+        press("ArrowDown"); note(document.activeElement.textContent); press("Escape");
+        note(!!at("menu"), document.activeElement.classList.contains("add"));
+        one(".album .add").click(); await wait(); one("#menu button").click(); await wait();
+        note(calls.findLast(c => c.startsWith("add_to_playlist")), !!at("menu"));
+        one("#side-songs .add").click(); await wait(); button("#menu", "New playlist").click();
+        answer("Fresh"); await wait();
+        note(calls.findLast(c => c.startsWith("create_playlist")), at("heading").textContent);
+    """, LISTS + """const plain = fake.settings; fake.settings = async () => ({ ...await plain(), side_column: true });""", WIDE) == [
+        "Add \u201cUno\u201d to Road3", "+ New playlist\u2026", "false true",
+        "add_to_playlist [1,[11]] false", 'create_playlist ["Fresh",[11]] Library']
 
 
 def test_the_filter_does_not_mind_accents(drive):

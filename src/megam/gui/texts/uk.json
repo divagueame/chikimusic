@@ -274,5 +274,22 @@
  "Getting it ready...": "Підготовка...",
  "You have {version}. ChikiMusic downloads it, closes and opens again by itself.": "У вас {version}. ChikiMusic завантажить нову версію, закриється і відкриється сам.",
  "Update": "Оновити",
- "the app could not be replaced": "не вдалося замінити програму"
+ "the app could not be replaced": "не вдалося замінити програму",
+ "Playlists": "Плейлисти",
+ "Playlists: your own lists of songs": "Плейлисти: власні списки пісень",
+ "Add to playlist": "Додати до плейлиста",
+ "Add “{name}” to": "Додати «{name}» до",
+ "+ New playlist…": "+ Новий плейлист…",
+ "New playlist": "Новий плейлист",
+ "Rename playlist": "Перейменувати плейлист",
+ "Rename": "Перейменувати",
+ "Name": "Назва",
+ "Create": "Створити",
+ "Delete": "Видалити",
+ "Delete “{name}”?": "Видалити «{name}»?",
+ "The songs stay on this computer. Only the list is deleted.": "Пісні залишаться на цьому комп’ютері. Видаляється лише список.",
+ "No songs yet. Use + on a song or an album in the Library.": "Пісень ще немає. Натисніть + біля пісні чи альбому в бібліотеці.",
+ "Drag to move": "Перетягніть, щоб перемістити",
+ "Move {name}: drag, or use the up and down arrows": "Перемістити {name}: перетягніть або скористайтеся стрілками вгору й вниз",
+ "Remove from playlist": "Прибрати з плейлиста"
 }

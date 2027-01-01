@@ -61,6 +61,7 @@ SETTLED = 8  # seconds the phone answers before that: VLC has just been opened
 SOON = 2 * 60  # seconds until looking whether there is internet or room again
 _FULL = re.compile(r"No space left|not enough space|disk is full", re.I)  # as macOS, Windows and SQLite say it
 MODES = ("all", "one", "shuffle")  # what the play bar does after a song, in the order of its button
+PLAYLIST_COLOURS = 6  # as many as the page has; each list gets one by its number
 KEEP_EVERY = 5  # seconds of a song between notes of where it is
 
 
@@ -352,6 +353,9 @@ class Api:
         self._favourites_file = config.db_path.with_suffix(".favourites.json")
         self._favourites = {"songs": [], "albums": []}  # track ids, the last liked first; (artist, album)
         self._from_favourites, self._album_names = False, {}  # what plays is that list; each song's album
+        self._playlists_file = config.db_path.with_suffix(".playlists.json")
+        self._playlists: list[dict] = []  # {"id", "name", "colour", "songs": track ids in their order}
+        self._from_playlist, self._playlist_name = None, ""  # the playlist in the bar, and what it was called
         self._busy, self._cancel = threading.Lock(), threading.Event()
         self._metadata = None
         self._artists, self._albums = [], []  # the lists on screen
@@ -407,6 +411,10 @@ class Api:
             values = json.loads(self._favourites_file.read_text(encoding="utf-8"))
             self._favourites = {"songs": [int(i) for i in values["songs"]],
                                 "albums": [[str(artist), str(album)] for artist, album in values["albums"]]}
+        with suppress(OSError, ValueError, KeyError, TypeError):
+            values = json.loads(self._playlists_file.read_text(encoding="utf-8"))
+            self._playlists = [{"id": int(p["id"]), "name": str(p["name"]), "colour": int(p["colour"]),
+                                "songs": [int(i) for i in p["songs"]]} for p in values]
         last = None
         with suppress(OSError, ValueError, KeyError, TypeError):
             values = json.loads(self._player_file.read_text(encoding="utf-8"))
@@ -457,6 +465,9 @@ class Api:
                 track, point = random.choice(here), 0
             if self._config.favourites == "yes" and last and last.get("favourites") and track in self._favourites["songs"]:
                 self._take_favourites(track)
+            elif (self._config.playlists == "yes" and last and (playlist := self._playlist(last.get("playlist")))
+                    and track in playlist["songs"]):
+                self._take_playlist(track, playlist["id"])
             else:
                 self._take_album(track)
         except Exception:  # a database that will not open, a damaged note: an empty bar will do
@@ -539,6 +550,7 @@ class Api:
             "remove_sent": self._config.remove_sent == "yes",
             "favourites": self._config.favourites == "yes",
             "side_column": self._config.side_column == "yes",
+            "playlists": self._config.playlists == "yes",
             "ffmpeg": bool(shutil.which("ffmpeg")),
             "started": self._has_music(),
             "updates_itself": self._updater.place() is not None,
@@ -634,6 +646,7 @@ class Api:
         remove_sent: bool = True,
         favourites: bool = False,
         side_column: bool = False,
+        playlists: bool = False,
     ) -> dict:
         values = {
             "library_dir": library_dir.strip(),
@@ -643,6 +656,7 @@ class Api:
             "remove_sent": "yes" if remove_sent else "no",
             "favourites": "yes" if favourites else "",
             "side_column": "yes" if side_column else "",
+            "playlists": "yes" if playlists else "",
             "language": language if language in LANGUAGES else "",
             "theme": theme if theme in THEMES else "",
         }
@@ -659,6 +673,7 @@ class Api:
             remove_sent=values["remove_sent"],
             favourites=values["favourites"] or "no",
             side_column=values["side_column"] or "no",
+            playlists=values["playlists"] or "no",
             language=values["language"],
             theme=values["theme"],
         )
@@ -1476,12 +1491,16 @@ class Api:
         """(track, its album, its file) of the favourite songs on this computer, the last liked first."""
         with self._player_lock:
             liked = list(self._favourites["songs"])
-        if not liked:
+        return self._listed_tracks(liked)
+
+    def _listed_tracks(self, idents: list[int]) -> list[tuple]:
+        """(track, its album, its file) of those of these songs that are on this computer, in their order."""
+        if not idents:
             return []
         found = []
         with Store(self._config.db_path) as store:
             paths = {f.track_id: self._config.library_dir / f.path for f in store.files("mac")}
-            for ident in liked:
+            for ident in idents:
                 if ident in paths and paths[ident].is_file() and (album := store.album_of(ident)):
                     track = next(t for t in store.tracks(album.id) if t.id == ident)
                     found.append((track, album, paths[ident]))
@@ -1494,24 +1513,133 @@ class Api:
             for number, (track, album, _) in enumerate(self._favourite_tracks(), 1)
         ]
 
-    def play(self, track_id: int, favourites: bool = False) -> None:
-        """Play a song and go on through its album, or through the favourites; on the one playing,
+    # -- playlists --
+
+    def _playlist(self, ident) -> dict | None:
+        return next((p for p in self._playlists if p["id"] == ident), None)
+
+    def playlists(self) -> list[dict]:
+        """The lists, each with what of it is on this computer."""
+        with self._player_lock:
+            lists = [(p["id"], p["name"], p["colour"], list(p["songs"])) for p in self._playlists]
+        here = {track.id: track.duration or 0 for track, _, _ in
+                self._listed_tracks(list(dict.fromkeys(i for *_, songs in lists for i in songs)))}
+        return [{"id": ident, "name": name, "colour": colour, "count": sum(i in here for i in songs),
+                 "seconds": sum(here.get(i, 0) for i in songs)} for ident, name, colour, songs in lists]
+
+    def playlist_songs(self, ident: int) -> list[dict]:
+        with self._player_lock:
+            songs = list((self._playlist(ident) or {"songs": []})["songs"])
+            liked = set(self._favourites["songs"])
+        return [
+            {"id": track.id, "number": number, "title": track.title, "artist": album.artist.name,
+             "seconds": track.duration, "state": "have", "liked": track.id in liked}
+            for number, (track, album, _) in enumerate(self._listed_tracks(songs), 1)
+        ]
+
+    def create_playlist(self, name: str, track_ids: list[int] | None = None) -> int | None:
+        """A new list, with these songs; its number, or None without a name."""
+        if not (name := name.strip()):
+            return None
+        with self._player_lock:
+            used = [p["colour"] for p in self._playlists]
+            colour = min(range(PLAYLIST_COLOURS), key=used.count)  # the one worn least
+            ident = max((p["id"] for p in self._playlists), default=0) + 1
+            self._playlists.append({"id": ident, "name": name, "colour": colour,
+                                    "songs": list(dict.fromkeys(track_ids or []))})
+            _write(self._playlists_file, self._playlists)
+        return ident
+
+    def rename_playlist(self, ident: int, name: str) -> None:
+        with self._player_lock:
+            if (playlist := self._playlist(ident)) and name.strip():
+                playlist["name"] = name.strip()
+                if ident == self._from_playlist:
+                    self._playlist_name = playlist["name"]
+                _write(self._playlists_file, self._playlists)
+
+    def delete_playlist(self, ident: int) -> None:
+        """Only the list goes: its songs stay, and one playing from it goes on."""
+        with self._player_lock:
+            self._playlists = [p for p in self._playlists if p["id"] != ident]
+            if ident == self._from_playlist:
+                self._from_playlist = None  # its number may be given to another
+                self._keep_player()
+            _write(self._playlists_file, self._playlists)
+
+    def add_to_playlist(self, ident: int, track_ids: list[int]) -> int:
+        """Put these songs at the end, but those already there; how many went in."""
+        with self._player_lock:
+            if not (playlist := self._playlist(ident)):
+                return 0
+            new = [i for i in dict.fromkeys(track_ids) if i not in playlist["songs"]]
+            playlist["songs"] += new
+            self._playlist_changed(ident)
+        return len(new)
+
+    def remove_from_playlist(self, ident: int, track_id: int) -> None:
+        with self._player_lock:
+            if (playlist := self._playlist(ident)) and track_id in playlist["songs"]:
+                playlist["songs"].remove(track_id)
+                self._playlist_changed(ident)
+
+    def move_in_playlist(self, ident: int, track_id: int, before: int | None = None) -> None:
+        """Put the song before another, or at the end. Songs not on this computer keep their places."""
+        with self._player_lock:
+            if not (playlist := self._playlist(ident)) or track_id not in (songs := playlist["songs"]):
+                return
+            if before == track_id:
+                return
+            songs.remove(track_id)
+            songs.insert(songs.index(before) if before in songs else len(songs), track_id)
+            self._playlist_changed(ident)
+
+    def _playlist_changed(self, ident: int) -> None:
+        """Keep it; the list playing goes on in its new order, while the song playing is still in it."""
+        _write(self._playlists_file, self._playlists)
+        if ident != self._from_playlist or not self._songs:
+            return
+        playing = self._songs[self._at][0]
+        if any(track.id == playing for track, _, _ in self._listed_tracks(self._playlist(ident)["songs"])):
+            self._take_playlist(playing, ident)
+
+    # -- playing --
+
+    def play(self, track_id: int, favourites: bool = False, playlist: int | None = None) -> None:
+        """Play a song and go on through its album, the favourites or a playlist; on the one playing,
         pause or go on."""
-        take = self._take_favourites if favourites else self._take_album
+        def take():
+            if playlist is not None:
+                return self._take_playlist(track_id, playlist)
+            return (self._take_favourites if favourites else self._take_album)(track_id)
+
         with self._player_lock:
             if self._playing() != track_id:
-                self._start(take(track_id))
-            elif favourites == self._from_favourites:
+                self._start(take())
+            elif (favourites, playlist) == (self._from_favourites, self._from_playlist):
                 return self.pause()
             else:
-                take(track_id)  # the same song goes on, and another list follows it
+                take()  # the same song goes on, and another list follows it
                 if self._paused_at is not None or self._waiting is not None:
                     self.pause()
             self._keep_player()
 
     def _take_favourites(self, track_id: int) -> int:
         """Put the favourites in the play bar; where the song is among them."""
-        found = self._favourite_tracks()
+        at = self._take_list(track_id, self._favourite_tracks())
+        self._from_favourites, self._from_playlist, self._playlist_name = True, None, ""
+        return at
+
+    def _take_playlist(self, track_id: int, ident: int) -> int:
+        """Put a playlist in the play bar; where the song is in it."""
+        if not (playlist := self._playlist(ident)):
+            raise RuntimeError(self._t("that song is not on this computer"))
+        at = self._take_list(track_id, self._listed_tracks(playlist["songs"]))
+        self._from_favourites, self._from_playlist, self._playlist_name = False, ident, playlist["name"]
+        return at
+
+    def _take_list(self, track_id: int, found: list[tuple]) -> int:
+        """Songs of several albums in the play bar; where the one asked for is among them."""
         at = next((i for i, (track, _, _) in enumerate(found) if track.id == track_id), None)
         if at is None:
             raise RuntimeError(self._t("that song is not on this computer"))
@@ -1520,7 +1648,6 @@ class Api:
         self._songs = [(track.id, track.title, album.artist.name, audio_length(path) or track.duration, path)
                        for track, album, path in found]
         self._album_names = {track.id: album.title for track, album, _ in found}
-        self._from_favourites = True
         self._at, self._failed = at, 0
         self._reorder(at)
         return at
@@ -1541,6 +1668,7 @@ class Api:
         if at is None:
             raise RuntimeError(self._t("that song is not on this computer"))
         self._songs, self._from_favourites = songs, False
+        self._from_playlist, self._playlist_name = None, ""
         self._album_names = {song[0]: album.title for song in songs}
         self._art[match_key(album.artist.name), match_key(album.title)] = songs[at][4]
         self._at, self._failed = at, 0
@@ -1668,6 +1796,8 @@ class Api:
             self._kept_at = last["at"] if last else 0
             if last and self._from_favourites:
                 last["favourites"] = True
+            if last and self._from_playlist is not None:
+                last["playlist"] = self._from_playlist
             _write(self._player_file, {"mode": self._mode, "volume": self._volume, "last": last})
 
     def note_player(self) -> None:
@@ -1682,13 +1812,16 @@ class Api:
                 self._player_lock.release()
 
     def playlist(self) -> dict:
-        """The songs of the list playing: an album, or the favourites."""
+        """The songs of the list playing: an album, the favourites or a playlist."""
         with self._player_lock:
             liked = set(self._favourites["songs"])
             album = self._album_names[self._songs[0][0]] if self._songs else ""
             return {
-                "album": self._t("Favourites") if self._songs and self._from_favourites else album,
+                "album": self._t("Favourites") if self._songs and self._from_favourites
+                else self._songs and self._playlist_name or album,
                 "favourites": self._from_favourites,
+                "playlist": self._from_playlist,
+                "mixed": self._from_favourites or bool(self._playlist_name),  # each song names its artist
                 "songs": [{"id": i, "title": title, "artist": artist, "seconds": s, "liked": i in liked}
                           for i, title, artist, s, _ in self._songs],
             }
@@ -1738,6 +1871,7 @@ class Api:
                 "id": ident,
                 "liked": ident in self._favourites["songs"],
                 "favourites": self._from_favourites,
+                "playlist": self._from_playlist,
                 "title": title,
                 "artist": artist,
                 "album": self._album_names[ident],

@@ -40,6 +40,15 @@ _ASIDE = re.compile(
 )
 
 
+_ROMAN = {"ii": "2", "iii": "3", "iv": "4", "vi": "6", "vii": "7", "viii": "8", "ix": "9"}  # the others are letters too
+
+
+def _digits(key: str) -> str:
+    """Part II as part 2."""
+    key = re.sub(r"\b(part|pt|parte|partie|teil) i\b", r"\1 1", key)
+    return " ".join(_ROMAN.get(word, word) for word in key.split())
+
+
 @dataclass(frozen=True)
 class Pair:
     track: Track
@@ -79,7 +88,7 @@ def _score(track: Track, source: SourceTrack, artist: str, album: str) -> float:
     wanted, found, by = same_alphabet(
         _ASIDE.sub("", track.title) or track.title, _ASIDE.sub("", source.title) or source.title, artist
     )
-    found = f" {found} "
+    wanted, found = _digits(wanted), f" {_digits(found)} "
     bare = found.replace(f" {by} ", " ") if artist else found
     words = [w for w in bare.split() if w not in NOISE or w in wanted.split()]
     cleaned = " ".join(words)

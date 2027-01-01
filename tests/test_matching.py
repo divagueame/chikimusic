@@ -100,3 +100,19 @@ def test_the_name_of_the_artist_says_nothing_about_the_recording():
     source = SourceTrack("u", "Grupo Acústica - Luna", 200)
     assert match_tracks([Track("Luna", 1, duration=200)], [source], "Grupo Acústica", "Noche").pairs
     assert not match_tracks([Track("Luna", 1, duration=200)], [source], "Otros", "Noche").pairs
+
+
+def test_parts_numbered_in_roman_are_told_apart():
+    def taken(title, video, off=3):
+        return bool(match_tracks([Track(title, 1, duration=200)], [SourceTrack("u", video, 200 + off)]).pairs)
+
+    for title, video in [
+        ("Untouchable Part II", "Untouchable Part I"), ("Untouchable, Part I", "Untouchable, Part II"),
+        ("Henry VIII", "Henry VII"), ("Symphony No. 5: III. Scherzo", "Symphony No. 5: II. Scherzo"),
+    ]:
+        assert not taken(title, video), (title, video)
+    for title, video in [
+        ("Untouchable Part II", "Untouchable, Part 2"), ("Untouchable Part I", "Untouchable Part 1"),
+        ("Henry VIII", "Henry VIII (Official Video)"), ("I Feel You", "I Feel You"),
+    ]:
+        assert taken(title, video), (title, video)

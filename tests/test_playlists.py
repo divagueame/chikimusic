@@ -86,3 +86,21 @@ def test_an_album_of_other_recordings_is_not_taken_from_the_usual_ones():
     assert _of("A - Hits (Karaoke)", 0, "Hits") == 0  # said once, for all its songs
     # a live album that does not say so in its title, and the usual one
     assert _of("A - At the Prison (Live)", 1, "At the Prison") == 3 and _of("A - Hits (Live)", 6, "Hits") == 0
+
+
+def test_a_remastered_album_is_searched_by_its_usual_title():
+    asked, listed = [], []
+    album = Album(Artist("Kraftwerk"), "Autobahn (2009 Remaster)")
+    mixes = [Candidate(f"m{n}", '"Autobahn (2009 Remaster)" and others', "x") for n in range(6)]
+
+    class Source:
+        def search_playlists(self, query, limit):
+            asked.append(query)
+            return [*mixes, Candidate("whole", "Kraftwerk - Autobahn", "y")]
+
+        def with_tracks(self, candidate):
+            listed.append(candidate.url)
+            return candidate
+
+    rank_candidates(Source(), album, [Track("Autobahn", 1)])
+    assert asked == ["Kraftwerk Autobahn"] and listed[0] == "whole"

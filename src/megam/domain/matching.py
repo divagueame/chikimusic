@@ -44,6 +44,11 @@ _PART = "part|pt|parte|partie|teil|часть|частина"
 _ROMAN = {"ii": "2", "iii": "3", "iv": "4", "vi": "6", "vii": "7", "viii": "8", "ix": "9"}  # the others are letters too
 
 
+def plain(title: str) -> str:
+    """Without who else plays on it, or which pressing it is."""
+    return _ASIDE.sub("", title) or title
+
+
 def digits(text: str) -> str:
     """The key of a title, with Part II as part 2."""
     key = re.sub(rf"\b({_PART}) i\b", r"\1 1", match_key(text))
@@ -92,7 +97,7 @@ def doubtful(track: Track, source: SourceTrack, album: str, said: str = "") -> b
 def _score(track: Track, source: SourceTrack, artist: str, album: str) -> float:
     if versions(source.title) - versions(f"{track.title} {album} {artist}"):
         return 0
-    texts = _ASIDE.sub("", track.title) or track.title, _ASIDE.sub("", source.title) or source.title, artist
+    texts = plain(track.title), plain(source.title), artist
     wanted, found, by = same_alphabet(*map(digits, texts))
     found = f" {found} "
     bare = found.replace(f" {by} ", " ") if artist else found

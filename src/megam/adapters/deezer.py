@@ -72,6 +72,10 @@ def artist_photo(name: str, catalog=None, download=_download) -> bytes:
     return b""
 
 
+class _OverLimit(MetadataError):
+    pass
+
+
 class DeezerCatalog:
     def __init__(self, fetch=http_json, sleep=time.sleep):
         self._fetch, self._sleep = fetch, sleep
@@ -96,8 +100,10 @@ class DeezerCatalog:
     def _once(self, url: str) -> dict:
         """For what is only nice to have: the window waits, so no asking again."""
         status, body = self._fetch(url, _HEADERS)
-        if status != 200 or (body.get("error") or {}).get("code") == QUOTA:
-            raise MetadataError(f"Deezer: HTTP {status}, {body.get('error')}")
+        if (body.get("error") or {}).get("code") == QUOTA:
+            raise _OverLimit("Deezer is over its request limit")
+        if status != 200:
+            raise MetadataError(f"Deezer: HTTP {status}")
         return body
 
     def _list(self, path: str, **params) -> list[dict]:
@@ -163,21 +169,23 @@ class DeezerCatalog:
     def with_unlisted(self, artist: Artist, listed: list[Album]) -> list[Album]:
         """`listed`, which is what `albums` gave, and the known ones Deezer leaves out of it: of Nina Simone
         or Aretha Franklin, the main ones. Its search has them, under the same artist."""
-        have, lacking, refused = {match_key(without_brackets(a.title)) for a in listed}, {}, []
+        have, lacking, refused, more = {match_key(without_brackets(a.title)) for a in listed}, {}, [], []
 
-        def details(a: dict) -> Album | None:
-            if refused:  # the window waits: no asking again, and what came already will do
-                return None
+        def details(a: dict) -> None:
+            if refused:  # the window waits: what came already will do
+                return
             try:  # the search gives neither the year nor the fans
                 body = self._once(f"{API}album/{a['id']}")
-                return None if body.get("error") else _album(artist, body)
+                if not body.get("error"):
+                    more.append(_album(artist, body))
+                del lacking[match_key(without_brackets(a["title"]))]
             except MetadataError as error:
                 refused.append(error)
             except Exception as error:  # an odd one
                 log.warning("album %s: %s", a["id"], error)
 
         try:
-            body = self._once(f"{API}search/album?{urlencode({'q': artist.name, 'limit': 100})}")
+            body = self._get(f"{API}search/album?{urlencode({'q': artist.name, 'limit': 100})}")
             # the plain title first: an edition nobody knows is no reason to leave the album out
             for a in sorted(body.get("data", []), key=lambda a: bool(BRACKETS.search(a.get("title") or ""))):
                 key = match_key(without_brackets(a.get("title") or ""))
@@ -186,11 +194,17 @@ class DeezerCatalog:
                     lacking.setdefault(key, a)
         except Exception as error:  # the list will do
             log.warning("cannot search for albums of %s: %s", artist.name, error)
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            more = [a for a in pool.map(details, list(lacking.values())[:40]) if a and a.fans >= KNOWN]  # it takes 50 in 5 s
+        ask = list(lacking)[:40]  # it answers 50 in five seconds
+        for last in (False, True):
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                list(pool.map(details, [lacking[key] for key in ask if key in lacking]))
+            if last or not refused or not isinstance(refused[0], _OverLimit):
+                break
+            refused.clear()
+            self._sleep(5)
         if refused:
             log.warning("some albums of %s are not shown: %s", artist.name, refused[0])
-        return sorted([*listed, *more], key=_by_year)
+        return sorted([*listed, *(a for a in more if a.fans >= KNOWN)], key=_by_year)
 
     def tracks(self, album: Album) -> list[Track]:
         listed = [

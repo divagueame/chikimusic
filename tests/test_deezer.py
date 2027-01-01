@@ -240,9 +240,9 @@ def test_the_list_is_enough_when_the_search_fails():
     assert deezer.with_unlisted(listed[0].artist, listed) == listed
 
 
-def _leaving_out(rows, answer):
+def _leaving_out(rows, answer, waits=None):
     """A catalogue whose list is empty and whose search gives `rows`: (id, title)."""
-    asked = []
+    asked, waits = [], [] if waits is None else waits
 
     def fetch(url, headers):
         asked.append(url)
@@ -250,7 +250,6 @@ def _leaving_out(rows, answer):
             return 200, {"data": [{"id": i, "title": t, "record_type": "album", "artist": {"id": 1}} for i, t in rows]}
         return answer(int(url.rsplit("/", 1)[1]))
 
-    waits = []
     shown = DeezerCatalog(fetch, sleep=waits.append).with_unlisted(Artist("A", ref="dz:1"), [])
     return sorted(a.title for a in shown), len(asked), waits
 
@@ -267,10 +266,20 @@ def test_collections_are_not_what_was_left_out():
     assert _leaving_out(rows, album)[0] == ["Album 5"]
 
 
-def test_the_window_does_not_wait_for_a_catalogue_that_refuses():
-    for refusal in ((200, {"error": {"code": 4, "message": "Quota limit exceeded"}}), (500, {})):
-        shown, asked, waits = _leaving_out([(i, f"Album {i}") for i in range(1, 41)], lambda i: refusal)
-        assert shown == [] and asked <= 8 and waits == []
+def test_the_window_waits_once_for_a_catalogue_over_its_limit():
+    busy = (200, {"error": {"code": 4, "message": "Quota limit exceeded"}})
+    rows = [(i, f"Album {i}") for i in range(1, 41)]
+    for refusal, pauses in ((busy, [5]), ((500, {}), [])):
+        shown, asked, waits = _leaving_out(rows, lambda i: refusal)
+        assert shown == [] and asked <= 16 and waits == pauses
+    seen, waits = [], []
+
+    def after_ten(i):  # then it is over its limit, until some time has passed
+        seen.append(i)
+        return busy if len(seen) > 10 and not waits else (200, {"id": i, "title": f"Album {i}", "record_type": "album", "fans": 9000})
+
+    shown, *_ = _leaving_out(rows, after_ten, waits)
+    assert len(shown) == 40 and waits == [5]
 
 
 def test_a_famous_song_finds_its_artist_and_the_album_it_is_on():

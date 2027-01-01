@@ -19,7 +19,7 @@ _ELSEWHERE = {
     "live": r"\b(наживо|вживу|живьем|живьём|концерт)\b|(?<!ド)ライブ(?!ラ)", "remix": r"\b(remixes|remixed|rmx)\b|\bрем[іи]кс\b|リミックス",
     "karaoke": r"\bкараоке\b|カラオケ", "cover": r"\bкавер\b|カバー", "instrumental": r"\binstrumentals\b|\b[іи]нструментал\b",
     "acoustic": r"\b(acoustique|acustic[oa]|akustik|akustisch|акустик\w*|акустичн\w*)\b",
-    "sped up": r"\b(sped up|speed up|nightcore)\b", "slowed": r"\bslowed\b",
+    "demo": r"\b(demos|maquetas?|maquettes?|чернов\w*)\b", "sped up": r"\b(sped up|speed up|nightcore)\b", "slowed": r"\bslowed\b",
 }
 VOICELESS = {"instrumental", "karaoke"}
 _LIVE = re.compile(  # as `match_key` writes it

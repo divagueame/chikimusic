@@ -113,6 +113,9 @@ def test_parts_numbered_in_roman_are_told_apart():
         assert not taken(title, video), (title, video)
     for title, video in [
         ("Untouchable Part II", "Untouchable, Part 2"), ("Untouchable Part I", "Untouchable Part 1"),
-        ("Henry VIII", "Henry VIII (Official Video)"), ("I Feel You", "I Feel You"),
+        ("Часть II", "Часть 2"), ("Henry VIII", "Henry VIII (Official Video)"), ("I Feel You", "I Feel You"),
     ]:
         assert taken(title, video), (title, video)
+    assert not match_tracks([Track("Song, Part II", 1, duration=200)], [SourceTrack("u", "Song, Part I", 200)], "Кіно").pairs
+    (pair,) = match_tracks([Track("Thank You", 1, duration=200)], [SourceTrack("u", "Boyz II Men - Thank You", 200)], "Boyz II Men").pairs
+    assert pair.score == 1

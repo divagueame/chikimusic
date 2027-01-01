@@ -40,13 +40,20 @@ _ASIDE = re.compile(
 )
 
 
+_PART = "part|pt|parte|partie|teil|часть|частина"
 _ROMAN = {"ii": "2", "iii": "3", "iv": "4", "vi": "6", "vii": "7", "viii": "8", "ix": "9"}  # the others are letters too
 
 
-def _digits(key: str) -> str:
-    """Part II as part 2."""
-    key = re.sub(r"\b(part|pt|parte|partie|teil) i\b", r"\1 1", key)
+def digits(text: str) -> str:
+    """The key of a title, with Part II as part 2."""
+    key = re.sub(rf"\b({_PART}) i\b", r"\1 1", match_key(text))
     return " ".join(_ROMAN.get(word, word) for word in key.split())
+
+
+def other_part(title: str, other: str) -> bool:
+    """Both say which part they are, and it is not the same."""
+    one, two = (set(re.findall(rf"\b(?:{_PART}) (\d+)\b", digits(text))) for text in (title, other))
+    return bool(one and two and not one & two)
 
 
 @dataclass(frozen=True)
@@ -85,10 +92,9 @@ def doubtful(track: Track, source: SourceTrack, album: str, said: str = "") -> b
 def _score(track: Track, source: SourceTrack, artist: str, album: str) -> float:
     if versions(source.title) - versions(f"{track.title} {album} {artist}"):
         return 0
-    wanted, found, by = same_alphabet(
-        _ASIDE.sub("", track.title) or track.title, _ASIDE.sub("", source.title) or source.title, artist
-    )
-    wanted, found = _digits(wanted), f" {_digits(found)} "
+    texts = _ASIDE.sub("", track.title) or track.title, _ASIDE.sub("", source.title) or source.title, artist
+    wanted, found, by = same_alphabet(*map(digits, texts))
+    found = f" {found} "
     bare = found.replace(f" {by} ", " ") if artist else found
     words = [w for w in bare.split() if w not in NOISE or w in wanted.split()]
     cleaned = " ".join(words)

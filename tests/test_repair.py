@@ -199,3 +199,20 @@ def test_the_censored_one_is_not_taken_before_the_song():
                      video("Kanye West - All of the Lights", "RevollineumRadio", 300)])
     found = repair.closest(album, track, repair.find_song(source, album, track))
     assert found[0][0].channel == "RevollineumRadio"
+
+
+def test_another_part_is_not_good_enough():
+    album = Album(Artist("Pink Floyd"), "The Wall")
+
+    def taken(title, video):
+        found = Candidate("u", video, "Pink Floyd - Topic", (SourceTrack("u", video, 200),))
+        return bool(repair.good_enough(album, Track(title, 1, duration=200), [found]))
+
+    for title, video in [
+        ("Another Brick in the Wall, Part II", "Another Brick in the Wall, Part I"),
+        ("Another Brick in the Wall (Part 2)", "Another Brick in the Wall, Pt. 1"),
+        ("Another Brick in the Wall (Part 2)", "Another Brick in the Wall (Part III)"),
+    ]:
+        assert not taken(title, video), (title, video)
+    assert taken("Another Brick in the Wall (Part 2)", "Another Brick in the Wall, Pt. II")
+    assert taken("Another Brick in the Wall (Part 2)", "Another Brick in the Wall")

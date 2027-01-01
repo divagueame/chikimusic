@@ -871,6 +871,8 @@ def test_a_damaged_song_does_not_stop_the_play_bar(tmp_path, monkeypatch):
     monkeypatch.setattr(gui_api.subprocess, "Popen", lambda command: command)
     monkeypatch.setattr(gui_api, "_from", Mock(side_effect=subprocess.CalledProcessError(1, "ffmpeg")))
     assert gui_api.start_player(tmp_path / "bad.opus")[-1] == tmp_path / "bad.opus"  # `afplay` refuses it: on to the next
+    with pytest.raises(subprocess.CalledProcessError):  # or it would start again, and the bar say otherwise
+        gui_api.start_player(tmp_path / "good.m4a", 60)
 
 
 def test_a_broken_downloader_says_why_and_everything_can_be_tried_again(tmp_path, make_audio):

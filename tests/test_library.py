@@ -184,7 +184,10 @@ def test_albums_named_with_a_symbol_are_not_mixed_up(tmp_path):
             album = store.save_album(Album(artist, title))
             (music / f"{title[0]}.m4a").write_bytes(b"song")
             store.add_file("mac", f"{title[0]}.m4a", track_id=store.save_track(album.id, Track("One", 1)).id)
-        store._write("UPDATE album SET match_key = 'deluxe'")  # as the versions before wrote it
+        band = store.save_artist(Artist("!!! (Chk Chk Chk)"))
+        store._write("UPDATE album SET match_key = 'deluxe'")  # as the versions before wrote them
+        store._write("UPDATE artist SET match_key = 'chk chk chk' WHERE id = ?", band.id)
+        assert store.find_artists("!!! (Chk Chk Chk)") == [band]
         assert [h.album for h in library.holdings(store)] == ["- (Deluxe)", "÷ (Deluxe)"]
         assert [a.title for a in store.find_albums(artist.id, "÷ (Deluxe)")] == ["÷ (Deluxe)"]
         assert store.album_locations(Album(artist, "= (Deluxe)")) == (set(), set())

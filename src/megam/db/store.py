@@ -245,12 +245,12 @@ class Store:
         ]
 
     def find_artists(self, name: str) -> list[Artist]:
-        return self._artists("match_key = ?", match_key(name))
+        # not by the key in the row: an older version may have written it by other rules
+        return [a for a in self._artists("1") if match_key(a.name) == match_key(name)]
 
     def find_albums(self, artist_id: int, title: str | None = None) -> list[Album]:
         if title is None:
             return self._albums("artist_id = ?", artist_id)
-        # not the key in the row: an older version may have written it by other rules
         return [a for a in self._albums("artist_id = ?", artist_id) if match_key(a.title) == match_key(title)]
 
     def tracks(self, album_id: int) -> list[Track]:

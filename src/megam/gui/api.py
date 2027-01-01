@@ -118,9 +118,11 @@ def _sound_end(path: Path) -> float | None:
 def start_player(path: Path, start: float = 0, volume: float = 1) -> subprocess.Popen | None:
     """The Mac plays it itself; Windows gets `PagePlayer` from the window; elsewhere the usual app."""
     if sys.platform == "darwin":
-        if start or path.suffix.lower() in _NOT_FOR_AFPLAY:
+        if path.suffix.lower() in _NOT_FOR_AFPLAY:
             with suppress(OSError, subprocess.SubprocessError):  # damaged: `afplay` refuses it, and the next one plays
                 path = _from(path, start)
+        elif start:
+            path = _from(path, start)
         return subprocess.Popen(["afplay", "-v", str(volume), path])
     open_in_file_manager(path)  # shortcut: no Stop button there
     return None

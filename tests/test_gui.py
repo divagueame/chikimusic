@@ -9,6 +9,7 @@ from contextlib import closing, suppress
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -851,6 +852,27 @@ def test_starting_in_the_middle_plays_a_cut_of_the_song(tmp_path, make_audio, mo
     song = make_audio("song.m4a")
     cut = gui_api._from(song, 0.1)
     assert cut != song and cut.stat().st_size > 0 and song.exists()
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="only the Mac's player needs it")
+@pytest.mark.parametrize("name", ["song.opus", "song.ogg", "song.m4a"])
+def test_the_mac_gets_every_song_in_a_form_it_can_play(tmp_path, make_audio, monkeypatch, name):
+    monkeypatch.setattr(gui_api.tempfile, "tempdir", str(tmp_path / "temp"))
+    (tmp_path / "temp").mkdir()
+    for start in (0, 0.1):
+        player = gui_api.start_player(make_audio(name), start, 0)
+        player.kill()
+        player.wait()
+        subprocess.run(["afinfo", player.args[-1]], check=True, capture_output=True)  # opens what `afplay` does
+
+
+def test_a_damaged_song_does_not_stop_the_play_bar(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(gui_api.subprocess, "Popen", lambda command: command)
+    monkeypatch.setattr(gui_api, "_from", Mock(side_effect=subprocess.CalledProcessError(1, "ffmpeg")))
+    assert gui_api.start_player(tmp_path / "bad.opus")[-1] == tmp_path / "bad.opus"  # `afplay` refuses it: on to the next
+    with pytest.raises(subprocess.CalledProcessError):  # or it would start again, and the bar say otherwise
+        gui_api.start_player(tmp_path / "good.m4a", 60)
 
 
 def test_a_broken_downloader_says_why_and_everything_can_be_tried_again(tmp_path, make_audio):

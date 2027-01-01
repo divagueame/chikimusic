@@ -245,12 +245,13 @@ class Store:
         ]
 
     def find_artists(self, name: str) -> list[Artist]:
-        return self._artists("match_key = ?", match_key(name))
+        # not by the key in the row: an older version may have written it by other rules
+        return [a for a in self._artists("1") if match_key(a.name) == match_key(name)]
 
     def find_albums(self, artist_id: int, title: str | None = None) -> list[Album]:
         if title is None:
             return self._albums("artist_id = ?", artist_id)
-        return self._albums("artist_id = ? AND match_key = ?", artist_id, match_key(title))
+        return [a for a in self._albums("artist_id = ?", artist_id) if match_key(a.title) == match_key(title)]
 
     def tracks(self, album_id: int) -> list[Track]:
         rows = self._rows("SELECT * FROM track WHERE album_id = ? ORDER BY disc, number", album_id)
@@ -278,7 +279,7 @@ class Store:
     def albums_locations(self, albums: list[Album]) -> list[tuple[set[str], set[str]]]:
         """`album_locations` of each; the files are looked through once."""
         rows = self._rows(
-            "SELECT DISTINCT f.location, al.mbid, al.match_key AS album, ar.match_key AS artist"
+            "SELECT DISTINCT f.location, al.mbid, al.title AS album, ar.name AS artist"
             " FROM file f JOIN track t ON t.id = f.track_id JOIN album al ON al.id = t.album_id"
             " JOIN artist ar ON ar.id = al.artist_id WHERE f.deleted_at IS NULL"
         )
@@ -295,7 +296,7 @@ class Store:
             maybe = {
                 r["location"]
                 for r in rows
-                if (r["album"], r["artist"]) == keys and (not r["mbid"] or not album.mbid)
+                if (match_key(r["album"]), match_key(r["artist"])) == keys and (not r["mbid"] or not album.mbid)
             }
             if keys in on_phone:
                 maybe.add("phone")

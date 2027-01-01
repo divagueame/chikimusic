@@ -35,7 +35,10 @@ def resolve_artist(metadata: MetadataProvider, name: str, mbid: str | None = Non
 def albums_with_ownership(
     metadata: MetadataProvider, store: Store, artist: Artist
 ) -> list[OwnedAlbum]:
-    return with_ownership(store, metadata.albums(artist))
+    albums = metadata.albums(artist)
+    if hasattr(metadata, "with_unlisted"):
+        albums = metadata.with_unlisted(artist, albums)
+    return with_ownership(store, albums)
 
 
 def with_ownership(store: Store, albums: list[Album]) -> list[OwnedAlbum]:

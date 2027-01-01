@@ -31,10 +31,11 @@ CLOSE = 0.8  # title and length near enough to take without asking
 # who else plays on it, or which pressing: catalogues and videos rarely say it alike
 _ASIDE = re.compile(
     r"\s*[\(\[](feat|ft|featuring|with)\b[^\)\]]*[\)\]]"
-    r"|\s*[\(\[][^\)\]]*remaster[^\)\]]*[\)\]]"
+    r"|\s*[\(\[][^\)\]]*r[ei]master[^\)\]]*[\)\]]"
     r"|\s*[\(\[]((album|studio) version|version (album|studio)|explicit)\b(?![^\)\]]*\b(edited|clean|edit|mix|remix|dub|live|instrumental|acoustic)\b)[^\)\]]*[\)\]]"
     r"|\s*[\(\[]from\s[^\)\]]*(soundtrack|motion picture)[^\)\]]*[\)\]]"
-    r"|\s-\s(\d{4}\s)?remaster(ed)?(\s\d{4})?$"
+    r"|\s-\s(\d{4}\s)?(digital(ly)?\s)?r[ei]master\w*(\sversion)?(\s(en\s)?\d{4})?$"
+    r"|\s(\d{4}\s)?(digital(ly)?\s)?r[ei]master(ed|izad[oa]|is[ée]e?|izzat[oa])(\sversion)?(\s(en\s)?\d{4})?$"
     r"|\s(feat|ft)\.\s.*$",
     re.I,
 )
@@ -42,6 +43,12 @@ _ASIDE = re.compile(
 
 _PART = "part|pt|parte|partie|teil|часть|частина"
 _ROMAN = {"ii": "2", "iii": "3", "iv": "4", "vi": "6", "vii": "7", "viii": "8", "ix": "9"}  # the others are letters too
+
+
+def plain(title: str) -> str:
+    """An album's, without which pressing it is; whole if that would hide that it is live, say."""
+    bare = _ASIDE.sub("", title)
+    return bare if bare and versions(bare) == versions(title) else title
 
 
 def digits(text: str) -> str:

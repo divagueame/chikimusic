@@ -61,6 +61,7 @@ SETTLED = 8  # seconds the phone answers before that: VLC has just been opened
 SOON = 2 * 60  # seconds until looking whether there is internet or room again
 _FULL = re.compile(r"No space left|not enough space|disk is full", re.I)  # as macOS, Windows and SQLite say it
 MODES = ("all", "one", "shuffle")  # what the play bar does after a song, in the order of its button
+_NOT_FOR_AFPLAY = (".opus", ".ogg")
 KEEP_EVERY = 5  # seconds of a song between notes of where it is
 
 
@@ -87,9 +88,10 @@ def open_in_file_manager(path: Path) -> None:
 
 
 def _from(path: Path, seconds: float) -> Path:
-    """The rest of a song as a file of its own: `afplay` cannot start in the middle."""
-    cut = Path(tempfile.gettempdir()) / f"megam-from-here{path.suffix}"
-    command = ["ffmpeg", "-v", "error", "-y", "-ss", str(seconds), "-i", path, "-map", "0:a", "-c", "copy", cut]
+    """The rest of a song as a file of its own: `afplay` cannot start in the middle, nor open Opus or Ogg."""
+    suffix, codec = (".flac", "flac") if path.suffix.lower() in _NOT_FOR_AFPLAY else (path.suffix, "copy")
+    cut = Path(tempfile.gettempdir()) / f"megam-from-here{suffix}"
+    command = ["ffmpeg", "-v", "error", "-y", "-ss", str(seconds), "-i", path, "-map", "0:a", "-c", codec, cut]
     subprocess.run(command, check=True, capture_output=True, timeout=30)
     return cut
 
@@ -116,7 +118,10 @@ def _sound_end(path: Path) -> float | None:
 def start_player(path: Path, start: float = 0, volume: float = 1) -> subprocess.Popen | None:
     """The Mac plays it itself; Windows gets `PagePlayer` from the window; elsewhere the usual app."""
     if sys.platform == "darwin":
-        return subprocess.Popen(["afplay", "-v", str(volume), _from(path, start) if start else path])
+        if start or path.suffix.lower() in _NOT_FOR_AFPLAY:
+            with suppress(OSError, subprocess.SubprocessError):  # damaged: `afplay` refuses it, and the next one plays
+                path = _from(path, start)
+        return subprocess.Popen(["afplay", "-v", str(volume), path])
     open_in_file_manager(path)  # shortcut: no Stop button there
     return None
 

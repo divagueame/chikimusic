@@ -2725,6 +2725,8 @@ def _search(tmp_path, make_audio, text, artists, of_album):
     ("Junip", [("Junip", 9000), ("Other", 9), ("JUNIP", 2000), ("junip", 3)], ["K1"],
      ["Junip", "JUNIP", "K1", "Other", "junip"]),
     ("low", [("Flow", 10**6), ("Low", 23099)], ["David Bowie"], ["Low", "David Bowie", "Flow"]),
+    # typed in their own script, they come before songs called so
+    ("방탄소년단", [("BTS", 10**6), ("Supreme Boi", 121)], ["K9theGr8"], ["BTS", "K9theGr8", "Supreme Boi"]),
 ])
 def test_what_the_search_puts_first(tmp_path, make_audio, text, artists, of_album, shown):
     assert _search(tmp_path, make_audio, text, {text: artists}, of_album)[0] == shown

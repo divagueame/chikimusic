@@ -1250,6 +1250,25 @@ async function play(id, favourites, playlist) {
 
 // an album of the queue: what it holds, and what can be done about each song
 function songs(id, of, replace = false) {
+  const cover = art(of.artist, of.album);  // one for the screen's life, or it would blink at each change
+
+  // the cover, and what can be done with the whole album
+  const about = found => {
+    cover.show();
+    const here = found.filter(s => s.state === "have");
+    const seconds = found.reduce((sum, s) => sum + (s.seconds || 0), 0);
+    const play = el("button", { className: "primary side", textContent: `\u25b6\ufe0e ${t("Play")}`, onclick: () => playFirst(found) });
+    const add = addButton(of.album, async () => here.map(s => s.id));
+    play.dataset.about = "play";
+    add.dataset.about = "add";
+    return el("div", { id: "about" }, cover,
+      el("h2", { textContent: of.album }),
+      el("small", { textContent: of.artist }),
+      found.length ? el("small", { textContent: [songCount(found.length),
+        seconds ? `${Math.max(1, Math.round(seconds / 60))} min` : ""].filter(Boolean).join("  \u00b7  ") }) : null,
+      here.length ? el("div", { className: "buttons" }, play, add) : null);
+  };
+
   const show = async (first = false) => {
     const found = await api().songs(id);
     if (history.at(-1) !== draw) return;
@@ -1288,7 +1307,10 @@ function songs(id, of, replace = false) {
       return el("div", { className: "entry" }, row,
         addButton(s.title, async () => [s.id]), songHeart(s.id, s.liked), iconButton("\u21c4", t("Wrong song?"), row.other_));
     });
-    $("content").replaceChildren(el("div", { className: "list" }, ...rows));
+    const held = $("content").contains(document.activeElement) && document.activeElement.dataset.about;
+    $("content").className = "album-page";
+    $("content").replaceChildren(about(found), el("div", { className: "list" }, ...rows));
+    if (held) $("content").querySelector(`[data-about="${held}"]`)?.focus();
     say(todo.length ? [t("Songs to fix: {n}. Use the video found, choose another, or do without the song.", { n: todo.length }),
       item?.error ? t("(download failed: {error})", { error: item.error }) : ""].filter(Boolean).join(" ")
       : item?.note || (rows.length ? "" : t("Still looking for the songs.")));
@@ -1382,7 +1404,11 @@ async function openSongs({ artist, album }) {
 
 async function playAlbum({ artist, album, favourites }) {
   const id = favourites ? null : await api().open_album(artist, album);
-  const songs = favourites ? await api().favourite_songs() : id === null ? [] : await api().songs(id);
+  await playFirst(favourites ? await api().favourite_songs() : id === null ? [] : await api().songs(id), favourites);
+}
+
+// from the first of these songs that is here
+async function playFirst(songs, favourites) {
   const first = songs.find(s => s.state === "have");
   if (!first) return say(t("No song of this album can be played."));
   // the same song may be playing as part of the other list

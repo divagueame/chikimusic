@@ -101,7 +101,8 @@ The window speaks English, Spanish, German, French, Italian and Ukrainian: the c
 or the one chosen in Settings. A new one is a file in `gui/texts/` and a line in `gui/i18n.py`.
 
 Library is for listening: the albums on this computer, with covers (from Deezer where the files have none of their own), and above them a line of artists to show
-only one's albums. Click one for its songs, ▶ to play it. Three things are off until chosen in Settings. On a
+only one's albums. Click one for its songs (with its cover and a Play button), ▶ to play it. Three icons in
+the play bar switch between the bar alone, the column beside the Library and the whole window. Three things are off until chosen in Settings. On a
 wide window, a column beside the albums can hold the player and the songs of the album you click ("Album
 details" opens its full list, where songs can be fixed). And there can be favourites: a heart on a song
 makes it a favourite (the play bar has one too): the favourites are the first album of the Library, the last

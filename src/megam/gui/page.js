@@ -1434,11 +1434,12 @@ async function phoneScreen() {
   const picked = side => [...selected].filter(k => k[0] === side).map(k => rows[k.slice(1)]);
   const update = () => {
     // what the phone has already can only leave the computer
-    const up = picked("c").filter(r => r.both < r.computer), down = picked("p");
-    const sent = picked("c").filter(r => r.both >= r.computer && matches(r));  // nothing out of sight is removed
-    if (latest.copy.running) return actions(button(t("Stop copying"), cancel));
+    const { running, to } = latest.copy;  // more can follow the copy that runs
+    const up = running && to !== "phone" ? [] : picked("c").filter(r => r.both < r.computer);
+    const down = running && to !== "computer" ? [] : picked("p");
+    const sent = running ? [] : picked("c").filter(r => r.both >= r.computer && matches(r));  // nothing out of sight is removed
     actions(
-      bringFilesBack(),
+      running ? button(t("Stop copying"), cancel) : bringFilesBack(),
       up.length ? el("small", { className: "estimate", textContent: after() }) : null,
       down.length ? button(weigh(t("\u2190 Copy {n} to computer", { n: down.length }), down, "phone_size"), () => toComputer(down.map(pair)), !up.length) : null,
       sent.length ? button(t("Remove {n} from computer", { n: sent.length }), () => removeFiles(sent, true)) : null,

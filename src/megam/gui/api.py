@@ -366,7 +366,8 @@ class Api:
         self._phone_busy = threading.Lock()
         self._copier: threading.Thread | None = None
         self._joining = threading.RLock()  # guards what is left to copy
-        self._taking: tuple | None = None  # (to, keep, albums) of the copy that runs, while more can join it
+        self._taking: tuple | None = None  # (to, keep, phone) of the copy that runs, while more can join it
+        self._ahead: list = []  # the albums whose turn has not come
         self._copy_status = {"running": False, "text": "", "done": 0, "total": 0, "result": None}
         self._status = {}
         self._report()
@@ -959,17 +960,15 @@ class Api:
         return True
 
     def _copy_when_done(self, item: Item) -> None:
-        """Downloads wait for it, so the phone gets one album at a time."""
+        """It goes on by itself, and those that are ready meanwhile follow it."""
         config = self._config
         if config.auto_copy != "yes" or not config.phone_host or not (item.got or item.resumed) or not item.saved:
             return
         if self._unfinished["pairs"] and (self._unfinished["to"], self._unfinished["keep"]) != ("phone", config.remove_sent != "yes"):
             return  # it would take the place of that one
-        pairs, keep = [[item.saved.artist.name, item.saved.title]], config.remove_sent != "yes"
-        if item.cancel.is_set() or self._joins("phone", pairs, keep) or not self._phone_busy.acquire(blocking=False):
-            return  # if it did not join, it stays on the computer, for the Library to copy later
-        self._cancel.clear()
-        self._upload(pairs, keep)
+        if not item.cancel.is_set():
+            with suppress(RuntimeError):  # busy: it stays on the computer, for the Library to copy later
+                self.to_phone([[item.saved.artist.name, item.saved.title]])
 
     def _wait_out_the_block(self, item: Item) -> None:
         self._resume.clear()
@@ -1954,17 +1953,17 @@ class Api:
         gone = isinstance(error, DeviceError) and error.__cause__ and not isinstance(error.__cause__, urllib.error.HTTPError)
         return self._t(PHONE_GONE) if gone else str(error)
 
-    def _copy(self, pairs: list, one) -> dict:
-        """Run `one(store, device, artist, album, progress)` for each album."""
+    def _copy(self, one) -> dict:
+        """Run `one(store, device, artist, album, progress)` for each album ahead."""
         device = self._make_device(self._config)
         copied, failed = 0, []
         with Store(self._config.db_path) as store:
             number = 0
-            while pair := self._next_to_copy(pairs, number):
+            while pair := self._next_to_copy():
                 number += 1
                 artist, album = pair
                 label = f"{artist} - {album}"
-                self._copy_status |= {"album": number, "albums": len(pairs)}
+                self._copy_status |= {"album": number, "albums": number + len(self._ahead)}
 
                 def progress(done, total, label=label):
                     self._copy_status |= {"text": label, "done": done, "total": total}
@@ -1981,7 +1980,9 @@ class Api:
                     failed.append(self._t(PHONE_GONE))  # its songs are tried again, so not one by one
                     break
                 failed += [f"{name}: {reason}" for name, reason in report.kept]
-                self._done_with([pair])
+                with self._joining:
+                    if pair not in self._ahead:
+                        self._done_with([pair])
                 self._resumes = 0
         return {"copied": copied, "failed": failed}
 
@@ -1994,22 +1995,23 @@ class Api:
             old = self._unfinished
             self._remember(old["to"], [p for p in old["pairs"] if p not in pairs], old["keep"])
 
-    def _next_to_copy(self, pairs: list, number: int) -> list | None:
+    def _next_to_copy(self) -> list | None:
         with self._joining:
-            if number < len(pairs) and not self._cancel.is_set():
-                return pairs[number]
+            if self._ahead and not self._cancel.is_set():
+                return self._ahead.pop(0)
             self._taking = None  # too late to join
 
     def _joins(self, to: str, pairs: list, keep: bool) -> bool:
         """Whether the copy that runs takes these too, after its own."""
         with self._joining:
-            if not self._taking or self._taking[:2] != (to, keep) or self._cancel.is_set():
+            if self._taking != (to, keep, self._config.phone_host) or self._cancel.is_set():
                 return False
-            running, left = self._taking[2], self._unfinished["pairs"]
-            new = [p for p in pairs if p not in running or p not in left]
+            # the one being copied has another turn: it may have got songs since its copy began
+            new, left = [p for p in pairs if p not in self._ahead], self._unfinished["pairs"]
             self._remember(to, [*left, *(p for p in new if p not in left)], keep)
-            running += new
-            self._copy_status |= {"albums": len(running)}
+            self._ahead += new
+            if "albums" in self._copy_status:
+                self._copy_status["albums"] += len(new)
             return True
 
     def resume_copy(self) -> None:
@@ -2061,12 +2063,12 @@ class Api:
                              "done": 0, "total": 0, "result": None}
         try:
             with self._joining:
-                old, pairs = self._unfinished, list(pairs)  # of the same kind: still to be continued after this one
+                old = self._unfinished  # of the same kind: still to be continued after this one
                 rest = [p for p in old["pairs"] if p not in pairs] if (old["to"], old["keep"]) == (to, keep) else []
                 self._remember(to, [*pairs, *rest], keep)
-                self._taking = to, keep, pairs
+                self._taking, self._ahead = (to, keep, self._config.phone_host), list(pairs)
             with awake():
-                result = self._copy(pairs, one)
+                result = self._copy(one)
             if self._cancel.is_set():  # stopped on purpose, so nothing is to start again by itself
                 self.forget_copy()
         except Exception as error:

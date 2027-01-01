@@ -53,6 +53,7 @@ _COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
 _JPEG = "data:image/jpeg;base64,"  # how the page hands over a background picture, and gets it back
 BLUR, VEIL = (0, 20, 3), (30, 95, 70)  # of the picture: least, most, and at first
 PAUSE = 30 * 60  # seconds to leave YouTube alone once it refuses
+_OTHER_SCRIPT = re.compile(r"[^\W\d_\u0000-\u024f\u1e00-\u1eff]")  # a letter that is not Latin
 FAMOUS = 100_000  # fans: who types this name means them, not an album called the same
 PHONE_GONE = "Phone not reachable: open VLC and turn on WiFi Sharing"
 RESUMES = 3  # times a copy cut short goes on by itself without an album getting there
@@ -685,6 +686,8 @@ class Api:
                 known = self._metadata.artists_of_album(text)
                 # the search itself puts the artist of a famous album before a small band called the same
                 famous = [a for a in known if a.ref == found[0].ref] if found and found[0] not in called else []
+                if _OTHER_SCRIPT.search(text):  # BTS, typed in Korean
+                    called += [a for a in found if a.fans >= 1000 and not _OTHER_SCRIPT.search(a.name)]
                 called = famous + called + known
         first: dict = {}
         for artist in called + found:

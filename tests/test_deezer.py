@@ -147,7 +147,7 @@ def test_artists_by_the_name_of_an_album():
         hit(2, "Some Band", "A tribute to Abbey Road"),  # not what was typed
         hit(1, "The Beatles", "Abbey Road (Super Deluxe Edition)"),
         hit(5080, "Various Artists", "Beatles Abbey Road"),
-    ]})
+    ]}, {"data": []})
     [artist] = deezer.artists_of_album("beatles abbey road")
     assert (artist.name, artist.ref, artist.picture, artist.disambiguation) == (
         "The Beatles", "dz:1", "p1", "Abbey Road (Remastered)")
@@ -240,9 +240,9 @@ def test_the_list_is_enough_when_the_search_fails():
     assert deezer.with_unlisted(listed[0].artist, listed) == listed
 
 
-def _leaving_out(rows, answer):
+def _leaving_out(rows, answer, waits=None):
     """A catalogue whose list is empty and whose search gives `rows`: (id, title)."""
-    asked = []
+    asked, waits = [], [] if waits is None else waits
 
     def fetch(url, headers):
         asked.append(url)
@@ -250,7 +250,6 @@ def _leaving_out(rows, answer):
             return 200, {"data": [{"id": i, "title": t, "record_type": "album", "artist": {"id": 1}} for i, t in rows]}
         return answer(int(url.rsplit("/", 1)[1]))
 
-    waits = []
     shown = DeezerCatalog(fetch, sleep=waits.append).with_unlisted(Artist("A", ref="dz:1"), [])
     return sorted(a.title for a in shown), len(asked), waits
 
@@ -267,7 +266,60 @@ def test_collections_are_not_what_was_left_out():
     assert _leaving_out(rows, album)[0] == ["Album 5"]
 
 
-def test_the_window_does_not_wait_for_a_catalogue_that_refuses():
-    for refusal in ((200, {"error": {"code": 4, "message": "Quota limit exceeded"}}), (500, {})):
-        shown, asked, waits = _leaving_out([(i, f"Album {i}") for i in range(1, 41)], lambda i: refusal)
-        assert shown == [] and asked <= 8 and waits == []
+def test_the_window_waits_once_for_a_catalogue_over_its_limit():
+    busy = (200, {"error": {"code": 4, "message": "Quota limit exceeded"}})
+    rows = [(i, f"Album {i}") for i in range(1, 41)]
+    for refusal, pauses in ((busy, [5]), ((500, {}), []), ((429, {}), [5])):
+        shown, asked, waits = _leaving_out(rows, lambda i: refusal)
+        assert shown == [] and asked <= 16 and waits == pauses
+    seen, waits = [], []
+
+    def after_ten(i):  # then it is over its limit, until some time has passed
+        seen.append(i)
+        return busy if len(seen) > 10 and not waits else (200, {"id": i, "title": f"Album {i}", "record_type": "album", "fans": 9000})
+
+    shown, *_ = _leaving_out(rows, after_ten, waits)
+    assert len(shown) == 40 and waits == [5]
+
+
+def test_a_famous_song_finds_its_artist_and_the_album_it_is_on():
+    def found(albums, songs, text="Nevermind"):
+        deezer = DeezerCatalog(lambda url, headers: (200, {"data": songs if "search/track" in url else albums}))
+        return [(a.name, a.disambiguation) for a in deezer.artists_of_album(text)]
+
+    album = lambda name, kind, title="Nevermind": {"title": title, "record_type": kind, "artist": {"id": name, "name": name}}
+    song = lambda name, title, on, rank: {"title": title, "rank": rank, "album": {"title": on}, "artist": {"id": name, "name": name}}
+    lloyd = song("Dennis Lloyd", "Nevermind", "A Single", 897_000)
+    assert found([album("Nirvana", "album")], [lloyd]) == [("Nirvana", "Nevermind"), ("Dennis Lloyd", "A Single")]
+    teen = "Smells Like Teen Spirit"
+    covers = [album("Malia J", "single", teen)]
+    nirvana = song("Nirvana", teen, "Nevermind", 985_000)
+    assert found(covers, [nirvana], teen) == [("Nirvana", "Nevermind"), ("Malia J", teen)]
+    assert found([], [nirvana], "teen spirit nirvana") == [("Nirvana", "Nevermind")]
+    assert found(covers, [song("Somebody", teen, "x", 100_000)], teen) == [("Malia J", teen)]  # hardly known
+    assert found(covers, [song("Somebody", "Another Song", "x", 999_000)], teen) == [("Malia J", teen)]
+    assert found([album("Nirvana", "album")], [song("Nirvana", "Nevermind", "Live", 800_000)]) == [("Nirvana", "Nevermind")]
+
+
+def test_albums_called_so_are_found_although_the_song_search_fails():
+    albums = {"data": [{"title": "Nevermind", "record_type": "album", "artist": {"id": 1, "name": "Nirvana"}}]}
+    for refusal in ((500, {}), (200, {"error": {"code": 4}})):
+        waits = []
+        deezer = DeezerCatalog(lambda url, headers: refusal if "search/track" in url else (200, albums), sleep=waits.append)
+        assert [a.name for a in deezer.artists_of_album("Nevermind")] == ["Nirvana"] and waits == []
+
+
+def test_an_odd_song_does_not_spoil_the_search():
+    albums = [{"title": "T", "record_type": "album", "artist": {"id": 1, "name": "One"}}]
+    whole = {"title": "T", "rank": 900_000, "album": {"title": "On"}, "artist": {"id": 2, "name": "Two"}}
+    for odd in ({"album": None}, {"artist": None}, {"artist": {"id": 2, "name": None}}, {"title": None}):
+        deezer = DeezerCatalog(lambda url, headers: (200, {"data": [whole | odd] if "search/track" in url else albums}))
+        assert [a.name for a in deezer.artists_of_album("T")] == ["One"]
+
+
+def test_the_album_typed_is_the_note_although_its_song_is_famous():
+    rows = lambda *kinds: [{"title": "T", "record_type": kind, "artist": {"id": i, "name": f"A{i}"}} for i, kind in enumerate(kinds)]
+    song = {"title": "T", "rank": 900_000, "album": {"title": "Another"}, "artist": {"id": 2, "name": "A2"}}
+    for kinds, note in ((("album", "album", "album"), "T"), (("album", "album", "ep"), "Another")):
+        deezer = DeezerCatalog(lambda url, headers: (200, {"data": [song] if "search/track" in url else rows(*kinds)}))
+        assert [(a.name, a.disambiguation) for a in deezer.artists_of_album("T")] == [("A0", "T"), ("A2", note), ("A1", "T")]

@@ -126,3 +126,10 @@ def test_a_remixed_record_is_not_the_usual_one():
     song = [Track("Leper Messiah", 6, duration=340)]
     assert not match_tracks(song, remixed, "Metallica", "Master Of Puppets (Remastered)").pairs
     assert match_tracks(song, remixed, "Metallica", "Master Of Puppets (Remixed)").pairs
+
+
+def test_a_draft_is_not_the_song_in_any_language():
+    for title, video in [("Спокойная ночь", "03-06. Спокойная ночь (черновик)"), ("Amor", "Amor (maqueta)"), ("Amour", "Amour (maquette)")]:
+        assert not match_tracks([Track(title, 1, duration=200)], [SourceTrack("u", video, 200)]).pairs
+    assert match_tracks([Track("Ніч", 1, duration=200)], [SourceTrack("u", "Ніч (муз. А. Чернова)", 200)]).pairs
+    assert match_tracks([Track("Amor", 1, duration=200)], [SourceTrack("u", "Amor (maqueta)", 200)], album="Las maquetas").pairs

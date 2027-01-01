@@ -32,7 +32,7 @@ handling are mixed, and uploading can delete music that never reached the phone.
 
 ## Features
 
-- Search an artist (or an album: its artist comes up), see albums, pick the right YouTube playlist, download
+- Search an artist (or an album or a song: its artist comes up), see albums, pick the right YouTube playlist, download
 - Search playlists by name, or download a list of `Artist - Album` lines
 - Tag tracks: artist, album, title, track number, cover
 - Manage the phone (VLC iOS over WiFi): upload, download, list duplicates, export list (no delete over WiFi)

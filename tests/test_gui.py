@@ -2808,3 +2808,10 @@ def test_covers_with_no_answer_are_looked_for_again_the_same_day(tmp_path, make_
     api.look_for_covers()
     api.look_for_covers()  # not twice the same day
     assert asked == ["Odd", "1", "2", "3", "4"]
+
+
+def test_the_albums_shown_have_those_the_list_leaves_out(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    api.artists("A")
+    api._metadata.with_unlisted = lambda artist, listed: [*listed, replace(ALBUM, title="Left out")]
+    assert [a["title"] for a in api.albums(0)] == [ALBUM.title, "Left out"]

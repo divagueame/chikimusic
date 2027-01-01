@@ -2,6 +2,17 @@
 
 A small music manager. A from-scratch rebuild of `musik`.
 
+## Get it
+
+Download it from the [releases](https://github.com/divagueame/chikimusic/releases); nothing else has to be installed.
+
+- **Windows:** unpack `ChikiMusic-windows-x64.zip` and open `ChikiMusic.exe`. It is not signed: "More info", "Run anyway".
+- **Mac with an Apple processor:** open `ChikiMusic-mac-arm64.dmg` and drag ChikiMusic to Applications. The first
+  time, macOS refuses: System Settings, Privacy & Security, "Open Anyway".
+
+It says when there is a newer version, and "Update" installs it. If the newest release has no Mac file yet, it comes
+later: take the one before.
+
 ## Use at your own risk
 
 Shared for educational purposes. The software is provided as is, with no warranty:
@@ -31,7 +42,7 @@ handling are mixed, and uploading can delete music that never reached the phone.
 
 - Never delete a source before the copy is verified
 - Destructive actions show a preview; nothing is preselected
-- UI-free core: CLI first, then a TUI, maybe a GUI later
+- UI-free core: the window, the terminal screens and the commands all use it
 - Metadata, sources, covers and devices are replaceable modules
 - The phone holds the master copy; the Mac is staging plus the database
 

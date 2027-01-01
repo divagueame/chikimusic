@@ -1,19 +1,25 @@
 """Deezer's public catalogue: no key needed, no MusicBrainz ids."""
 
+import logging
+import re
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from http.client import HTTPException
 from urllib.parse import urlencode
 
-from megam.domain.match import match_key
+from megam.domain.match import BRACKETS, match_key, without_brackets
 from megam.domain.models import Album, Artist, Track
 
 from .musicbrainz import MetadataError, http_json
 
 API = "https://api.deezer.com/"
+KNOWN = 1000  # fans: below it, what the list leaves out is mostly cheap collections
 QUOTA = 4  # Deezer's error code for too many requests
 _HEADERS = {"User-Agent": "megam/0.1", "Accept": "application/json"}
+_COLLECTION = re.compile(r"\b(best of|greatest|hits|collection|essential|anthology|album series|selection)\b")
+log = logging.getLogger(__name__)
 
 
 def _id(ref: str) -> str:
@@ -28,6 +34,23 @@ def _artist(a: dict) -> Artist:
         picture=a.get("picture_medium") or "",
         fans=a.get("nb_fan") or 0,
     )
+
+
+def _album(artist: Artist, a: dict) -> Album:
+    return Album(
+        artist,
+        a["title"],
+        int((a.get("release_date") or "0")[:4]) or None,
+        "EP" if a["record_type"] == "ep" else "Album",
+        ref=f"dz:{a['id']}",
+        picture=a.get("cover_medium") or "",
+        fans=a.get("fans") or 0,
+        released=a.get("release_date") or "",
+    )
+
+
+def _by_year(album: Album) -> tuple:
+    return album.year is None, album.year or 0, album.title
 
 
 def _download(url: str) -> bytes:
@@ -103,22 +126,47 @@ class DeezerCatalog:
         found = self._list(f"artist/{_id(artist.ref)}/albums")
         kinds = {"album", "ep"} & {a.get("record_type") for a in found} or {"single"}
         albums = [
-            Album(
-                artist,
-                a["title"],
-                int((a.get("release_date") or "0")[:4]) or None,
-                "EP" if a["record_type"] == "ep" else "Album",
-                ref=f"dz:{a['id']}",
-                picture=a.get("cover_medium") or "",
-                fans=a.get("fans") or 0,
-                released=a.get("release_date") or "",
-            )
+            _album(artist, a)
             for a in found
             if a.get("record_type") in kinds and a.get("title")
         ]
         # the same one is sometimes listed twice: the better known stays
         once = {(match_key(a.title), a.year, a.type): a for a in sorted(albums, key=lambda a: a.fans)}
-        return sorted(once.values(), key=lambda a: (a.year is None, a.year, a.title))
+        return sorted(once.values(), key=_by_year)
+
+    def with_unlisted(self, artist: Artist, listed: list[Album]) -> list[Album]:
+        """`listed`, which is what `albums` gave, and the known ones Deezer leaves out of it: of Nina Simone
+        or Aretha Franklin, the main ones. Its search has them, under the same artist."""
+        have, lacking, refused = {match_key(without_brackets(a.title)) for a in listed}, {}, []
+
+        def details(a: dict) -> Album | None:
+            if refused:  # the window waits: no asking again, and what came already will do
+                return None
+            try:  # the search gives neither the year nor the fans
+                status, body = self._fetch(f"{API}album/{a['id']}", _HEADERS)
+                if status != 200 or (body.get("error") or {}).get("code") == QUOTA:
+                    raise MetadataError(f"HTTP {status}, {body.get('error')}")
+                return None if body.get("error") else _album(artist, body)
+            except MetadataError as error:
+                refused.append(error)
+            except Exception as error:  # an odd one
+                log.warning("album %s: %s", a["id"], error)
+
+        try:
+            status, body = self._fetch(f"{API}search/album?{urlencode({'q': artist.name, 'limit': 100})}", _HEADERS)
+            # the plain title first: an edition nobody knows is no reason to leave the album out
+            for a in sorted(body.get("data", []), key=lambda a: bool(BRACKETS.search(a.get("title") or ""))):
+                key = match_key(without_brackets(a.get("title") or ""))
+                if (key and key not in have and not _COLLECTION.search(key) and a["record_type"] in ("album", "ep")
+                        and str(a["artist"]["id"]) == _id(artist.ref)):
+                    lacking.setdefault(key, a)
+        except Exception as error:  # the list will do
+            log.warning("cannot search for albums of %s: %s", artist.name, error)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            more = [a for a in pool.map(details, list(lacking.values())[:40]) if a and a.fans >= KNOWN]  # it takes 50 in 5 s
+        if refused:
+            log.warning("some albums of %s are not shown: %s", artist.name, refused[0])
+        return sorted([*listed, *more], key=_by_year)
 
     def tracks(self, album: Album) -> list[Track]:
         listed = [

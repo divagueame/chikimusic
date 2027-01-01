@@ -376,3 +376,11 @@ def test_a_file_that_cannot_be_removed_here_does_not_stop_the_rest(env, monkeypa
     monkeypatch.setattr(use.time, "sleep", lambda seconds: None)
     again = env.upload(apply=True)  # it goes the next time, without being sent twice
     assert len(again.verified) == 1 and len(env.server.files) == 2 and env.mac_files() == []
+
+
+def test_a_song_open_elsewhere_while_it_is_copied(env):
+    env.mac("One", "Two")
+    with next(env.library.rglob("01 - One.m4a")).open("rb"):  # Windows really refuses to remove it
+        assert len(env.upload(apply=True).verified) == 2
+    env.upload(apply=True)
+    assert len(env.server.files) == 2 and env.mac_files() == []

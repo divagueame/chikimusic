@@ -12,6 +12,7 @@ from megam.domain.models import Album, Artist
 
 log = logging.getLogger(__name__)
 _VOLUME = re.compile(r"\b(vol|volume|volumen|part|parte|pt|chapter|act)\b", re.I)
+_EDITION = re.compile(r"(\s[-\u2013]|:)\s+(\d{4} )?(super )?(deluxe|expanded|remaster(ed)?|special edition)( edition| version| \d{4})?$", re.I)
 REISSUES = 3  # more releases than this on one day: an old catalogue put online again
 
 
@@ -68,7 +69,7 @@ def new_albums(catalog, owned: dict[str, set[str]], today: date, tell=lambda don
     def plain(title: str) -> str:
         # a deluxe edition is no news, and another volume is
         volumes = [aside for aside in BRACKETS.findall(title) if _VOLUME.search(aside)]
-        return match_key(without_brackets(title) + "".join(volumes))
+        return match_key(_EDITION.sub("", without_brackets(title)) + "".join(volumes))
 
     def of(name: str) -> list[Album]:
         mine = {plain(title) for title in owned[name]}

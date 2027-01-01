@@ -92,7 +92,14 @@ class Deezer:
 
 
 def album_cover(artist: str, album: str, fetch=http_bytes) -> bytes | None:
-    return Deezer(fetch).cover(Album(Artist(artist), album))
+    """Deezer's. OSError when it does not answer, which is not to have none."""
+    def answer(url: str) -> bytes:
+        data = fetch(url)
+        if data is None or data.startswith(b'{"error"'):  # too many questions, say
+            raise OSError("no answer from Deezer")
+        return data
+
+    return Deezer(answer).cover(Album(Artist(artist), album))
 
 
 class Thumbnail:

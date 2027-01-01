@@ -868,3 +868,26 @@ def test_nothing_fails_in_silence(drive):
         at("go-settings").click(); await wait(); at("folder").click(); await wait(); note(at("status").textContent);
     """
     assert drive(steps)[-1] == "Something went wrong: no such folder"
+
+
+def test_settings_that_are_refused_are_not_shown_as_if_kept(drive):
+    steps = """
+        fake.save_settings = async () => { throw new Error("no such folder"); };
+        at("go-settings").click(); await wait(); at("remove-sent").click(); at("library-dir").value = "x";
+        const closed = at("settings").onclose;  // called by hand, as in the custom theme's test
+        at("settings").onclose = null; at("settings").close("save"); await closed(); await wait();
+        note(at("status").textContent, at("remove-sent").checked, at("library-dir").value === "");
+        note(calls.some(c => c.startsWith("set_appearance")));
+    """
+    assert drive(steps) == ["Something went wrong: no such folder true true", "false"]
+
+
+def test_a_button_whose_work_failed_can_be_pressed_again(drive):
+    steps = """
+        fake.library = async () => [{ ...album("Ana", "Uno", 2, 0), missing: 1, songs: 3 }];
+        fake.find_all_missing = async () => { throw new Error("busy disk"); };
+        at("go-library").click(); await wait();
+        const all = [...document.querySelectorAll("#content .summary button")].at(-1);
+        all.click(); note(all.disabled); await wait(); note(all.disabled, at("status").textContent);
+    """
+    assert drive(steps)[0] == "true" and drive(steps)[-1] == "false Something went wrong: busy disk"

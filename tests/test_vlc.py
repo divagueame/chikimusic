@@ -58,6 +58,7 @@ def test_a_mistyped_address_is_not_the_phone():
 
 def test_the_address_can_be_pasted_as_vlc_shows_it(vlc):
     assert Vlc(f"http://{vlc.host}/").is_online()
+    assert Vlc(f"HTTP://{vlc.host}").is_online() and Vlc(f"https://{vlc.host}/").is_online()  # typed by hand
     assert Vlc(f" http://{vlc.host} ").list_files() == Vlc(vlc.host).list_files()
 
 

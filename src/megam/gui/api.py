@@ -126,7 +126,8 @@ def notify_desktop(text: str) -> None:
         script = 'display notification (item 1 of argv) with title "ChikiMusic"'
         # the text goes in as an argument: names come from the internet, never into the script
         command = ["osascript", "-e", "on run argv", "-e", script, "-e", "end run", text]
-        subprocess.run(command, check=False, capture_output=True)
+        with suppress(OSError, subprocess.TimeoutExpired):  # downloads wait for it
+            subprocess.run(command, check=False, capture_output=True, timeout=10)
 
 
 def _usable(folder: Path) -> bool:
@@ -918,25 +919,37 @@ class Api:
                     self._worker, self._told = None, ""
                     break
                 item.state, item.note = "searching", self._t("finding the songs")
-            with awake():
-                over = self._fetch(item)
-            if over:
-                self._told = ""
-                item.searched.clear()
-            if item.cancel.is_set() and item.state != "done":
+            try:
+                if self._see_to(item):
+                    worked.append(item)
+            except Exception as error:  # nobody foresaw it; the next albums must not wait for ever
+                log.exception("the download of %s broke", item.album.title)
                 with self._lock:
-                    self._stopped(item)
-            elif not over:
-                self._wait_out_the_block(item)
-                continue
-            worked.append(item)
-            with self._lock:
-                self._save()
-            self._copy_when_done(item)
+                    if item.pending:
+                        item.state, item.note = "failed", _reason(error)
+                    self._save()
         with self._lock:  # those removed meanwhile are no news
             summary = _summary([i for i in self._queue if i in worked], self._t)
         if summary:
             self._notify(summary)
+
+    def _see_to(self, item: Item) -> bool:
+        """False: YouTube refused, and it waits for its turn again."""
+        with awake():
+            over = self._fetch(item)
+        if over:
+            self._told = ""
+            item.searched.clear()
+        if item.cancel.is_set() and item.state != "done":
+            with self._lock:
+                self._stopped(item)
+        elif not over:
+            self._wait_out_the_block(item)
+            return False
+        with self._lock:
+            self._save()
+        self._copy_when_done(item)
+        return True
 
     def _copy_when_done(self, item: Item) -> None:
         """Downloads wait for it, so the phone gets one album at a time."""
@@ -1889,19 +1902,28 @@ class Api:
         threading.Thread(target=self._look_for_covers, daemon=True).start()
 
     def _look_for_covers(self, pause: float = 0.3) -> None:
-        try:
-            albums, times = [], Counter()
-            for row in self.library():
+        albums, times, silent = [], Counter(), 0
+        for row in self.library():
+            with suppress(Exception):  # one odd file must not leave the rest without
                 kept, data = self._own_cover(row["artist"], row["album"])
-                times[data] += 1
-                albums.append((row["artist"], row["album"], _instead(kept, data), data))
-            for artist, album, place, data in albums:
-                if (not data or times[data] > 1) and not place.exists():
-                    if found := album_cover(artist, album):
-                        _write_bytes(place, found)
-                    time.sleep(pause)  # Deezer refuses many at once
-        except Exception as error:  # nobody is waiting
-            log.warning("cannot look for covers: %s", error)
+                place = _instead(kept, data)
+                times[place.suffix] += 1
+                albums.append((row["artist"], row["album"], place, bool(data)))
+        for artist, album, place, has in albums:
+            if has and times[place.suffix] == 1 or place.exists():
+                continue
+            try:
+                if found := album_cover(artist, album):
+                    _write_bytes(place, found)
+                silent = 0
+            except OSError:
+                silent += 1
+                if silent == 3:  # no internet: the next time the window asks
+                    self._covers_sought = None
+                    return
+            except Exception as error:
+                log.warning("no cover for %s - %s: %s", artist, album, error)
+            time.sleep(pause)  # Deezer refuses many at once
 
     def artist_picture(self, artist: str) -> str:
         """The artist's photo as a data URL, "" if there is none. Asked of Deezer once, then kept."""

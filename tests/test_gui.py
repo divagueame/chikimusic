@@ -2718,3 +2718,58 @@ def test_the_album_an_artist_was_found_by_is_marked(tmp_path, make_audio):
     api._make_metadata = lambda config: metadata
     api.artists("her album")
     assert {a["title"]: a["wanted"] for a in api.albums(0)} == {"Her Album (Vol. I)": False, "Her Album (Vol. II)": True}
+
+
+def test_a_notification_that_cannot_be_shown_stops_nothing(monkeypatch):
+    for failure in (OSError("too many open files"), subprocess.TimeoutExpired("osascript", 10)):
+        def run(*args, timeout, **kwargs):
+            raise failure
+
+        monkeypatch.setattr(gui_api.subprocess, "run", run)
+        gui_api.notify_desktop("hello")
+
+
+def test_an_album_that_fails_outside_its_download_does_not_stop_the_next(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    fetch, seen = api._fetch, []
+
+    def first_breaks(item):
+        seen.append(item.id)
+        if item.id == seen[0]:
+            raise ValueError("nobody foresaw this")
+        return fetch(item)
+
+    api._fetch = first_breaks
+    api.artists("A")
+    api.albums(0)
+    api._start_worker = lambda start=api._start_worker: len(api._queue) == 2 and start()
+    api.download([0], False)
+    api._queue[0].album = replace(api._queue[0].album, title="Another")  # so that it is not the same one twice
+    api.download([0], False)
+    finish(api)
+    items = api.status()["items"]
+    assert [i["state"] for i in items] == ["failed", "done"] and items[0]["note"] == "nobody foresaw this"
+    assert api._worker is None
+
+
+def test_covers_with_no_answer_are_looked_for_again_the_same_day(tmp_path, make_audio, monkeypatch):
+    api, asked, online = make(tmp_path, make_audio), [], []
+
+    def cover(artist, album):
+        asked.append(album)
+        if album == "Odd":
+            raise TypeError("an answer nobody expected")
+        if not online:
+            raise OSError("no answer")
+
+    monkeypatch.setattr(gui_api, "album_cover", cover)
+    monkeypatch.setattr(gui_api.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(gui_api.threading, "Thread", lambda target, daemon: SimpleNamespace(start=target))
+    api.library = lambda: [{"artist": "A", "album": name} for name in ("Odd", "1", "2", "3", "4")]
+    api.look_for_covers()
+    assert asked == ["Odd", "1", "2", "3"]  # no internet: no use in going on
+    asked.clear()
+    online.append(1)
+    api.look_for_covers()
+    api.look_for_covers()  # not twice the same day
+    assert asked == ["Odd", "1", "2", "3", "4"]

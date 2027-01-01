@@ -73,7 +73,16 @@ function actions(...buttons) {
 }
 
 function button(label, onclick, primary) {
-  return el("button", { textContent: label, onclick, className: primary ? "primary" : "" });
+  const press = async event => {
+    try {
+      await onclick(event);
+    } catch (error) {
+      node.disabled = false;  // to try again
+      throw error;
+    }
+  };
+  const node = el("button", { textContent: label, onclick: press, className: primary ? "primary" : "" });
+  return node;
 }
 
 // small words for an icon: its label, shown on hover and on focus, and read aloud
@@ -1806,10 +1815,15 @@ $("settings").onclose = async () => {
     return fill(await api().settings());  // other parts read the boxes
   }
   const kept = chosen === "customize" ? theme : $("theme").value;  // the custom one is kept by its own Save
-  await api().set_appearance(appearance);
-  const s = await busy(t("Saving..."), () => api().save_settings($("library-dir").value, $("host").value, $("small").checked, $("auto-copy").checked, $("language").value, kept, $("remove-sent").checked, $("favourites").checked, $("side-column").checked));
-  if (s) { fill(s); redraw(); say(t("Saved.")); checkPhone(); }
-  if (s && chosen === "customize") openLook();
+  const shade = appearance;
+  const s = await busy(t("Saving..."), async () => {
+    const saved = await api().save_settings($("library-dir").value, $("host").value, $("small").checked, $("auto-copy").checked, $("language").value, kept, $("remove-sent").checked, $("favourites").checked, $("side-column").checked);
+    await api().set_appearance(shade);
+    return { ...saved, appearance: shade };
+  });
+  if (!s) { paint(theme); return fill(await api().settings()); }  // refused: what was there still counts
+  fill(s); redraw(); say(t("Saved.")); checkPhone();
+  if (chosen === "customize") openLook();
 };
 
 // -- phone --

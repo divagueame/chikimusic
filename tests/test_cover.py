@@ -2,6 +2,8 @@ import json
 import struct
 from dataclasses import replace
 
+import pytest
+
 from megam.adapters.cover import album_cover, CoverArtArchive, CoverChain, Deezer, Placeholder, Thumbnail, chain
 from megam.domain.models import Album, Artist
 from megam.domain.ports import CoverProvider
@@ -131,3 +133,6 @@ def test_the_cover_of_an_album_is_asked_by_its_names():
 
     assert album_cover("Ana", "Two", fetch) == b"\x89PNG" and "q=Ana+Two" in asked[0]
     assert album_cover("Bob", "Two", fetch) is None
+    for silence in (None, b'{"error":{"type":"Exception","message":"Quota limit exceeded","code":4}}'):
+        with pytest.raises(OSError):  # no answer is not "there is none"
+            album_cover("Ana", "Two", lambda url: silence)

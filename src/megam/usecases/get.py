@@ -169,8 +169,11 @@ def _destination(
 def _discard_others(store: Store, library: Path, track_id: int, keep: str) -> None:
     for record in store.files("mac"):
         if record.track_id == track_id and record.path != keep:
-            (library / record.path).unlink(missing_ok=True)
-            store.mark_deleted(record.id)
+            try:
+                (library / record.path).unlink(missing_ok=True)
+                store.mark_deleted(record.id)
+            except OSError:  # open in another program, on Windows: it stays, but as no song of ours
+                store.set_file_track(record.id, None)
 
 
 def download_album(

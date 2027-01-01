@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 import struct
 import urllib.request
 import zlib
@@ -13,6 +14,7 @@ from megam.domain.models import Album, Artist
 
 DEEZER = "https://api.deezer.com/search/"
 NONE = "/cover//"  # in the address of the grey picture Deezer has for an album without a cover
+log = logging.getLogger(__name__)
 
 
 def http_bytes(url: str) -> bytes | None:
@@ -148,7 +150,12 @@ class CoverChain:
     def cover(self, album: Album, source_url: str | None = None) -> bytes | None:
         self.used = None
         for provider in self._providers:
-            if data := provider.cover(album, source_url):
+            try:
+                data = provider.cover(album, source_url)
+            except Exception as error:  # an odd answer; a song is not lost for its cover
+                log.warning("no cover from %s: %s", provider.kind, error)
+                continue
+            if data:
                 self.used = provider.kind
                 return data
         return None

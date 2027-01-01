@@ -127,7 +127,7 @@ class YouTube:
         finished = Path(result["filepath"])
         target = folder / finished.name
         finished.replace(target)
-        shutil.rmtree(work)
+        shutil.rmtree(work, ignore_errors=True)  # a leftover is tidied later; the song is whole
         codec = result.get("acodec") or target.suffix[1:]
         bitrate = result.get("abr")
         return Downloaded(

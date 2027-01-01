@@ -5,7 +5,7 @@ from dataclasses import replace
 from difflib import SequenceMatcher
 
 from megam.domain.match import BRACKETS, match_key, same_alphabet, without_brackets
-from megam.domain.matching import CLOSE, MAX_SECONDS_OFF, NOISE, SAME_LENGTH, Matching, Pair, doubtful, match_tracks, versions
+from megam.domain.matching import CLOSE, MAX_SECONDS_OFF, NOISE, SAME_LENGTH, Matching, Pair, digits, doubtful, match_tracks, other_part, versions
 from megam.domain.models import Album, Candidate, SourceBlocked, Track
 from megam.domain.ports import AudioSource
 
@@ -159,6 +159,9 @@ def _nearly(album: Album, track: Track, video: Candidate) -> bool:
     if other_versions(album, track, video):
         return False
     words = [w for w in match_key(video.title).split() if w not in NOISE]
+    numbers = {w for w in digits(track.title).split() if w.isdigit()}
+    if len(video.title) < 95 and not numbers <= set(digits(video.title).split()):
+        return False  # Henry VII
     said = "".join(words).replace(match_key(album.artist.name).replace(" ", ""), "", 1)
     wanted = match_key(track.title).replace(" ", "")
     if len(said) >= 20:  # YouTube cuts titles at 100 letters
@@ -176,6 +179,8 @@ def good_enough(album: Album, track: Track, videos: list[Candidate]) -> list[Can
         return abs(track.duration - seconds) if track.duration and seconds else 0
 
     def fits(video: Candidate) -> bool:
+        if other_part(track.title, video.title):
+            return False
         others = other_versions(album, track, video)
         if own(album, video):
             return not others & {"karaoke", "instrumental"}

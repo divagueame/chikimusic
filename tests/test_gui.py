@@ -956,6 +956,41 @@ def test_a_wrong_song_is_replaced_from_the_library(tmp_path, make_audio):
     assert [s["state"] for s in api.songs(ident)] == ["have"]
 
 
+def test_a_wrong_song_that_is_in_use_counts_no_more_once_replaced(tmp_path, make_audio, monkeypatch):
+    api, ident, song, old = downloaded_one(tmp_path, make_audio)
+    unlink = Path.unlink
+
+    def held(path, *args, **kwargs):  # open in another program, on Windows
+        if path == old:
+            raise PermissionError("used by another process")
+        unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", held)
+    api.pick_video(ident, song["id"], 0)
+    finish(api)
+    assert api.status()["items"][0]["note"] == "Replaced One"
+    api.library()  # looks at what is on the disk
+    with Store(tmp_path / "m.db") as store:
+        (new,) = [f for f in store.files("mac") if f.track_id]
+        assert tmp_path / "music" / new.path != old
+        assert store._db.execute("SELECT error FROM job ORDER BY id DESC").fetchone()[0] is None
+
+
+def test_a_replaced_song_that_was_in_use_never_comes_back_as_the_right_one(tmp_path, make_audio, monkeypatch):
+    api, ident, song, old = downloaded_one(tmp_path, make_audio)
+    unlink = Path.unlink
+    monkeypatch.setattr(Path, "unlink", lambda path, **options: (_ for _ in ()).throw(PermissionError()) if path == old else unlink(path, **options))
+    api.pick_video(ident, song["id"], 0)
+    finish(api)
+    (new,) = [p for p in (tmp_path / "music").rglob("*.m4a") if p != old]
+    (row,) = [r for r in api.library() if r["computer"]]
+    assert api.remove_files([[row["artist"], row["album"]]]) == 1
+    assert not any(r["computer"] for r in api.library())  # the wrong one does not take its place
+    api.undo_remove_files()
+    assert new.is_file() and [s["state"] for s in api.songs(ident)] == ["have"]
+    assert api.strays()["songs"] == 1 and old.is_file()  # it is said to be there, for nobody else knows
+
+
 def test_the_old_song_stays_if_the_new_one_fails(tmp_path, make_audio):
     api, ident, song, old = downloaded_one(tmp_path, make_audio)
 

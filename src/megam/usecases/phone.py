@@ -299,7 +299,11 @@ def _confirm(store, record: FileRecord, album, remote: RemoteFile, size, local, 
     store.mark_verified(file_id)
     report.verified.append(remote.name)
     if not keep:
-        local.unlink()
+        try:
+            local.unlink(missing_ok=True)
+        except OSError as error:  # open in another program, on Windows: it goes the next time
+            log.warning("%s is on the phone, but stays here: %s", record.path, error)
+            return
         store.mark_deleted(record.id)
 
 

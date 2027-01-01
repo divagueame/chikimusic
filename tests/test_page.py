@@ -793,6 +793,20 @@ def test_the_plus_puts_songs_and_albums_in_a_playlist(drive):
         "add_to_playlist [1,[11]] false", 'create_playlist ["Fresh",[11]] Library']
 
 
+def test_the_play_bar_switches_between_the_three_views(drive):
+    assert drive("""
+        const view = name => one(`#views [data-view="${name}"]`);
+        const now = () => [at("side").hidden ? "bar" : "column", document.body.classList.contains("full"),
+            one("#views [aria-pressed=true]").dataset.view].join(" ");
+        note(view("column").hidden);
+        at("go-library").click(); await wait(); view("column").click(); await wait(); one(".album .play").click(); await wait();
+        view("full").click(); await wait(); note(now());
+        view("column").click(); await wait(); note(now());
+        view("bar").click(); await wait(); note(now(), calls.filter(c => c.startsWith("set_side_column")).join());
+    """, SHELF + """fake.playlist = async () => ({ album: "Uno", songs: [{ id: 11, title: "Song", seconds: 60 }] });""", WIDE) == ["true", "column true full", "column false column",
+                          "bar false bar set_side_column [true],set_side_column [false]"]
+
+
 def test_the_filter_does_not_mind_accents(drive):
     steps = """
         at("go-library").click(); await wait(); at("filter").value = "rosalia"; at("filter").oninput();

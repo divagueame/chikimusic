@@ -849,7 +849,35 @@ function openFull() {
   $("now-what").tabIndex = -1;
   tip.hidden = true;
   openSheet();
+  markViews();
 }
+
+// -- the switch in the play bar: the bar alone, the column beside the Library, the whole window --
+
+function markViews() {
+  const now = isFull() ? "full" : docked() ? "column" : "bar";
+  for (const node of $("views").children) node.setAttribute("aria-pressed", node.dataset.view === now);
+  const [bar, beside] = $("views").children;
+  // on a narrow window the title needs the room: only the way to the whole window stays
+  bar.hidden = narrow.matches && now !== "full";
+  beside.hidden = history.at(-1) !== library || narrow.matches || bare;
+}
+
+async function showView(view) {
+  if (view === "full") return isFull() ? undefined : openFull();
+  if (isFull()) closeSheet();
+  const on = view === "column";
+  if (history.at(-1) !== library || on === column) return;  // the column is the Library's
+  column = $("side-column").checked = on;
+  closeSheet();
+  tip.hidden = true;
+  dock();
+  choose(chosen);
+  library.live?.();
+  $("views").querySelector(`[data-view="${view}"]`).focus();  // the bar has moved, and the focus with it
+  await api().set_side_column(on);
+}
+for (const node of $("views").children) node.onclick = () => showView(node.dataset.view);
 
 function leaveFull() {
   document.body.classList.remove("full");
@@ -861,6 +889,7 @@ function leaveFull() {
   fitSongs();
   $("now-art").focus();
   tip.hidden = true;
+  markViews();
 }
 
 function openSheet() {
@@ -890,7 +919,7 @@ function showPlaying() {
   library.live?.();
 }
 $("player").onclick = event => {
-  if (isFull() || event.target.closest("button, progress, input")) return;
+  if (isFull() || event.target.closest("button, progress, input, #views")) return;
   if (sheetOpen()) closeSheet();
   else if (!docked() || event.target.closest("#now-what")) showPlaying();
 };
@@ -1525,6 +1554,7 @@ function dock() {
   $("side").hidden = !on;
   if (on) $("side-player").append($("player"));
   else if ($("player").parentElement === $("side-player")) $("stage").after($("player"));
+  markViews();
 }
 
 narrow.onchange = () => {

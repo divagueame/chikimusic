@@ -387,6 +387,18 @@ body.carrying main { position: relative; }
 body.pictured .track { background: color-mix(in srgb, var(--card) 82%, transparent); }
 dialog .danger { border: 0; background: #dc2626; color: #fff; font-weight: 600; }
 
+/* -- the switch between the three views -- */
+#views { flex: none; display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 12px; cursor: default; }
+#views button { display: grid; place-items: center; width: 34px; height: 28px; padding: 0; border: 0; border-radius: 9px;
+  background: none; color: var(--dim); }
+#views button[aria-pressed=true] { color: var(--on-accent); background: linear-gradient(120deg, var(--accent), var(--accent2)); }
+body:not(.full) #side #views { order: 4; margin-top: 4px; }
+body.full #views { position: fixed; top: 12px; right: 74px; z-index: 5; }
+@media (min-width: 861px) {  /* the cross stands apart, or it would seem to close the switch */
+  body:not(.full) #player > #close-player { margin-left: 18px; }
+  body:not(.full) #side #player > #close-player { margin-left: 0; }
+}
+
 /* -- the column beside the Library: the player, then the songs of the album chosen -- */
 #stage.split { display: flex; }
 #stage.split main { flex: 1; min-width: 0; }

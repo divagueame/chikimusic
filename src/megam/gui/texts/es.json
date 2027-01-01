@@ -291,5 +291,9 @@
  "No songs yet. Use + on a song or an album in the Library.": "Aún no hay canciones. Usa + en una canción o un álbum de la biblioteca.",
  "Drag to move": "Arrastra para mover",
  "Move {name}: drag, or use the up and down arrows": "Mover {name}: arrastra o usa las flechas arriba y abajo",
- "Remove from playlist": "Quitar de la lista"
+ "Remove from playlist": "Quitar de la lista",
+ "Views": "Vistas",
+ "Play bar only": "Solo la barra de reproducción",
+ "Player beside the Library": "Reproductor junto a la biblioteca",
+ "Full screen": "Pantalla completa"
 }

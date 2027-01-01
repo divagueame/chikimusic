@@ -605,6 +605,11 @@ class Api:
         settings.save(values)
         self._config = replace(self._config, **values)
 
+    def set_side_column(self, on: bool) -> None:
+        """The player beside the Library, or below: chosen in the play bar, and kept at once."""
+        settings.save({"side_column": "yes" if on else ""})
+        self._config = replace(self._config, side_column="yes" if on else "no")
+
     @_task
     def save_look(
         self,

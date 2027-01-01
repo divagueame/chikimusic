@@ -723,6 +723,15 @@ def test_favourite_songs_and_albums_are_kept_and_play_as_a_list(tmp_path, make_a
     assert again.favourite_songs() == []
 
 
+def test_the_column_chosen_in_the_play_bar_is_kept(tmp_path, make_audio, monkeypatch):
+    monkeypatch.setenv("MEGAM_CONFIG", str(tmp_path / "config.toml"))
+    api = make(tmp_path, make_audio)
+    api.set_side_column(True)
+    assert api.settings()["side_column"] and settings.load().side_column == "yes"
+    api.set_side_column(False)
+    assert not api.settings()["side_column"] and settings.load().side_column == "no"
+
+
 def test_playlists_keep_their_order_and_play_as_a_list(tmp_path, make_audio, monkeypatch):
     monkeypatch.setattr(sys, "platform", "win32")
     api, played, first, second = playing_two_songs(tmp_path, make_audio)

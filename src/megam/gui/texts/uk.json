@@ -291,5 +291,9 @@
  "No songs yet. Use + on a song or an album in the Library.": "Пісень ще немає. Натисніть + біля пісні чи альбому в бібліотеці.",
  "Drag to move": "Перетягніть, щоб перемістити",
  "Move {name}: drag, or use the up and down arrows": "Перемістити {name}: перетягніть або скористайтеся стрілками вгору й вниз",
- "Remove from playlist": "Прибрати з плейлиста"
+ "Remove from playlist": "Прибрати з плейлиста",
+ "Views": "Вигляд",
+ "Play bar only": "Лише панель відтворення",
+ "Player beside the Library": "Програвач поруч із бібліотекою",
+ "Full screen": "На весь екран"
 }

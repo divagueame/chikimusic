@@ -16,6 +16,7 @@ from .musicbrainz import MetadataError, http_json
 
 API = "https://api.deezer.com/"
 KNOWN = 1000  # fans: below it, what the list leaves out is mostly cheap collections
+FAMOUS_SONG = 700_000  # of a million, which is how Deezer ranks them
 QUOTA = 4  # Deezer's error code for too many requests
 _HEADERS = {"User-Agent": "megam/0.1", "Accept": "application/json"}
 _COLLECTION = re.compile(r"\b(best of|greatest|hits|collection|essential|anthology|album series|selection)\b")
@@ -106,13 +107,31 @@ class DeezerCatalog:
         return [_artist(a) for a in body.get("data", []) if a.get("nb_album", 1) and a["name"]]
 
     def artists_of_album(self, text: str) -> list[Artist]:
-        """Those with an album whose artist and title have every word of `text`; the title is the note."""
-        words, found = set(match_key(text).split()), {}
-        for a in self._get(f"{API}search/album?{urlencode({'q': text, 'limit': 25})}").get("data", []):
-            artist = a["artist"]
-            name = match_key(artist["name"])
-            if name != "various artists" and words <= {*name.split(), *match_key(a["title"]).split()}:
-                found.setdefault(artist["id"], replace(_artist(artist), disambiguation=a["title"]))
+        """Those with an album, or a famous song, whose artist and title have every word of `text`.
+        The note is the album, or the one the song is on."""
+        words = set(match_key(text).split())
+
+        def search(what: str) -> list[dict]:
+            rows = self._get(f"{API}search/{what}?{urlencode({'q': text, 'limit': 25})}").get("data", [])
+            return [
+                r for r in rows
+                if match_key(r["artist"]["name"]) != "various artists"
+                and words <= set(match_key(f"{r['artist']['name']} {r['title']}").split())
+            ]
+
+        albums = search("album")
+        rows = [(a["artist"], a["title"]) for a in albums]
+        try:
+            song = next((s for s in search("track") if (s.get("rank") or 0) >= FAMOUS_SONG), None)
+        except MetadataError as error:  # the albums will do
+            log.warning("cannot search for songs: %s", error)
+            song = None
+        if song:  # Smells Like Teen Spirit is a single of many, and Nevermind an album
+            first = int(bool(albums) and albums[0].get("record_type") != "single")
+            rows.insert(first, (song["artist"], song["album"]["title"]))
+        found = {}
+        for artist, title in rows:
+            found.setdefault(artist["id"], replace(_artist(artist), disambiguation=title))
         return list(found.values())[:4]
 
     def related(self, artist: Artist) -> list[Artist]:

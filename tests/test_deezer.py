@@ -147,7 +147,7 @@ def test_artists_by_the_name_of_an_album():
         hit(2, "Some Band", "A tribute to Abbey Road"),  # not what was typed
         hit(1, "The Beatles", "Abbey Road (Super Deluxe Edition)"),
         hit(5080, "Various Artists", "Beatles Abbey Road"),
-    ]})
+    ]}, {"data": []})
     [artist] = deezer.artists_of_album("beatles abbey road")
     assert (artist.name, artist.ref, artist.picture, artist.disambiguation) == (
         "The Beatles", "dz:1", "p1", "Abbey Road (Remastered)")
@@ -271,3 +271,28 @@ def test_the_window_does_not_wait_for_a_catalogue_that_refuses():
     for refusal in ((200, {"error": {"code": 4, "message": "Quota limit exceeded"}}), (500, {})):
         shown, asked, waits = _leaving_out([(i, f"Album {i}") for i in range(1, 41)], lambda i: refusal)
         assert shown == [] and asked <= 8 and waits == []
+
+
+def test_a_famous_song_finds_its_artist_and_the_album_it_is_on():
+    def found(albums, songs, text="Nevermind"):
+        deezer = DeezerCatalog(lambda url, headers: (200, {"data": songs if "search/track" in url else albums}))
+        return [(a.name, a.disambiguation) for a in deezer.artists_of_album(text)]
+
+    album = lambda name, kind, title="Nevermind": {"title": title, "record_type": kind, "artist": {"id": name, "name": name}}
+    song = lambda name, title, on, rank: {"title": title, "rank": rank, "album": {"title": on}, "artist": {"id": name, "name": name}}
+    lloyd = song("Dennis Lloyd", "Nevermind", "A Single", 897_000)
+    assert found([album("Nirvana", "album")], [lloyd]) == [("Nirvana", "Nevermind"), ("Dennis Lloyd", "A Single")]
+    teen = "Smells Like Teen Spirit"
+    covers = [album("Malia J", "single", teen)]
+    nirvana = song("Nirvana", teen, "Nevermind", 985_000)
+    assert found(covers, [nirvana], teen) == [("Nirvana", "Nevermind"), ("Malia J", teen)]
+    assert found([], [nirvana], "teen spirit nirvana") == [("Nirvana", "Nevermind")]
+    assert found(covers, [song("Somebody", teen, "x", 100_000)], teen) == [("Malia J", teen)]  # hardly known
+    assert found(covers, [song("Somebody", "Another Song", "x", 999_000)], teen) == [("Malia J", teen)]
+    assert found([album("Nirvana", "album")], [song("Nirvana", "Nevermind", "Live", 800_000)]) == [("Nirvana", "Nevermind")]
+
+
+def test_albums_called_so_are_found_although_the_song_search_fails():
+    albums = {"data": [{"title": "Nevermind", "record_type": "album", "artist": {"id": 1, "name": "Nirvana"}}]}
+    deezer = DeezerCatalog(lambda url, headers: (500, {}) if "search/track" in url else (200, albums), sleep=lambda seconds: None)
+    assert [a.name for a in deezer.artists_of_album("Nevermind")] == ["Nirvana"]

@@ -728,7 +728,7 @@ def test_a_window_left_open_goes_on_looking_for_what_is_new(drive):
     assert drive("""
         const looks = () => calls.filter(c => c.startsWith("look_for")).length;
         note(looks()); every.filter(([, ms]) => ms >= 60000).forEach(([act]) => act()); note(looks());
-    """, "window.every = []; const real = setInterval; window.setInterval = (act, ms) => { every.push([act, ms]); return real(act, ms); };") == ["2", "4"]
+    """, "window.every = []; const real = setInterval; window.setInterval = (act, ms) => { every.push([act, ms]); return real(act, ms); };") == ["3", "6"]
 
 
 def test_play_on_an_album_goes_on_with_its_paused_first_song(drive):

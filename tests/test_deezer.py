@@ -294,5 +294,7 @@ def test_a_famous_song_finds_its_artist_and_the_album_it_is_on():
 
 def test_albums_called_so_are_found_although_the_song_search_fails():
     albums = {"data": [{"title": "Nevermind", "record_type": "album", "artist": {"id": 1, "name": "Nirvana"}}]}
-    deezer = DeezerCatalog(lambda url, headers: (500, {}) if "search/track" in url else (200, albums), sleep=lambda seconds: None)
-    assert [a.name for a in deezer.artists_of_album("Nevermind")] == ["Nirvana"]
+    for refusal in ((500, {}), (200, {"error": {"code": 4}})):
+        waits = []
+        deezer = DeezerCatalog(lambda url, headers: refusal if "search/track" in url else (200, albums), sleep=waits.append)
+        assert [a.name for a in deezer.artists_of_album("Nevermind")] == ["Nirvana"] and waits == []

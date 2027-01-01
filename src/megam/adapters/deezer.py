@@ -93,6 +93,13 @@ class DeezerCatalog:
                 self._sleep(5)
         raise MetadataError("Deezer is over its request limit, try again later")
 
+    def _once(self, url: str) -> dict:
+        """For what is only nice to have: the window waits, so no asking again."""
+        status, body = self._fetch(url, _HEADERS)
+        if status != 200 or (body.get("error") or {}).get("code") == QUOTA:
+            raise MetadataError(f"Deezer: HTTP {status}, {body.get('error')}")
+        return body
+
     def _list(self, path: str, **params) -> list[dict]:
         url, items = f"{API}{path}?{urlencode(params | {'limit': 100})}", []
         while url:
@@ -111,18 +118,18 @@ class DeezerCatalog:
         The note is the album, or the one the song is on."""
         words = set(match_key(text).split())
 
-        def search(what: str) -> list[dict]:
-            rows = self._get(f"{API}search/{what}?{urlencode({'q': text, 'limit': 25})}").get("data", [])
+        def search(what: str, get) -> list[dict]:
+            rows = get(f"{API}search/{what}?{urlencode({'q': text, 'limit': 25})}").get("data", [])
             return [
                 r for r in rows
                 if match_key(r["artist"]["name"]) != "various artists"
                 and words <= set(match_key(f"{r['artist']['name']} {r['title']}").split())
             ]
 
-        albums = search("album")
+        albums = search("album", self._get)
         rows = [(a["artist"], a["title"]) for a in albums]
         try:
-            song = next((s for s in search("track") if (s.get("rank") or 0) >= FAMOUS_SONG), None)
+            song = next((s for s in search("track", self._once) if (s.get("rank") or 0) >= FAMOUS_SONG), None)
         except MetadataError as error:  # the albums will do
             log.warning("cannot search for songs: %s", error)
             song = None
@@ -162,9 +169,7 @@ class DeezerCatalog:
             if refused:  # the window waits: no asking again, and what came already will do
                 return None
             try:  # the search gives neither the year nor the fans
-                status, body = self._fetch(f"{API}album/{a['id']}", _HEADERS)
-                if status != 200 or (body.get("error") or {}).get("code") == QUOTA:
-                    raise MetadataError(f"HTTP {status}, {body.get('error')}")
+                body = self._once(f"{API}album/{a['id']}")
                 return None if body.get("error") else _album(artist, body)
             except MetadataError as error:
                 refused.append(error)
@@ -172,7 +177,7 @@ class DeezerCatalog:
                 log.warning("album %s: %s", a["id"], error)
 
         try:
-            status, body = self._fetch(f"{API}search/album?{urlencode({'q': artist.name, 'limit': 100})}", _HEADERS)
+            body = self._once(f"{API}search/album?{urlencode({'q': artist.name, 'limit': 100})}")
             # the plain title first: an edition nobody knows is no reason to leave the album out
             for a in sorted(body.get("data", []), key=lambda a: bool(BRACKETS.search(a.get("title") or ""))):
                 key = match_key(without_brackets(a.get("title") or ""))

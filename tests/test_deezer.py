@@ -331,4 +331,6 @@ def test_a_song_typed_with_its_artist_needs_no_fame():
     found = lambda text: [a.name for a in DeezerCatalog(
         lambda url, headers: (200, {"data": songs if "search/track" in url else []})).artists_of_album(text)]
     assert found("extremoduro so payaso") == found("So payaso by Extremoduro") == ["Extremoduro"]
+    songs.append(row("Death by Stereo", "Wasted Words", 400_000))
+    assert found("death by stereo wasted words") == ["Death by Stereo"]
     assert found("so payaso") == found("payaso") == found("by") == []  # a song nobody named the artist of

@@ -2758,6 +2758,27 @@ def test_a_title_pasted_whole_is_looked_for_without_its_brackets(tmp_path, make_
     assert named == (["Sunn (O)"], ["Sunn (O)"])  # found as typed: no second search
 
 
+def test_artists_found_stay_when_the_catalogue_then_refuses(tmp_path, make_audio):
+    asked, metadata = [], FakeMetadata()
+
+    def search(text):
+        asked.append(text)
+        if len(asked) > 1:
+            raise MetadataError("over its limit")
+        return [Artist("Quentin", ref="1", fans=9)]
+
+    def refuses(text):
+        raise MetadataError("over its limit")
+
+    metadata.search_artists = search
+    for albums, searches in ((lambda text: [], 2), (refuses, 1)):  # refused already: not asked again
+        asked.clear()
+        metadata.artists_of_album = albums
+        api = make(tmp_path / str(searches), make_audio)
+        api._make_metadata = lambda config: metadata
+        assert [a["name"] for a in api.artists("Queen - Song (Audio)")] == ["Quentin"] and len(asked) == searches
+
+
 def test_the_album_an_artist_was_found_by_is_marked(tmp_path, make_audio):
     metadata, artist = FakeMetadata(), Artist("Hers", ref="1", disambiguation="Her Album (Vol. II)")
     metadata.artists_of_album = lambda q: [artist]

@@ -126,7 +126,7 @@ class DeezerCatalog:
 
         def known(song: dict) -> bool:
             """Famous, or typed with its artist's name."""
-            least = 100_000 if set(match_key(song["artist"]["name"]).split()) < words else FAMOUS_SONG
+            least = 100_000 if set(match_key(song["artist"]["name"]).split()) - {"by"} < words else FAMOUS_SONG
             return (song.get("rank") or 0) >= least
 
         def search(what: str, get) -> list[dict]:

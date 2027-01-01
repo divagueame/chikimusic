@@ -89,7 +89,7 @@ chooses light or dark, whatever the theme (Paper stays light).
 The window speaks English, Spanish, German, French, Italian and Ukrainian: the computer's language,
 or the one chosen in Settings. A new one is a file in `gui/texts/` and a line in `gui/i18n.py`.
 
-Library is for listening: the albums on this computer, with covers, and above them a line of artists to show
+Library is for listening: the albums on this computer, with covers (from Deezer where the files have none of their own), and above them a line of artists to show
 only one's albums. Click one for its songs, ▶ to play it. Two things are off until chosen in Settings. On a
 wide window, a column beside the albums can hold the player and the songs of the album you click ("Album
 details" opens its full list, where songs can be fixed). And there can be favourites: a heart on a song

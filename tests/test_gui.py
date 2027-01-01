@@ -1,4 +1,3 @@
-import hashlib
 import json
 import signal
 import sqlite3
@@ -798,32 +797,34 @@ def test_the_cover_of_a_song_outlives_the_file(tmp_path, make_audio):
     assert api.cover("A", "Nothing") == ""
 
 
-def test_an_album_without_a_picture_of_its_own_gets_it_from_the_internet_once(tmp_path, make_audio):
-    api, asked = make(tmp_path, make_audio), []
-    covers = tmp_path / "covers"
-
-    def keep(album, data):
-        name = hashlib.sha1("\n".join(("a", album)).encode()).hexdigest()
-        covers.mkdir(exist_ok=True)
-        (covers / name).write_bytes(data)
+def test_albums_without_a_picture_of_their_own_get_it_from_the_internet(tmp_path, make_audio, monkeypatch):
+    api, asked, own = make(tmp_path, make_audio), [], {}
+    picture = lambda text: b"\xff\xd8\xff" + text.encode()
 
     def found(artist, album):
         asked.append(album)
-        return None if album == "Lost" else b"\xff\xd8\xff" + album.encode()
+        return None if album == "Lost" else picture(album)
 
-    right = lambda album: gui_api._picture_url(b"\xff\xd8\xff" + album.encode())
-    api._album_cover = found
-    keep("own", b"\xff\xd8\xffits own")
-    for album in ("one", "two"):  # a photo of the artist, say, when nothing better was found
-        keep(album, b"\xff\xd8\xffphoto")
-    assert api.cover("A", "Own") == gui_api._picture_url(b"\xff\xd8\xffits own") and not asked
-    assert api.cover("A", "One") == right("One") and api.cover("A", "Two") == right("Two")
-    assert api.cover("A", "None Kept") == right("None Kept")
-    assert api.cover("A", "Lost") == api.cover("A", "Lost") == ""
-    assert asked == ["One", "Two", "None Kept", "Lost"]
-    again = make(tmp_path, make_audio)
-    again._album_cover = found
-    assert again.cover("A", "One") == right("One") and len(asked) == 4  # kept
+    monkeypatch.setattr(gui_api, "album_cover", found)
+    api.library = lambda: [{"artist": "A", "album": name} for name in ("Own", "One", "Two", "None", "Lost")]
+
+    def has(album, text):
+        place, _ = api._own_cover("A", album)
+        gui_api._write_bytes(place, picture(text))
+
+    has("Own", "its own")
+    has("One", "photo")  # of the artist, say, when nothing better was found
+    has("Two", "photo")
+    shown = lambda album: api.cover("A", album)
+    assert shown("One") == gui_api._picture_url(picture("photo"))
+    api._look_for_covers(0)
+    assert asked == ["One", "Two", "None", "Lost"]
+    assert shown("Own") == gui_api._picture_url(picture("its own")) and shown("Lost") == ""
+    assert [shown(a) for a in ("One", "Two", "None")] == [gui_api._picture_url(picture(a)) for a in ("One", "Two", "None")]
+    api._look_for_covers(0)
+    assert asked[4:] == ["Lost"]  # only what was not found
+    has("One", "put there by hand")
+    assert shown("One") == gui_api._picture_url(picture("put there by hand"))
 
 
 def test_the_photo_of_an_artist_is_asked_once_and_kept(tmp_path, make_audio):

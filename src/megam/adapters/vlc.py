@@ -25,7 +25,7 @@ class DeviceError(Exception):
 class Vlc:
     def __init__(self, host: str):
         # VLC shows the address as http://name.local, and that is what gets pasted
-        self._host = host.strip().removeprefix("http://").rstrip("/")
+        self._host = re.sub("^https?://", "", host.strip(), flags=re.IGNORECASE).rstrip("/")
 
     def _request(self, path: str, timeout: float = 60, **options):
         try:

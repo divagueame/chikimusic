@@ -219,7 +219,7 @@ def test_albums_the_artists_list_leaves_out_are_found_by_searching():
             return 200, {"data": [row(1, "Gold") | {"release_date": "2003-01-01", "fans": 9}]}
         if "search/album" in url:
             return 200, {"data": [
-                row(1, "Gold"), row(2, "Gold (Deluxe)"), row(3, "Pastel Blues"), row(4, "Some Collection"), row(5, "Pastel Blues"),
+                row(1, "Gold"), row(2, "Gold (Deluxe)"), row(3, "Pastel Blues"), row(4, "Hardly Known"), row(5, "Pastel Blues"),
                 row(6, "By Another", artist=9), row(7, "A Song", kind="single"), row(8, "Silent"), {"id": 9, "title": None}]}
         ident = int(url.rsplit("/", 1)[1])
         if ident == 8:
@@ -238,3 +238,36 @@ def test_the_list_is_enough_when_the_search_fails():
     deezer = DeezerCatalog(lambda url, headers: (500, {}), sleep=lambda seconds: None)
     listed = [Album(Artist("A", ref="dz:1"), "One")]
     assert deezer.with_unlisted(listed[0].artist, listed) == listed
+
+
+def _leaving_out(rows, answer):
+    """A catalogue whose list is empty and whose search gives `rows`: (id, title)."""
+    asked = []
+
+    def fetch(url, headers):
+        asked.append(url)
+        if "search/album" in url:
+            return 200, {"data": [{"id": i, "title": t, "record_type": "album", "artist": {"id": 1}} for i, t in rows]}
+        return answer(int(url.rsplit("/", 1)[1]))
+
+    waits = []
+    shown = DeezerCatalog(fetch, sleep=waits.append).with_unlisted(Artist("A", ref="dz:1"), [])
+    return sorted(a.title for a in shown), len(asked), waits
+
+
+def test_a_hardly_known_edition_does_not_hide_the_album_left_out():
+    fans = {1: 5, 2: 50_000}
+    album = lambda i: (200, {"id": i, "title": "X", "record_type": "album", "fans": fans[i]})
+    assert _leaving_out([(1, "X (Karaoke)"), (2, "X")], album)[0] == ["X"]
+
+
+def test_collections_are_not_what_was_left_out():
+    album = lambda i: (200, {"id": i, "title": f"Album {i}", "record_type": "album", "fans": 9000})
+    rows = [(1, "The Very Best of A"), (2, "30 Greatest Hits"), (3, "The Essential A"), (4, "The Atlantic Albums Collection"), (5, "Soul '69")]
+    assert _leaving_out(rows, album)[0] == ["Album 5"]
+
+
+def test_the_window_does_not_wait_for_a_catalogue_that_refuses():
+    for refusal in ((200, {"error": {"code": 4, "message": "Quota limit exceeded"}}), (500, {})):
+        shown, asked, waits = _leaving_out([(i, f"Album {i}") for i in range(1, 41)], lambda i: refusal)
+        assert shown == [] and asked <= 8 and waits == []

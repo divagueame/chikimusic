@@ -1895,6 +1895,9 @@ class Api:
 
     def _look_for_covers(self, pause: float = 0.3) -> None:
         try:
+            if not _online():
+                self._covers_sought = None  # the next time the window asks
+                return
             albums, times = [], Counter()
             for row in self.library():
                 kept, data = self._own_cover(row["artist"], row["album"])

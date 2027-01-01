@@ -2749,3 +2749,16 @@ def test_downloads_start_again_after_something_nobody_foresaw(tmp_path, make_aud
     api._start_worker()
     finish(api)
     assert [i["state"] for i in api.status()["items"]] == ["done"]
+
+
+def test_covers_are_looked_for_again_when_there_was_no_internet(tmp_path, make_audio, monkeypatch):
+    api, asked, online = make(tmp_path, make_audio), [], [False, True]
+    monkeypatch.setattr(gui_api, "album_cover", lambda artist, album: asked.append(album))
+    monkeypatch.setattr(gui_api, "_online", lambda: online.pop(0))
+    monkeypatch.setattr(gui_api.threading, "Thread", lambda target, daemon: SimpleNamespace(start=target))
+    api.library = lambda: [{"artist": "A", "album": "One"}]
+    api.look_for_covers()
+    assert asked == []
+    api.look_for_covers()
+    api.look_for_covers()  # not twice the same day
+    assert asked == ["One"]

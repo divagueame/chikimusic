@@ -2748,6 +2748,37 @@ def test_a_name_in_another_alphabet_is_looked_for_in_ours_too(tmp_path, make_aud
     assert _search(tmp_path / "2", make_audio, "nobody", {}, [])[1] == ["nobody"]
 
 
+def test_a_title_pasted_whole_is_looked_for_without_its_brackets(tmp_path, make_audio):
+    found, asked = _search(tmp_path, make_audio, "Queen - Song (Official Video)", {"Queen - Song": [("Queen", 9)]}, [])
+    assert found == ["Queen"] and asked[-1] == "Queen - Song"
+    guess = {"Queen - Song (Audio)": [("Quentin", 9)]}  # Deezer's, of somebody else
+    assert _search(tmp_path / "1", make_audio, "Queen - Song (Audio)", guess | {"Queen - Song": [("Queen", 9)]}, [])[0][0] == "Queen"
+    assert _search(tmp_path / "3", make_audio, "Queen - Song (Audio)", guess, [])[0] == ["Quentin"]
+    named = _search(tmp_path / "2", make_audio, "Sunn (O)", {"Sunn (O)": [("Sunn (O)", 9)]}, [])
+    assert named == (["Sunn (O)"], ["Sunn (O)"])  # found as typed: no second search
+
+
+def test_artists_found_stay_when_the_catalogue_then_refuses(tmp_path, make_audio):
+    asked, metadata = [], FakeMetadata()
+
+    def search(text):
+        asked.append(text)
+        if len(asked) > 1:
+            raise MetadataError("over its limit")
+        return [Artist("Quentin", ref="1", fans=9)]
+
+    def refuses(text):
+        raise MetadataError("over its limit")
+
+    metadata.search_artists = search
+    for albums, searches in ((lambda text: [], 2), (refuses, 1)):  # refused already: not asked again
+        asked.clear()
+        metadata.artists_of_album = albums
+        api = make(tmp_path / str(searches), make_audio)
+        api._make_metadata = lambda config: metadata
+        assert [a["name"] for a in api.artists("Queen - Song (Audio)")] == ["Quentin"] and len(asked) == searches
+
+
 def test_the_album_an_artist_was_found_by_is_marked(tmp_path, make_audio):
     metadata, artist = FakeMetadata(), Artist("Hers", ref="1", disambiguation="Her Album (Vol. II)")
     metadata.artists_of_album = lambda q: [artist]

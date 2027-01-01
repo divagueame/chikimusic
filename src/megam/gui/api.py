@@ -365,6 +365,8 @@ class Api:
         self._worker: threading.Thread | None = None
         self._phone_busy = threading.Lock()
         self._copier: threading.Thread | None = None
+        self._joining = threading.RLock()  # guards what is left to copy
+        self._taking: tuple | None = None  # (to, keep, albums) of the copy that runs, while more can join it
         self._copy_status = {"running": False, "text": "", "done": 0, "total": 0, "result": None}
         self._status = {}
         self._report()
@@ -963,10 +965,11 @@ class Api:
             return
         if self._unfinished["pairs"] and (self._unfinished["to"], self._unfinished["keep"]) != ("phone", config.remove_sent != "yes"):
             return  # it would take the place of that one
-        if item.cancel.is_set() or not self._phone_busy.acquire(blocking=False):
-            return  # it stays on the computer, for the Library to copy later
+        pairs, keep = [[item.saved.artist.name, item.saved.title]], config.remove_sent != "yes"
+        if item.cancel.is_set() or self._joins("phone", pairs, keep) or not self._phone_busy.acquire(blocking=False):
+            return  # if it did not join, it stays on the computer, for the Library to copy later
         self._cancel.clear()
-        self._upload([[item.saved.artist.name, item.saved.title]], keep=config.remove_sent != "yes")
+        self._upload(pairs, keep)
 
     def _wait_out_the_block(self, item: Item) -> None:
         self._resume.clear()
@@ -1956,9 +1959,10 @@ class Api:
         device = self._make_device(self._config)
         copied, failed = 0, []
         with Store(self._config.db_path) as store:
-            for number, (artist, album) in enumerate(pairs, 1):
-                if self._cancel.is_set():
-                    break
+            number = 0
+            while pair := self._next_to_copy(pairs, number):
+                number += 1
+                artist, album = pair
                 label = f"{artist} - {album}"
                 self._copy_status |= {"album": number, "albums": len(pairs)}
 
@@ -1977,7 +1981,7 @@ class Api:
                     failed.append(self._t(PHONE_GONE))  # its songs are tried again, so not one by one
                     break
                 failed += [f"{name}: {reason}" for name, reason in report.kept]
-                self._done_with([pairs[number - 1]])
+                self._done_with([pair])
                 self._resumes = 0
         return {"copied": copied, "failed": failed}
 
@@ -1986,8 +1990,27 @@ class Api:
         _write(self._copy_file, self._unfinished)
 
     def _done_with(self, pairs: list) -> None:
-        old = self._unfinished
-        self._remember(old["to"], [p for p in old["pairs"] if p not in pairs], old["keep"])
+        with self._joining:
+            old = self._unfinished
+            self._remember(old["to"], [p for p in old["pairs"] if p not in pairs], old["keep"])
+
+    def _next_to_copy(self, pairs: list, number: int) -> list | None:
+        with self._joining:
+            if number < len(pairs) and not self._cancel.is_set():
+                return pairs[number]
+            self._taking = None  # too late to join
+
+    def _joins(self, to: str, pairs: list, keep: bool) -> bool:
+        """Whether the copy that runs takes these too, after its own."""
+        with self._joining:
+            if not self._taking or self._taking[:2] != (to, keep) or self._cancel.is_set():
+                return False
+            running, left = self._taking[2], self._unfinished["pairs"]
+            new = [p for p in pairs if p not in running or p not in left]
+            self._remember(to, [*left, *(p for p in new if p not in left)], keep)
+            running += new
+            self._copy_status |= {"albums": len(running)}
+            return True
 
     def resume_copy(self) -> None:
         """Carry on with the copy that was cut short, as it was asked for."""
@@ -2007,11 +2030,13 @@ class Api:
         says whether the files stay."""
         if keep is None:
             keep = self._config.remove_sent != "yes"
-        self._start_copy(self._upload, pairs, keep)
+        if not self._joins("phone", pairs, keep):
+            self._start_copy(self._upload, pairs, keep)
 
     def to_computer(self, pairs: list) -> None:
         """Like `to_phone`, the other way."""
-        self._start_copy(self._download_back, pairs)
+        if not self._joins("computer", pairs, True):
+            self._start_copy(self._download_back, pairs)
 
     def _start_copy(self, copy, *args) -> None:
         self._phone_task()
@@ -2035,15 +2060,19 @@ class Api:
         self._copy_status = {"running": True, "to": to, "text": self._t("Connecting to the phone..."),
                              "done": 0, "total": 0, "result": None}
         try:
-            old = self._unfinished  # of the same kind: still to be continued after this one
-            rest = [p for p in old["pairs"] if p not in pairs] if (old["to"], old["keep"]) == (to, keep) else []
-            self._remember(to, [*pairs, *rest], keep)
+            with self._joining:
+                old, pairs = self._unfinished, list(pairs)  # of the same kind: still to be continued after this one
+                rest = [p for p in old["pairs"] if p not in pairs] if (old["to"], old["keep"]) == (to, keep) else []
+                self._remember(to, [*pairs, *rest], keep)
+                self._taking = to, keep, pairs
             with awake():
                 result = self._copy(pairs, one)
             if self._cancel.is_set():  # stopped on purpose, so nothing is to start again by itself
                 self.forget_copy()
         except Exception as error:
             result = {"copied": 0, "failed": [self._why(error)]}
+        with self._joining:
+            self._taking = None
         if not result["copied"] and not result["failed"]:
             result = None  # there was nothing to copy, so nothing to say
         self._copy_status = {"running": False, "to": to, "text": "", "done": 0, "total": 0, "result": result}

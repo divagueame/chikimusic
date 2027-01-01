@@ -5,7 +5,7 @@ import subprocess
 import sys
 import threading
 import time
-from contextlib import closing
+from contextlib import closing, suppress
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -2617,6 +2617,84 @@ def test_a_copy_waiting_for_a_busy_phone_has_its_turn(tmp_path, make_audio, monk
     finish(api)
     polls(api, 1)
     assert done == ["New", "Old"]
+
+
+def _slow_phone(api, monkeypatch, done):
+    """A copy whose first album goes on until `go` is set; each album copied is added to `done`."""
+    at_home(api, monkeypatch)
+    started, go = threading.Event(), threading.Event()
+
+    def upload(store, device, library, artist, album, **options):
+        started.set()
+        assert go.wait(10)
+        done.append((album, options["keep"]))
+        return phone.CopyReport(verified=["x"])
+
+    monkeypatch.setattr(phone, "upload", upload)
+    return started, go
+
+
+def test_albums_asked_for_during_a_copy_follow_it(tmp_path, make_audio, monkeypatch):
+    api, done = make(tmp_path, make_audio), []
+    started, go = _slow_phone(api, monkeypatch, done)
+    first = [["A", "One"]]
+    api.to_phone(first, True)
+    assert started.wait(10)
+    api.to_phone([["A", "Two"], ["A", "One"]], True)  # One is being copied already
+    api.to_phone([["A", "Two"]], True)
+    assert api.status()["copy"]["albums"] == 2 and api.status()["copy"]["left"] == 2
+    assert reopen(api)._unfinished["pairs"] == [["A", "One"], ["A", "Two"]]  # also after closing
+    for other in (lambda: api.to_phone([["A", "B"]], False), lambda: api.to_computer([["A", "B"]])):
+        with pytest.raises(RuntimeError, match="busy"):  # of another kind
+            other()
+    go.set()
+    finish(api)
+    assert done == [("One", True), ("Two", True)] and first == [["A", "One"]]
+    assert api.status()["copy"]["result"] == {"copied": 2, "failed": []} and api.status()["copy"]["left"] == 0
+    api.to_phone([["A", "One"]], True)  # finished: this is a new copy
+    finish(api)
+    assert len(done) == 3
+
+
+def test_nothing_follows_a_copy_that_is_being_stopped(tmp_path, make_audio, monkeypatch):
+    api, done = make(tmp_path, make_audio), []
+    started, go = _slow_phone(api, monkeypatch, done)
+    api.to_phone([["A", "One"]], True)
+    assert started.wait(10)
+    api.to_phone([["A", "Two"]], True)
+    api.cancel()
+    with pytest.raises(RuntimeError, match="busy"):
+        api.to_phone([["A", "Three"]], True)
+    go.set()
+    finish(api)
+    assert done == [("One", True)] and api.status()["copy"]["left"] == 0
+
+
+def test_an_album_downloaded_during_a_copy_follows_it(tmp_path, make_audio, monkeypatch):
+    api, done = make(tmp_path, make_audio), []
+    api._config = replace(api._config, auto_copy="yes", phone_host="phone")
+    started, go = _slow_phone(api, monkeypatch, done)
+    api.to_phone([["A", "Old"]], api._config.remove_sent != "yes")
+    assert started.wait(10)
+    item = SimpleNamespace(got=True, resumed=False, saved=Album(Artist("A"), "New"), cancel=threading.Event())
+    api._copy_when_done(item)
+    go.set()
+    finish(api)
+    assert [album for album, _ in done] == ["Old", "New"]
+
+
+def test_no_album_is_lost_when_it_is_asked_for_as_the_copy_ends(tmp_path, make_audio, monkeypatch):
+    api, done = make(tmp_path, make_audio), []
+    at_home(api, monkeypatch)
+    monkeypatch.setattr(phone, "upload", lambda s, d, l, artist, album, **o: done.append(album) or phone.CopyReport(verified=["x"]))
+    asked = []
+    for n in range(150):
+        with suppress(RuntimeError):  # refused is said; taken and then not copied is not
+            api.to_phone([["A", str(n)]], True)
+            asked.append(str(n))
+        time.sleep(0.0005 * (n % 4))
+    finish(api)
+    assert sorted(done) == sorted(asked) and api.status()["copy"]["left"] == 0
 
 
 def test_stop_also_forgets_what_was_left_from_before(tmp_path, make_audio, monkeypatch):

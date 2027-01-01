@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pytest
@@ -80,6 +81,15 @@ def test_failed_download_leaves_no_finished_file(tmp_path, cancelled, error, rai
         YouTube(ydl).download(TRACK, tmp_path, lambda: cancelled and any(tmp_path.rglob("abc.m4a")))
     assert not (tmp_path / "abc.m4a").exists()
     assert list((tmp_path / ".part").rglob("abc.m4a"))  # kept for resuming
+
+
+def test_a_finished_song_is_kept_when_its_folder_cannot_be_removed_yet(tmp_path, monkeypatch):
+    def held(path, *args, **kwargs):  # an antivirus reading it, on Windows
+        raise PermissionError("used by another process")
+
+    monkeypatch.setattr(os, "rmdir", held)
+    ydl, _ = fake()
+    assert YouTube(ydl).download(TRACK, tmp_path, lambda: False).path.exists()
 
 
 def test_a_passing_refusal_is_retried(tmp_path):

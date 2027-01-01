@@ -3,6 +3,7 @@
 import re
 import unicodedata
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
@@ -169,7 +170,8 @@ def _destination(
 def _discard_others(store: Store, library: Path, track_id: int, keep: str) -> None:
     for record in store.files("mac"):
         if record.track_id == track_id and record.path != keep:
-            (library / record.path).unlink(missing_ok=True)
+            with suppress(OSError):  # open in another program, on Windows: it stays, and counts no more
+                (library / record.path).unlink(missing_ok=True)
             store.mark_deleted(record.id)
 
 

@@ -956,6 +956,26 @@ def test_a_wrong_song_is_replaced_from_the_library(tmp_path, make_audio):
     assert [s["state"] for s in api.songs(ident)] == ["have"]
 
 
+def test_a_wrong_song_that_is_in_use_counts_no_more_once_replaced(tmp_path, make_audio, monkeypatch):
+    api, ident, song, old = downloaded_one(tmp_path, make_audio)
+    unlink = Path.unlink
+
+    def held(path, *args, **kwargs):  # open in another program, on Windows
+        if path == old:
+            raise PermissionError("used by another process")
+        unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", held)
+    api.pick_video(ident, song["id"], 0)
+    finish(api)
+    assert api.status()["items"][0]["note"] == "Replaced One"
+    api.library()  # looks at what is on the disk
+    with Store(tmp_path / "m.db") as store:
+        (left,) = store.files("mac")
+        assert tmp_path / "music" / left.path != old
+        assert store._db.execute("SELECT error FROM job ORDER BY id DESC").fetchone()[0] is None
+
+
 def test_the_old_song_stays_if_the_new_one_fails(tmp_path, make_audio):
     api, ident, song, old = downloaded_one(tmp_path, make_audio)
 

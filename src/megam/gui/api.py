@@ -40,7 +40,7 @@ from megam.adapters.vlc import DeviceError
 from megam.cli import common
 from megam.config import Config
 from megam.db.store import Store
-from megam.domain.match import match_key, same_alphabet
+from megam.domain.match import match_key, same_alphabet, without_brackets
 from megam.domain.models import Album, Artist, Candidate, SourceBlocked, SourceTrack, Track
 from megam.usecases import discover, get, library, phone, playlists, repair, search
 
@@ -689,6 +689,8 @@ class Api:
                 if _OTHER_SCRIPT.search(text):  # BTS, typed in Korean
                     called += [a for a in found if a.fans >= 1000 and not _OTHER_SCRIPT.search(a.name)]
                 called = famous + called + known
+        if not called and (bare := without_brackets(text)) != text:  # "Artist - Song (Official Video)", pasted
+            called = self._look_for(bare)
         first: dict = {}
         for artist in called + found:
             first.setdefault(artist.ref or artist, artist)

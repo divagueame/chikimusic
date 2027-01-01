@@ -323,3 +323,12 @@ def test_the_album_typed_is_the_note_although_its_song_is_famous():
     for kinds, note in ((("album", "album", "album"), "T"), (("album", "album", "ep"), "Another")):
         deezer = DeezerCatalog(lambda url, headers: (200, {"data": [song] if "search/track" in url else rows(*kinds)}))
         assert [(a.name, a.disambiguation) for a in deezer.artists_of_album("T")] == [("A0", "T"), ("A2", note), ("A1", "T")]
+
+
+def test_a_song_typed_with_its_artist_needs_no_fame():
+    row = lambda name, title, rank: {"title": title, "rank": rank, "album": {"title": "On"}, "artist": {"id": name, "name": name}}
+    songs = [row("Extremoduro", "So payaso", 388_056), row("Payaso", "Payaso", 380_000), row("Fan", "So payaso (Extremoduro cover)", 90)]
+    found = lambda text: [a.name for a in DeezerCatalog(
+        lambda url, headers: (200, {"data": songs if "search/track" in url else []})).artists_of_album(text)]
+    assert found("extremoduro so payaso") == found("So payaso by Extremoduro") == ["Extremoduro"]
+    assert found("so payaso") == found("payaso") == found("by") == []  # a song nobody named the artist of

@@ -122,7 +122,12 @@ class DeezerCatalog:
     def artists_of_album(self, text: str) -> list[Artist]:
         """Those with an album, or a famous song, whose artist and title have every word of `text`.
         The note is the album, or the one the song is on."""
-        words = set(match_key(text).split())
+        words = set(match_key(text).split()) - {"by"} or {"by"}
+
+        def known(song: dict) -> bool:
+            """Famous, or typed with its artist's name."""
+            least = 100_000 if set(match_key(song["artist"]["name"]).split()) < words else FAMOUS_SONG
+            return (song.get("rank") or 0) >= least
 
         def search(what: str, get) -> list[dict]:
             rows = get(f"{API}search/{what}?{urlencode({'q': text, 'limit': 25})}").get("data", [])
@@ -135,7 +140,7 @@ class DeezerCatalog:
         albums = search("album", self._get)
         rows = [(a["artist"], a["title"]) for a in albums]
         try:
-            if song := next((s for s in search("track", self._once) if (s.get("rank") or 0) >= FAMOUS_SONG), None):
+            if song := next(filter(known, search("track", self._once)), None):
                 row = song["artist"], song["album"]["title"]
                 # an album of theirs called so is what was typed; not a single or an EP of the song
                 row = next(((a["artist"], a["title"]) for a in albums

@@ -2748,6 +2748,16 @@ def test_a_name_in_another_alphabet_is_looked_for_in_ours_too(tmp_path, make_aud
     assert _search(tmp_path / "2", make_audio, "nobody", {}, [])[1] == ["nobody"]
 
 
+def test_a_title_pasted_whole_is_looked_for_without_its_brackets(tmp_path, make_audio):
+    found, asked = _search(tmp_path, make_audio, "Queen - Song (Official Video)", {"Queen - Song": [("Queen", 9)]}, [])
+    assert found == ["Queen"] and asked[-1] == "Queen - Song"
+    guess = {"Queen - Song (Audio)": [("Quentin", 9)]}  # Deezer's, of somebody else
+    assert _search(tmp_path / "1", make_audio, "Queen - Song (Audio)", guess | {"Queen - Song": [("Queen", 9)]}, [])[0][0] == "Queen"
+    assert _search(tmp_path / "3", make_audio, "Queen - Song (Audio)", guess, [])[0] == ["Quentin"]
+    named = _search(tmp_path / "2", make_audio, "Sunn (O)", {"Sunn (O)": [("Sunn (O)", 9)]}, [])
+    assert named == (["Sunn (O)"], ["Sunn (O)"])  # found as typed: no second search
+
+
 def test_the_album_an_artist_was_found_by_is_marked(tmp_path, make_audio):
     metadata, artist = FakeMetadata(), Artist("Hers", ref="1", disambiguation="Her Album (Vol. II)")
     metadata.artists_of_album = lambda q: [artist]

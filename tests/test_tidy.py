@@ -75,6 +75,14 @@ def test_albums_with_the_same_songs_are_suspects(tmp_path):
     assert (artist, titles, count) == ("A", ["First", "Second"], 4)
 
 
+def test_a_wrong_album_that_was_replaced_is_no_longer_a_suspect(tmp_path):
+    songs = ["One", "Two", "Three", "Four"]
+    with Store(tmp_path / "m.db") as store:
+        record(store, "First", songs)
+        record(store, "Second", songs, on_phone=False)  # known, and its files are gone
+        assert library.suspects(store) == []
+
+
 def test_accents_stored_differently_on_the_phone_still_match(tmp_path):
     with Store(tmp_path / "m.db") as store:
         album = record(store, "Heard", ["Canción-1"], on_phone=False)

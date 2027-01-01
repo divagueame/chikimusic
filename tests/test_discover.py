@@ -84,3 +84,10 @@ def test_without_a_connection_it_says_so_after_one_wait():
     with pytest.raises(OSError, match="unreachable"):
         suggest(Dead(), [f"a{n}" for n in range(9)])
     assert len(asked) == 6 and not all_asked.broken
+
+
+def test_the_next_volume_is_new_but_not_another_edition():
+    catalog = Releases(a=("Sen", 1, [
+        ("PO (Vol. II)", "2026-02-01"), ("PO (Vol. I) [Deluxe]", "2026-03-01"), ("PO (Vol. I) (Deluxe, 2 CD)", "2026-03-02"),
+        ("PO (Part 3)", "2026-04-01"), ("PO (20th Anniversary)", "2026-05-01")]))
+    assert new(catalog, Sen={"PO (Vol. I)", "PO"}) == [("a", "PO (Part 3)"), ("a", "PO (Vol. II)")]

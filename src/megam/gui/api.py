@@ -17,6 +17,7 @@ import time
 import urllib.error
 import urllib.request
 import webbrowser
+from collections import Counter
 from contextlib import nullcontext, suppress
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime
@@ -31,6 +32,7 @@ from megam import __version__
 from megam import config as settings
 from megam.adapters import releases, updater
 from megam.adapters.awake import awake
+from megam.adapters.cover import album_cover
 from megam.adapters.deezer import DeezerCatalog, artist_photo
 from megam.adapters.musicbrainz import MetadataError
 from megam.adapters.tags import TagError, audio_length, read_cover
@@ -222,9 +224,14 @@ def _write_bytes(file: Path, data: bytes) -> None:
     """Like `_write`, for a picture."""
     with suppress(OSError):
         file.parent.mkdir(parents=True, exist_ok=True)
-        partial = file.with_suffix(".tmp")
+        partial = file.with_name(f"{file.name}.tmp")
         partial.write_bytes(data)
         os.replace(partial, file)
+
+
+def _instead(kept: Path, data: bytes | None) -> Path:
+    """Where a picture found to take the place of `data` is: with another in the files, it no longer counts."""
+    return kept.with_name(f"{kept.name}.{hashlib.sha1(data or b'').hexdigest()[:12]}")
 
 
 def _picture_url(data: bytes) -> str:
@@ -324,7 +331,7 @@ class Api:
         photo=artist_photo,
     ):
         self._config = config
-        self._photo = photo
+        self._photo, self._covers_sought = photo, None
         self._t = Translator(config.language)
         self._make_metadata, self._make_source = metadata, source
         self._open_web = webbrowser.open
@@ -671,6 +678,7 @@ class Api:
 
         called = [a for a in found if alike(a) == 1] or [a for a in found[:1] if alike(a) >= 0.8]  # misspelled
         called.sort(key=lambda a: -a.fans)
+        called = called[:1] + [a for a in called[1:] if a.fans >= 1000]
         if not called or called[0].fans < FAMOUS:
             with suppress(MetadataError):
                 known = self._metadata.artists_of_album(text)
@@ -728,7 +736,8 @@ class Api:
         self._report(self._t("Loading the albums of {name}...", name=artist.name))
         with Store(self._config.db_path) as store:
             found = search.albums_with_ownership(self._metadata, store, artist)
-        return self._album_rows(found)
+        # found by an album typed in the search, the artist has its title for a note
+        return [r | {"wanted": r["title"] == artist.disambiguation} for r in self._album_rows(found)]
 
     def _album_rows(self, found: list) -> list[dict]:
         start = len(self._albums)
@@ -1673,6 +1682,9 @@ class Api:
             if not self._player:
                 return
             if (code := self._player.poll()) is None:
+                at = getattr(self._player, "at", None)  # the page knows; our clock runs on while Windows sleeps
+                if at is not None and self._paused_at is None:
+                    self._since = time.monotonic() - at
                 quiet = self._paused_at is None and self._quiet_from is not None
                 if not quiet or time.monotonic() - self._since < self._quiet_from:
                     if abs(self._elapsed() - self._kept_at) >= KEEP_EVERY:  # should the app be killed
@@ -1848,10 +1860,14 @@ class Api:
             self._phone_busy.release()
 
     def cover(self, artist: str, album: str) -> str:
-        """The album's picture as a data URL, "" if never seen.
+        """The album's picture as a data URL, "" if there is none."""
+        kept, data = self._own_cover(artist, album)
+        with suppress(OSError):  # none found for it, as a rule
+            data = _instead(kept, data).read_bytes()
+        return _picture_url(data) if data else ""
 
-        A copy is kept: the files leave for the phone.
-        """
+    def _own_cover(self, artist: str, album: str) -> tuple[Path, bytes | None]:
+        """What its files have; a copy is kept, and where: the files leave for the phone."""
         keys = match_key(artist), match_key(album)
         kept = self._config.db_path.parent / "covers" / hashlib.sha1("\n".join(keys).encode()).hexdigest()
         data = None
@@ -1862,7 +1878,30 @@ class Api:
             _write_bytes(kept, data)
         elif kept.is_file():
             data = kept.read_bytes()
-        return _picture_url(data) if data else ""
+        return kept, data
+
+    def look_for_covers(self) -> None:
+        """Once a day, unseen: for albums with no picture, or one that others have too, as a photo of the artist."""
+        with self._lock:
+            if self._covers_sought == date.today():
+                return
+            self._covers_sought = date.today()
+        threading.Thread(target=self._look_for_covers, daemon=True).start()
+
+    def _look_for_covers(self, pause: float = 0.3) -> None:
+        try:
+            albums, times = [], Counter()
+            for row in self.library():
+                kept, data = self._own_cover(row["artist"], row["album"])
+                times[data] += 1
+                albums.append((row["artist"], row["album"], _instead(kept, data), data))
+            for artist, album, place, data in albums:
+                if (not data or times[data] > 1) and not place.exists():
+                    if found := album_cover(artist, album):
+                        _write_bytes(place, found)
+                    time.sleep(pause)  # Deezer refuses many at once
+        except Exception as error:  # nobody is waiting
+            log.warning("cannot look for covers: %s", error)
 
     def artist_picture(self, artist: str) -> str:
         """The artist's photo as a data URL, "" if there is none. Asked of Deezer once, then kept."""

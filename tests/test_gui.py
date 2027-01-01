@@ -51,6 +51,11 @@ def missing_of(api, ident):
 
 
 @pytest.fixture(autouse=True)
+def no_covers_from_the_internet(monkeypatch):
+    monkeypatch.setattr(gui_api, "album_cover", lambda artist, album: None)
+
+
+@pytest.fixture(autouse=True)
 def home(tmp_path, monkeypatch):
     """Saving the settings tries the music folder, which is in the home folder unless said."""
     monkeypatch.setenv("USERPROFILE" if sys.platform == "win32" else "HOME", str(tmp_path / "home"))
@@ -790,6 +795,36 @@ def test_the_cover_of_a_song_outlives_the_file(tmp_path, make_audio):
     file.unlink()  # moved to the phone
     assert api.cover(row["artist"], row["album"]) == shown
     assert api.cover("A", "Nothing") == ""
+
+
+def test_albums_without_a_picture_of_their_own_get_it_from_the_internet(tmp_path, make_audio, monkeypatch):
+    api, asked, own = make(tmp_path, make_audio), [], {}
+    picture = lambda text: b"\xff\xd8\xff" + text.encode()
+
+    def found(artist, album):
+        asked.append(album)
+        return None if album == "Lost" else picture(album)
+
+    monkeypatch.setattr(gui_api, "album_cover", found)
+    api.library = lambda: [{"artist": "A", "album": name} for name in ("Own", "One", "Two", "None", "Lost")]
+
+    def has(album, text):
+        place, _ = api._own_cover("A", album)
+        gui_api._write_bytes(place, picture(text))
+
+    has("Own", "its own")
+    has("One", "photo")  # of the artist, say, when nothing better was found
+    has("Two", "photo")
+    shown = lambda album: api.cover("A", album)
+    assert shown("One") == gui_api._picture_url(picture("photo"))
+    api._look_for_covers(0)
+    assert asked == ["One", "Two", "None", "Lost"]
+    assert shown("Own") == gui_api._picture_url(picture("its own")) and shown("Lost") == ""
+    assert [shown(a) for a in ("One", "Two", "None")] == [gui_api._picture_url(picture(a)) for a in ("One", "Two", "None")]
+    api._look_for_covers(0)
+    assert asked[4:] == ["Lost"]  # only what was not found
+    has("One", "put there by hand")
+    assert shown("One") == gui_api._picture_url(picture("put there by hand"))
 
 
 def test_the_photo_of_an_artist_is_asked_once_and_kept(tmp_path, make_audio):
@@ -2651,8 +2686,9 @@ def _search(tmp_path, make_audio, text, artists, of_album):
     # a well-known artist is what was meant, even misspelled
     ("pink", [("P!nk", 10**7), ("Pink Floyd", 10**7)], ["Doja Cat"], ["P!nk", "Pink Floyd"]),
     ("metalica", [("Metallica", 10**7), ("Metalican", 2)], ["Cidinei"], ["Metallica", "Metalican"]),
-    # all those called exactly so
-    ("Junip", [("Junip", 9000), ("Other", 9), ("JUNIP", 50)], ["K1"], ["Junip", "JUNIP", "K1", "Other"]),
+    # namesakes stay together, but for those nobody follows
+    ("Junip", [("Junip", 9000), ("Other", 9), ("JUNIP", 2000), ("junip", 3)], ["K1"],
+     ["Junip", "JUNIP", "K1", "Other", "junip"]),
     ("low", [("Flow", 10**6), ("Low", 23099)], ["David Bowie"], ["Low", "David Bowie", "Flow"]),
 ])
 def test_what_the_search_puts_first(tmp_path, make_audio, text, artists, of_album, shown):
@@ -2672,3 +2708,13 @@ def test_a_name_in_another_alphabet_is_looked_for_in_ours_too(tmp_path, make_aud
     found, asked = _search(tmp_path, make_audio, "океан ельзи", {"okean elzi": [("Okean Elzy", 9)]}, [])
     assert found == ["Okean Elzy"] and asked == ["океан ельзи", "okean elzi"]
     assert _search(tmp_path / "2", make_audio, "nobody", {}, [])[1] == ["nobody"]
+
+
+def test_the_album_an_artist_was_found_by_is_marked(tmp_path, make_audio):
+    metadata, artist = FakeMetadata(), Artist("Hers", ref="1", disambiguation="Her Album (Vol. II)")
+    metadata.artists_of_album = lambda q: [artist]
+    metadata.albums = lambda a: [Album(artist, title, ref=title) for title in ("Her Album (Vol. I)", "Her Album (Vol. II)")]
+    api = make(tmp_path, make_audio)
+    api._make_metadata = lambda config: metadata
+    api.artists("her album")
+    assert {a["title"]: a["wanted"] for a in api.albums(0)} == {"Her Album (Vol. I)": False, "Her Album (Vol. II)": True}

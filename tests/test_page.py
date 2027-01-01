@@ -728,7 +728,7 @@ def test_a_window_left_open_goes_on_looking_for_what_is_new(drive):
     assert drive("""
         const looks = () => calls.filter(c => c.startsWith("look_for")).length;
         note(looks()); every.filter(([, ms]) => ms >= 60000).forEach(([act]) => act()); note(looks());
-    """, "window.every = []; const real = setInterval; window.setInterval = (act, ms) => { every.push([act, ms]); return real(act, ms); };") == ["2", "4"]
+    """, "window.every = []; const real = setInterval; window.setInterval = (act, ms) => { every.push([act, ms]); return real(act, ms); };") == ["3", "6"]
 
 
 def test_play_on_an_album_goes_on_with_its_paused_first_song(drive):
@@ -841,3 +841,30 @@ def test_the_folder_chosen_is_written_in_the_settings(drive):
         fake.choose_folder = async () => "/Volumes/Disk/Music"; at("choose-folder").click(); await wait(); note(at("library-dir").value);
     """
     assert drive(steps) == ["true", "/Volumes/Disk/Music"]
+
+
+def test_adding_that_fails_is_said_and_can_be_tried_again(drive):
+    steps = """
+        await search("A"); one("#content .card").click(); await wait();
+        fake.download = async () => { throw new Error("disk"); };
+        [...document.querySelectorAll("#actions button")].at(-1).click(); await wait();
+        note(at("status").textContent); note([...document.querySelectorAll("#actions button")].at(-1).disabled);
+    """
+    assert drive(steps) == ["Something went wrong: disk", "false"]
+
+
+def test_the_album_searched_for_comes_first(drive):
+    steps = """
+        fake.albums = async () => ["X", "Y", "Z"].map((title, index) => ({ index, title, year: 2000, type: "Album", cover: "", fans: index ? 0 : 9, have: [], wanted: title === "Z" }));
+        await search("z"); one("#content .card").click(); await wait();
+        note([...document.querySelectorAll("#content .card b")].map(b => b.textContent).join());
+    """
+    assert drive(steps) == ["Z,X,Y"]
+
+
+def test_nothing_fails_in_silence(drive):
+    steps = """
+        fake.open_folder = async () => { throw new Error("no such folder"); };
+        at("go-settings").click(); await wait(); at("folder").click(); await wait(); note(at("status").textContent);
+    """
+    assert drive(steps)[-1] == "Something went wrong: no such folder"

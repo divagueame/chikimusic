@@ -16,7 +16,7 @@ NOISE |= set(same_alphabet(" ".join(NOISE))[0].split())  # as compared with othe
 # a different recording, unless the track or album says so itself
 _VERSIONS = set("live remix instrumental karaoke cover acoustic demo".split())
 _ELSEWHERE = {
-    "live": r"\b(наживо|вживу|живьем|живьём|концерт)\b|(?<!ド)ライブ(?!ラ)", "remix": r"\b(remixes|rmx)\b|\bрем[іи]кс\b|リミックス",
+    "live": r"\b(наживо|вживу|живьем|живьём|концерт)\b|(?<!ド)ライブ(?!ラ)", "remix": r"\b(remixes|remixed|rmx)\b|\bрем[іи]кс\b|リミックス",
     "karaoke": r"\bкараоке\b|カラオケ", "cover": r"\bкавер\b|カバー", "instrumental": r"\binstrumentals\b|\b[іи]нструментал\b",
     "acoustic": r"\b(acoustique|acustic[oa]|akustik|akustisch|акустик\w*|акустичн\w*)\b",
     "sped up": r"\b(sped up|speed up|nightcore)\b", "slowed": r"\bslowed\b",

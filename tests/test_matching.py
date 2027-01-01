@@ -119,3 +119,10 @@ def test_parts_numbered_in_roman_are_told_apart():
     assert not match_tracks([Track("Song, Part II", 1, duration=200)], [SourceTrack("u", "Song, Part I", 200)], "Кіно").pairs
     (pair,) = match_tracks([Track("Thank You", 1, duration=200)], [SourceTrack("u", "Boyz II Men - Thank You", 200)], "Boyz II Men").pairs
     assert pair.score == 1
+
+
+def test_a_remixed_record_is_not_the_usual_one():
+    remixed = [SourceTrack("u", "Metallica - Leper Messiah (Remixed and Remastered)", 340)]
+    song = [Track("Leper Messiah", 6, duration=340)]
+    assert not match_tracks(song, remixed, "Metallica", "Master Of Puppets (Remastered)").pairs
+    assert match_tracks(song, remixed, "Metallica", "Master Of Puppets (Remixed)").pairs

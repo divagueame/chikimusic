@@ -73,7 +73,16 @@ function actions(...buttons) {
 }
 
 function button(label, onclick, primary) {
-  return el("button", { textContent: label, onclick, className: primary ? "primary" : "" });
+  const press = async event => {
+    try {
+      await onclick(event);
+    } catch (error) {
+      node.disabled = false;  // to try again
+      throw error;
+    }
+  };
+  const node = el("button", { textContent: label, onclick: press, className: primary ? "primary" : "" });
+  return node;
 }
 
 // small words for an icon: its label, shown on hover and on focus, and read aloud

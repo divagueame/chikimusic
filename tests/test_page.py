@@ -879,3 +879,14 @@ def test_settings_that_are_refused_are_not_shown_as_if_kept(drive):
         note(at("status").textContent, at("remove-sent").checked, at("library-dir").value === "");
     """
     assert drive(steps) == ["Something went wrong: no such folder true true"]
+
+
+def test_a_button_whose_work_failed_can_be_pressed_again(drive):
+    steps = """
+        fake.library = async () => [{ ...album("Ana", "Uno", 2, 0), missing: 1, songs: 3 }];
+        fake.find_all_missing = async () => { throw new Error("busy disk"); };
+        at("go-library").click(); await wait();
+        const all = [...document.querySelectorAll("#content .summary button")].at(-1);
+        all.click(); note(all.disabled); await wait(); note(all.disabled, at("status").textContent);
+    """
+    assert drive(steps)[0] == "true" and drive(steps)[-1] == "false Something went wrong: busy disk"

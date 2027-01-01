@@ -1808,8 +1808,9 @@ $("settings").onclose = async () => {
   const kept = chosen === "customize" ? theme : $("theme").value;  // the custom one is kept by its own Save
   await api().set_appearance(appearance);
   const s = await busy(t("Saving..."), () => api().save_settings($("library-dir").value, $("host").value, $("small").checked, $("auto-copy").checked, $("language").value, kept, $("remove-sent").checked, $("favourites").checked, $("side-column").checked));
-  if (s) { fill(s); redraw(); say(t("Saved.")); checkPhone(); }
-  if (s && chosen === "customize") openLook();
+  if (!s) { paint(theme); return fill(await api().settings()); }  // refused: what was there still counts
+  fill(s); redraw(); say(t("Saved.")); checkPhone();
+  if (chosen === "customize") openLook();
 };
 
 // -- phone --

@@ -868,3 +868,14 @@ def test_nothing_fails_in_silence(drive):
         at("go-settings").click(); await wait(); at("folder").click(); await wait(); note(at("status").textContent);
     """
     assert drive(steps)[-1] == "Something went wrong: no such folder"
+
+
+def test_settings_that_are_refused_are_not_shown_as_if_kept(drive):
+    steps = """
+        fake.save_settings = async () => { throw new Error("no such folder"); };
+        at("go-settings").click(); await wait(); at("remove-sent").click(); at("library-dir").value = "x";
+        const closed = at("settings").onclose;  // called by hand, as in the custom theme's test
+        at("settings").onclose = null; at("settings").close("save"); await closed(); await wait();
+        note(at("status").textContent, at("remove-sent").checked, at("library-dir").value === "");
+    """
+    assert drive(steps) == ["Something went wrong: no such folder true true"]

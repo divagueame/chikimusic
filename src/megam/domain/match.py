@@ -4,6 +4,17 @@ import re
 import unicodedata
 from functools import lru_cache
 
+BRACKETS = re.compile(r"\s*[\(\[][^\)\]]*[\)\]]")
+
+
+def without_brackets(title: str) -> str:
+    return BRACKETS.sub("", title).strip() or title
+
+
+def _spoken(text: str) -> str:
+    """Its letters and digits, with spaces between the words."""
+    return " ".join("".join(c if unicodedata.category(c)[0] in "LMN" else " " for c in text).split())
+
 
 @lru_cache(maxsize=50_000)  # the Library asks for thousands of names each time
 def match_key(text: str) -> str:
@@ -22,15 +33,10 @@ def match_key(text: str) -> str:
     text_ = unicodedata.normalize("NFC", "".join(kept)).replace("&", " and ")
     for apostrophe in "'’":
         text_ = text_.replace(apostrophe, "")
-    words = "".join(c if unicodedata.category(c)[0] in "LMN" else " " for c in text_).split()
-    return " ".join(words) or unicodedata.normalize("NFC", text.strip().casefold())
-
-
-BRACKETS = re.compile(r"\s*[\(\[][^\)\]]*[\)\]]")
-
-
-def without_brackets(title: str) -> str:
-    return BRACKETS.sub("", title).strip() or title
+    words, name = _spoken(text_), without_brackets(text_)
+    if words and not _spoken(name):  # "÷ (Deluxe)" is not "- (Deluxe)"
+        return f"{name} {words}"
+    return words or unicodedata.normalize("NFC", text.strip().casefold())
 
 
 _CYRILLIC = re.compile("[\u0400-\u04ff]")

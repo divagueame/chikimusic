@@ -89,5 +89,5 @@ def test_without_a_connection_it_says_so_after_one_wait():
 def test_the_next_volume_is_new_but_not_another_edition():
     catalog = Releases(a=("Sen", 1, [
         ("PO (Vol. II)", "2026-02-01"), ("PO (Vol. I) [Deluxe]", "2026-03-01"), ("PO (Vol. I) (Deluxe, 2 CD)", "2026-03-02"),
-        ("PO (Part 3)", "2026-04-01"), ("PO (20th Anniversary)", "2026-05-01")]))
+        ("PO (Part 3)", "2026-04-01"), ("PO - DELUXE", "2026-04-02"), ("PO: Expanded Edition", "2026-04-03"), ("PO (20th Anniversary)", "2026-05-01")]))
     assert new(catalog, Sen={"PO (Vol. I)", "PO"}) == [("a", "PO (Part 3)"), ("a", "PO (Vol. II)")]

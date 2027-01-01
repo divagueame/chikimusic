@@ -196,7 +196,8 @@ Actions and choose "Re-run failed jobs", or leave it: the next merge releases it
 Nobody writes the version number: from the source it is `0.dev0`.
 
 YouTube changes often, and a handed-out app keeps the yt-dlp it was built with. Dependabot proposes each new
-one as a pull request (`.github/dependabot.yml`); merging it releases the apps with it.
+one as a pull request (`.github/dependabot.yml`). When the tests pass on both systems it is merged and released
+by itself (`merge-yt-dlp` in `.github/workflows/tests.yml`); when they fail it stays open.
 
 The packaged app looks once a day for a newer release and says so on its first screen. "Update" downloads it,
 checks it against GitHub's SHA-256 and starts it once to see that it works; then ChikiMusic closes, is

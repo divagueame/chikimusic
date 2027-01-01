@@ -1,4 +1,5 @@
 # Runs the tests on every pull request, on both systems ChikiMusic is made for.
+# Dependabot's yt-dlp updates are merged and released when they pass.
 name: Tests
 on:
   pull_request:
@@ -24,3 +25,25 @@ jobs:
           pip install uv
           choco install ffmpeg -y --no-progress
       - run: uv run --locked pytest -q -rs
+
+  merge-yt-dlp:
+    needs: test
+    # the actor too: a commit somebody else adds to the proposal is for a person to merge
+    if: >-
+      github.actor == 'dependabot[bot]'
+      && github.event.pull_request.user.login == 'dependabot[bot]'
+      && startsWith(github.head_ref, 'dependabot/uv/yt-dlp')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      NUMBER: ${{ github.event.pull_request.number }}
+      TESTED: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - run: gh pr merge "$NUMBER" --merge --match-head-commit "$TESTED"
+      # a merge made with this token starts no workflow by itself
+      - run: gh workflow run release.yml --ref main

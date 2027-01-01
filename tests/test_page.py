@@ -254,6 +254,18 @@ def test_what_the_phone_already_has_can_be_removed_not_copied_again(drive):
         'remove_files [[["Ana","Uno"]],true] Removed 2 songs from this computer.', "true false", "Ana – Uno"]
 
 
+def test_more_albums_can_be_sent_while_others_are_copied(drive):
+    assert drive("""
+        const texts = () => [...document.querySelectorAll("#actions button")].map(b => b.textContent.replace(/ {2}.*(?= →)/, "")).join();
+        at("phone").click(); await wait(); state.copy = { running: true, to: "phone", text: "B", album: 1, albums: 1, done: 0, total: 2 }; await wait();
+        note(texts()); document.querySelectorAll(".column .row")[0].click(); note(texts());
+        [...document.querySelectorAll("#actions button")].at(-1).click(); await wait();
+        note(calls.find(c => c.startsWith("to_phone")), texts());
+        state.copy = { ...state.copy, to: "computer" }; await wait(); document.querySelectorAll(".column .row")[0].click(); note(texts());
+    """, 'fake.library = async () => [album("Ana", "Uno", 2, 0)];') == [
+        "Stop copying", "Stop copying,Copy 1 to phone →", 'to_phone [[["Ana","Uno"]]] Stop copying', "Stop copying"]
+
+
 def test_incomplete_albums_are_listed_by_how_much_they_lack(drive):
     assert drive("""
         const titles = () => [...document.querySelectorAll("#content .row b")].map(b => b.textContent).join();

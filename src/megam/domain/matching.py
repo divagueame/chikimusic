@@ -34,7 +34,8 @@ _ASIDE = re.compile(
     r"|\s*[\(\[][^\)\]]*r[ei]master[^\)\]]*[\)\]]"
     r"|\s*[\(\[]((album|studio) version|version (album|studio)|explicit)\b(?![^\)\]]*\b(edited|clean|edit|mix|remix|dub|live|instrumental|acoustic)\b)[^\)\]]*[\)\]]"
     r"|\s*[\(\[]from\s[^\)\]]*(soundtrack|motion picture)[^\)\]]*[\)\]]"
-    r"|\s(-\s)?(\d{4}\s)?r[ei]master\w*(\sversion)?(\s(en\s)?\d{4})?$"
+    r"|\s-\s(\d{4}\s)?(digital(ly)?\s)?r[ei]master\w*(\sversion)?(\s(en\s)?\d{4})?$"
+    r"|\s(\d{4}\s)?(digital(ly)?\s)?r[ei]master(ed|izad[oa]|is[ée]e?|izzat[oa])(\sversion)?(\s(en\s)?\d{4})?$"
     r"|\s(feat|ft)\.\s.*$",
     re.I,
 )
@@ -45,8 +46,9 @@ _ROMAN = {"ii": "2", "iii": "3", "iv": "4", "vi": "6", "vii": "7", "viii": "8", 
 
 
 def plain(title: str) -> str:
-    """Without who else plays on it, or which pressing it is."""
-    return _ASIDE.sub("", title) or title
+    """An album's, without which pressing it is; whole if that would hide that it is live, say."""
+    bare = _ASIDE.sub("", title)
+    return bare if bare and versions(bare) == versions(title) else title
 
 
 def digits(text: str) -> str:
@@ -97,7 +99,7 @@ def doubtful(track: Track, source: SourceTrack, album: str, said: str = "") -> b
 def _score(track: Track, source: SourceTrack, artist: str, album: str) -> float:
     if versions(source.title) - versions(f"{track.title} {album} {artist}"):
         return 0
-    texts = plain(track.title), plain(source.title), artist
+    texts = _ASIDE.sub("", track.title) or track.title, _ASIDE.sub("", source.title) or source.title, artist
     wanted, found, by = same_alphabet(*map(digits, texts))
     found = f" {found} "
     bare = found.replace(f" {by} ", " ") if artist else found

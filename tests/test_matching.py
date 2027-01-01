@@ -1,6 +1,6 @@
 import pytest
 
-from megam.domain.matching import CLOSE, match_tracks, versions
+from megam.domain.matching import CLOSE, match_tracks, plain, versions
 from megam.domain.models import SourceTrack, Track
 
 EXPECTED = [Track("15 Step", 1, duration=238), Track("Nude", 2, duration=255)]
@@ -143,3 +143,13 @@ def test_remastered_in_any_language_is_the_same_song():
             (pair,) = match_tracks([Track(title, 1, duration=213)], [SourceTrack("u", other, 213)], "Soda Stereo").pairs
             assert pair.score == 1, (title, other)
     assert not match_tracks([Track("Remastered", 1, duration=213)], [SourceTrack("u", "Ligera", 213)]).pairs
+
+
+@pytest.mark.parametrize("title, said", [
+    ("Autobahn (2009 Remaster)", "Autobahn"), ("Autobahn - 2009 Digital Remaster", "Autobahn"), ("Signos Remastered", "Signos"),
+    # what the word belongs to, or what would no longer be told
+    ("Led Zeppelin Remasters", "Led Zeppelin Remasters"), ("The Remaster", "The Remaster"),
+    ("Alive (Live, Remastered)", "Alive (Live, Remastered)"), ("(Remastered)", "(Remastered)"),
+])
+def test_the_usual_title_of_an_album(title, said):
+    assert plain(title) == said

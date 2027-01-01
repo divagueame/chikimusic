@@ -126,7 +126,8 @@ def notify_desktop(text: str) -> None:
         script = 'display notification (item 1 of argv) with title "ChikiMusic"'
         # the text goes in as an argument: names come from the internet, never into the script
         command = ["osascript", "-e", "on run argv", "-e", script, "-e", "end run", text]
-        subprocess.run(command, check=False, capture_output=True)
+        with suppress(OSError, subprocess.TimeoutExpired):  # downloads wait for it
+            subprocess.run(command, check=False, capture_output=True, timeout=10)
 
 
 def _usable(folder: Path) -> bool:
@@ -905,9 +906,13 @@ class Api:
 
     def _start_worker(self) -> None:
         with self._lock:
-            if not self._worker:
-                self._worker = threading.Thread(target=self._work, daemon=True)
-                self._worker.start()
+            if self._worker and self._worker.is_alive():
+                return
+            if self._worker:  # it broke down, which nobody foresaw
+                for item in self._queue:
+                    item.state = "waiting" if item.pending else item.state
+            self._worker = threading.Thread(target=self._work, daemon=True)
+            self._worker.start()
 
     def _work(self) -> None:
         worked = []

@@ -2718,3 +2718,34 @@ def test_the_album_an_artist_was_found_by_is_marked(tmp_path, make_audio):
     api._make_metadata = lambda config: metadata
     api.artists("her album")
     assert {a["title"]: a["wanted"] for a in api.albums(0)} == {"Her Album (Vol. I)": False, "Her Album (Vol. II)": True}
+
+
+def test_a_notification_that_cannot_be_shown_stops_nothing(monkeypatch):
+    for failure in (OSError("too many open files"), subprocess.TimeoutExpired("osascript", 10)):
+        def run(*args, timeout, **kwargs):
+            raise failure
+
+        monkeypatch.setattr(gui_api.subprocess, "run", run)
+        gui_api.notify_desktop("hello")
+
+
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+def test_downloads_start_again_after_something_nobody_foresaw(tmp_path, make_audio):
+    api = make(tmp_path, make_audio)
+    fetch, broken = api._fetch, [1]
+
+    def once(item):
+        if broken:
+            broken.pop()
+            raise MemoryError
+        return fetch(item)
+
+    api._fetch = once
+    api.artists("A")
+    api.albums(0)
+    api.download([0], False)
+    finish(api)
+    api.find_all_missing([])  # nothing else to do: the next thing asked for starts them
+    api._start_worker()
+    finish(api)
+    assert [i["state"] for i in api.status()["items"]] == ["done"]

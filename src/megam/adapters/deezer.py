@@ -100,7 +100,7 @@ class DeezerCatalog:
     def _once(self, url: str) -> dict:
         """For what is only nice to have: the window waits, so no asking again."""
         status, body = self._fetch(url, _HEADERS)
-        if (body.get("error") or {}).get("code") == QUOTA:
+        if status == 429 or (body.get("error") or {}).get("code") == QUOTA:
             raise _OverLimit("Deezer is over its request limit")
         if status != 200:
             raise MetadataError(f"Deezer: HTTP {status}")
@@ -135,13 +135,15 @@ class DeezerCatalog:
         albums = search("album", self._get)
         rows = [(a["artist"], a["title"]) for a in albums]
         try:
-            song = next((s for s in search("track", self._once) if (s.get("rank") or 0) >= FAMOUS_SONG), None)
-        except MetadataError as error:  # the albums will do
+            if song := next((s for s in search("track", self._once) if (s.get("rank") or 0) >= FAMOUS_SONG), None):
+                row = song["artist"], song["album"]["title"]
+                # an album of theirs called so is what was typed; not a single or an EP of the song
+                row = next(((a["artist"], a["title"]) for a in albums
+                            if a["artist"]["id"] == row[0]["id"] and a.get("record_type") == "album"), row)
+                # Smells Like Teen Spirit is a single of many, and Nevermind an album
+                rows.insert(int(bool(albums) and albums[0].get("record_type") != "single"), row)
+        except Exception as error:  # the albums will do
             log.warning("cannot search for songs: %s", error)
-            song = None
-        if song:  # Smells Like Teen Spirit is a single of many, and Nevermind an album
-            first = int(bool(albums) and albums[0].get("record_type") != "single")
-            rows.insert(first, (song["artist"], song["album"]["title"]))
         found = {}
         for artist, title in rows:
             found.setdefault(artist["id"], replace(_artist(artist), disambiguation=title))
@@ -185,7 +187,12 @@ class DeezerCatalog:
                 log.warning("album %s: %s", a["id"], error)
 
         try:
-            body = self._get(f"{API}search/album?{urlencode({'q': artist.name, 'limit': 100})}")
+            search = f"{API}search/album?{urlencode({'q': artist.name, 'limit': 100})}"
+            try:
+                body = self._once(search)
+            except _OverLimit:
+                self._sleep(5)
+                body = self._once(search)
             # the plain title first: an edition nobody knows is no reason to leave the album out
             for a in sorted(body.get("data", []), key=lambda a: bool(BRACKETS.search(a.get("title") or ""))):
                 key = match_key(without_brackets(a.get("title") or ""))

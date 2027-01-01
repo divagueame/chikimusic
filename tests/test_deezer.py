@@ -269,7 +269,7 @@ def test_collections_are_not_what_was_left_out():
 def test_the_window_waits_once_for_a_catalogue_over_its_limit():
     busy = (200, {"error": {"code": 4, "message": "Quota limit exceeded"}})
     rows = [(i, f"Album {i}") for i in range(1, 41)]
-    for refusal, pauses in ((busy, [5]), ((500, {}), [])):
+    for refusal, pauses in ((busy, [5]), ((500, {}), []), ((429, {}), [5])):
         shown, asked, waits = _leaving_out(rows, lambda i: refusal)
         assert shown == [] and asked <= 16 and waits == pauses
     seen, waits = [], []
@@ -307,3 +307,19 @@ def test_albums_called_so_are_found_although_the_song_search_fails():
         waits = []
         deezer = DeezerCatalog(lambda url, headers: refusal if "search/track" in url else (200, albums), sleep=waits.append)
         assert [a.name for a in deezer.artists_of_album("Nevermind")] == ["Nirvana"] and waits == []
+
+
+def test_an_odd_song_does_not_spoil_the_search():
+    albums = [{"title": "T", "record_type": "album", "artist": {"id": 1, "name": "One"}}]
+    whole = {"title": "T", "rank": 900_000, "album": {"title": "On"}, "artist": {"id": 2, "name": "Two"}}
+    for odd in ({"album": None}, {"artist": None}, {"artist": {"id": 2, "name": None}}, {"title": None}):
+        deezer = DeezerCatalog(lambda url, headers: (200, {"data": [whole | odd] if "search/track" in url else albums}))
+        assert [a.name for a in deezer.artists_of_album("T")] == ["One"]
+
+
+def test_the_album_typed_is_the_note_although_its_song_is_famous():
+    rows = lambda *kinds: [{"title": "T", "record_type": kind, "artist": {"id": i, "name": f"A{i}"}} for i, kind in enumerate(kinds)]
+    song = {"title": "T", "rank": 900_000, "album": {"title": "Another"}, "artist": {"id": 2, "name": "A2"}}
+    for kinds, note in ((("album", "album", "album"), "T"), (("album", "album", "ep"), "Another")):
+        deezer = DeezerCatalog(lambda url, headers: (200, {"data": [song] if "search/track" in url else rows(*kinds)}))
+        assert [(a.name, a.disambiguation) for a in deezer.artists_of_album("T")] == [("A0", "T"), ("A2", note), ("A1", "T")]

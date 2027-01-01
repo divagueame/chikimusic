@@ -1,3 +1,4 @@
+import hashlib
 import json
 import signal
 import sqlite3
@@ -48,6 +49,11 @@ def make(tmp_path, make_audio, vlc=None, opened=None, tracks=("One",), told=None
 
 def missing_of(api, ident):
     return [s for s in api.songs(ident) if s["state"] == "missing"]
+
+
+@pytest.fixture(autouse=True)
+def no_covers_from_the_internet(monkeypatch):
+    monkeypatch.setattr(gui_api, "album_cover", lambda artist, album: None)
 
 
 @pytest.fixture(autouse=True)
@@ -790,6 +796,34 @@ def test_the_cover_of_a_song_outlives_the_file(tmp_path, make_audio):
     file.unlink()  # moved to the phone
     assert api.cover(row["artist"], row["album"]) == shown
     assert api.cover("A", "Nothing") == ""
+
+
+def test_an_album_without_a_picture_of_its_own_gets_it_from_the_internet_once(tmp_path, make_audio):
+    api, asked = make(tmp_path, make_audio), []
+    covers = tmp_path / "covers"
+
+    def keep(album, data):
+        name = hashlib.sha1("\n".join(("a", album)).encode()).hexdigest()
+        covers.mkdir(exist_ok=True)
+        (covers / name).write_bytes(data)
+
+    def found(artist, album):
+        asked.append(album)
+        return None if album == "Lost" else b"\xff\xd8\xff" + album.encode()
+
+    right = lambda album: gui_api._picture_url(b"\xff\xd8\xff" + album.encode())
+    api._album_cover = found
+    keep("own", b"\xff\xd8\xffits own")
+    for album in ("one", "two"):  # a photo of the artist, say, when nothing better was found
+        keep(album, b"\xff\xd8\xffphoto")
+    assert api.cover("A", "Own") == gui_api._picture_url(b"\xff\xd8\xffits own") and not asked
+    assert api.cover("A", "One") == right("One") and api.cover("A", "Two") == right("Two")
+    assert api.cover("A", "None Kept") == right("None Kept")
+    assert api.cover("A", "Lost") == api.cover("A", "Lost") == ""
+    assert asked == ["One", "Two", "None Kept", "Lost"]
+    again = make(tmp_path, make_audio)
+    again._album_cover = found
+    assert again.cover("A", "One") == right("One") and len(asked) == 4  # kept
 
 
 def test_the_photo_of_an_artist_is_asked_once_and_kept(tmp_path, make_audio):

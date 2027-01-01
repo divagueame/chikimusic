@@ -9,7 +9,7 @@ from http.client import HTTPException
 from urllib.parse import parse_qs, urlencode, urlparse
 
 from megam.domain.match import match_key
-from megam.domain.models import Album
+from megam.domain.models import Album, Artist
 
 DEEZER = "https://api.deezer.com/search/"
 NONE = "/cover//"  # in the address of the grey picture Deezer has for an album without a cover
@@ -89,6 +89,10 @@ class Deezer:
                 and NONE not in (found.get("cover_big") or "")
             ]
         return _image(self._fetch(urls[0])) if urls and urls[0] else None
+
+
+def album_cover(artist: str, album: str, fetch=http_bytes) -> bytes | None:
+    return Deezer(fetch).cover(Album(Artist(artist), album))
 
 
 class Thumbnail:

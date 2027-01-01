@@ -2,7 +2,7 @@ import json
 import struct
 from dataclasses import replace
 
-from megam.adapters.cover import CoverArtArchive, CoverChain, Deezer, Placeholder, Thumbnail, chain
+from megam.adapters.cover import album_cover, CoverArtArchive, CoverChain, Deezer, Placeholder, Thumbnail, chain
 from megam.domain.models import Album, Artist
 from megam.domain.ports import CoverProvider
 
@@ -119,3 +119,15 @@ def test_the_cover_chosen_on_screen_wins_over_the_archive():
     chosen = replace(ALBUM, picture="https://cdn/cover/abc/250x250-000000-80-0-0.jpg")
     assert provider.cover(chosen).endswith(b"chosen")
     assert covers(coverartarchive=JPEG)[0].cover(chosen) == JPEG  # it does not load
+
+
+def test_the_cover_of_an_album_is_asked_by_its_names():
+    asked = []
+
+    def fetch(url):
+        asked.append(url)
+        found = {"title": "Two", "artist": {"name": "Ana"}, "cover_big": "https://img/two"}
+        return b"\x89PNG" if url == "https://img/two" else json.dumps({"data": [found]}).encode()
+
+    assert album_cover("Ana", "Two", fetch) == b"\x89PNG" and "q=Ana+Two" in asked[0]
+    assert album_cover("Bob", "Two", fetch) is None

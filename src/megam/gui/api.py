@@ -17,6 +17,7 @@ import time
 import urllib.error
 import urllib.request
 import webbrowser
+from collections import Counter
 from contextlib import nullcontext, suppress
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime
@@ -31,6 +32,7 @@ from megam import __version__
 from megam import config as settings
 from megam.adapters import releases, updater
 from megam.adapters.awake import awake
+from megam.adapters.cover import album_cover
 from megam.adapters.deezer import DeezerCatalog, artist_photo
 from megam.adapters.musicbrainz import MetadataError
 from megam.adapters.tags import TagError, audio_length, read_cover
@@ -324,7 +326,9 @@ class Api:
         photo=artist_photo,
     ):
         self._config = config
-        self._photo = photo
+        self._photo, self._album_cover = photo, album_cover
+        self._cover_lock = threading.Lock()
+        self._covers_sought, self._pictures = set(), None  # albums asked about today; how many have each picture
         self._t = Translator(config.language)
         self._make_metadata, self._make_source = metadata, source
         self._open_web = webbrowser.open
@@ -1853,12 +1857,16 @@ class Api:
             self._phone_busy.release()
 
     def cover(self, artist: str, album: str) -> str:
-        """The album's picture as a data URL, "" if never seen.
+        """The album's picture as a data URL, "" if there is none.
 
-        A copy is kept: the files leave for the phone.
+        A copy is kept: the files leave for the phone. Where the files have none, or one that other
+        albums have too, as a photo of the artist, it is looked for.
         """
         keys = match_key(artist), match_key(album)
         kept = self._config.db_path.parent / "covers" / hashlib.sha1("\n".join(keys).encode()).hexdigest()
+        better = kept.with_suffix(".found")
+        if better.is_file():
+            return _picture_url(better.read_bytes())
         data = None
         if (file := self._art.get(keys)) and file.is_file():
             with suppress(TagError):
@@ -1867,7 +1875,20 @@ class Api:
             _write_bytes(kept, data)
         elif kept.is_file():
             data = kept.read_bytes()
+        if keys not in self._covers_sought and (not data or self._is_shared(data)):
+            self._covers_sought.add(keys)
+            with self._cover_lock:  # one at a time: Deezer refuses many at once
+                found = self._album_cover(artist, album)
+            if found:
+                _write_bytes(better, found)
+                data = found
         return _picture_url(data) if data else ""
+
+    def _is_shared(self, picture: bytes) -> bool:
+        if self._pictures is None:
+            folder = self._config.db_path.parent / "covers"
+            self._pictures = Counter(hashlib.sha1(f.read_bytes()).digest() for f in folder.glob("*") if not f.suffix)
+        return self._pictures[hashlib.sha1(picture).digest()] > 1
 
     def artist_picture(self, artist: str) -> str:
         """The artist's photo as a data URL, "" if there is none. Asked of Deezer once, then kept."""

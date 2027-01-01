@@ -12,7 +12,7 @@ from megam.domain.models import Album, Artist
 
 log = logging.getLogger(__name__)
 _VOLUME = re.compile(r"\b(vol|volume|volumen|part|parte|pt|chapter|act)\b", re.I)
-_EDITION = re.compile(r"(\s[-\u2013]|:)\s+(super )?(deluxe|expanded|remaster|special edition)\b.*$", re.I)
+_EDITION = re.compile(r"(\s[-\u2013]|:)\s+(\d{4} )?(super )?(deluxe|expanded|remaster(ed)?|special edition)( edition| version| \d{4})?$", re.I)
 REISSUES = 3  # more releases than this on one day: an old catalogue put online again
 
 

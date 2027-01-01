@@ -877,8 +877,9 @@ def test_settings_that_are_refused_are_not_shown_as_if_kept(drive):
         const closed = at("settings").onclose;  // called by hand, as in the custom theme's test
         at("settings").onclose = null; at("settings").close("save"); await closed(); await wait();
         note(at("status").textContent, at("remove-sent").checked, at("library-dir").value === "");
+        note(calls.some(c => c.startsWith("set_appearance")));
     """
-    assert drive(steps) == ["Something went wrong: no such folder true true"]
+    assert drive(steps) == ["Something went wrong: no such folder true true", "false"]
 
 
 def test_a_button_whose_work_failed_can_be_pressed_again(drive):

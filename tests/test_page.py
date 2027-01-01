@@ -708,6 +708,16 @@ def test_hearts_and_the_column_are_off_until_chosen(drive):
         "true false false ", "Ana – Uno", "false false", "true", "false true true"]
 
 
+def test_an_album_has_its_cover_and_plays_from_there(drive):
+    assert drive("""
+        at("go-library").click(); await wait(); one(".album .card").click(); await wait();
+        note(at("content").className, one("#about h2").textContent, one("#about small").textContent,
+            one("#about h2 + small + small").textContent);
+        one("#about .primary").click(); await wait(); note(calls.findLast(c => c.startsWith("play ")));
+        at("back").click(); await wait(); note(at("content").className, !!at("about"));
+    """, SHELF) == ["album-page Uno Ana 2 songs  \u00b7  2 min", "play [11,false]", " false"]
+
+
 def test_the_filter_does_not_mind_accents(drive):
     steps = """
         at("go-library").click(); await wait(); at("filter").value = "rosalia"; at("filter").oninput();

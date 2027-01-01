@@ -961,14 +961,17 @@ class Api:
 
     def _copy_when_done(self, item: Item) -> None:
         """It goes on by itself, and those that are ready meanwhile follow it."""
-        config = self._config
-        if config.auto_copy != "yes" or not config.phone_host or not (item.got or item.resumed) or not item.saved:
-            return
-        if self._unfinished["pairs"] and (self._unfinished["to"], self._unfinished["keep"]) != ("phone", config.remove_sent != "yes"):
-            return  # it would take the place of that one
-        if not item.cancel.is_set():
-            with suppress(RuntimeError):  # busy: it stays on the computer, for the Library to copy later
-                self.to_phone([[item.saved.artist.name, item.saved.title]])
+        for _ in range(2):
+            config, left = self._config, self._unfinished
+            wanted = config.auto_copy == "yes" and config.phone_host and not item.cancel.is_set()
+            if not wanted or not (item.got or item.resumed) or not item.saved:
+                return
+            # one of another kind is left: this would take its place
+            if not left["pairs"] or (left["to"], left["keep"]) == ("phone", config.remove_sent != "yes"):
+                with suppress(RuntimeError):  # it stays on the computer, for the Library to copy later
+                    return self.to_phone([[item.saved.artist.name, item.saved.title]])
+            if self._copier:  # it cannot follow that one, which is being stopped or as the settings were
+                self._copier.join()
 
     def _wait_out_the_block(self, item: Item) -> None:
         self._resume.clear()
@@ -1963,7 +1966,8 @@ class Api:
                 number += 1
                 artist, album = pair
                 label = f"{artist} - {album}"
-                self._copy_status |= {"album": number, "albums": number + len(self._ahead)}
+                with self._joining:
+                    self._copy_status |= {"album": number, "albums": number + len(self._ahead)}
 
                 def progress(done, total, label=label):
                     self._copy_status |= {"text": label, "done": done, "total": total}

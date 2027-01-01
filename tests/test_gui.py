@@ -2712,6 +2712,25 @@ def test_an_album_downloaded_during_a_copy_follows_it(tmp_path, make_audio, monk
     assert len(done) == 3
 
 
+@pytest.mark.parametrize("change", ["keep", "phone", "stop", "off"])
+def test_an_album_that_cannot_follow_the_copy_goes_after_it(tmp_path, make_audio, monkeypatch, change):
+    api, done = make(tmp_path, make_audio), []
+    started, go = _slow_phone(api, monkeypatch, done)
+    api._config = replace(api._config, auto_copy="yes", remove_sent="no")
+    api.to_phone([["A", "One"]])
+    assert started.wait(10)
+    changes = {"keep": {"remove_sent": "yes"}, "phone": {"phone_host": "another"}, "off": {"auto_copy": "no"}}
+    api.cancel() if change == "stop" else setattr(api, "_config", replace(api._config, **changes[change]))
+    item = SimpleNamespace(got=True, resumed=False, saved=Album(Artist("A"), "Two"), cancel=threading.Event())
+    worker = threading.Thread(target=api._copy_when_done, args=(item,))
+    worker.start()
+    time.sleep(0.05)
+    go.set()
+    worker.join(10)
+    finish(api)
+    assert done == [("One", True)] + [("Two", change != "keep")] * (change != "off")
+
+
 def test_no_album_is_lost_when_it_is_asked_for_as_the_copy_ends(tmp_path, make_audio, monkeypatch):
     api, done = make(tmp_path, make_audio), []
     at_home(api, monkeypatch)

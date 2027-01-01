@@ -133,3 +133,13 @@ def test_a_draft_is_not_the_song_in_any_language():
         assert not match_tracks([Track(title, 1, duration=200)], [SourceTrack("u", video, 200)]).pairs
     assert match_tracks([Track("Ніч", 1, duration=200)], [SourceTrack("u", "Ніч (муз. А. Чернова)", 200)]).pairs
     assert match_tracks([Track("Amor", 1, duration=200)], [SourceTrack("u", "Amor (maqueta)", 200)], album="Las maquetas").pairs
+
+
+def test_remastered_in_any_language_is_the_same_song():
+    for title in ("De Música Ligera Remasterizado 2007", "De Música Ligera - Remasterizado 2007", "De Música Ligera (Remasterizado en 2007)",
+                  "De Música Ligera - 2007 Remaster", "De Música Ligera Remastered", "De Música Ligera - Remastered Version",
+                  "De Música Ligera (Remasterisé)", "De Música Ligera - Rimasterizzato"):
+        for other in ("De Música Ligera", "Soda Stereo - De Música Ligera (Remasterizado)"):
+            (pair,) = match_tracks([Track(title, 1, duration=213)], [SourceTrack("u", other, 213)], "Soda Stereo").pairs
+            assert pair.score == 1, (title, other)
+    assert not match_tracks([Track("Remastered", 1, duration=213)], [SourceTrack("u", "Ligera", 213)]).pairs

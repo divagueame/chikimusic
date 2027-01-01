@@ -31,10 +31,10 @@ CLOSE = 0.8  # title and length near enough to take without asking
 # who else plays on it, or which pressing: catalogues and videos rarely say it alike
 _ASIDE = re.compile(
     r"\s*[\(\[](feat|ft|featuring|with)\b[^\)\]]*[\)\]]"
-    r"|\s*[\(\[][^\)\]]*remaster[^\)\]]*[\)\]]"
+    r"|\s*[\(\[][^\)\]]*r[ei]master[^\)\]]*[\)\]]"
     r"|\s*[\(\[]((album|studio) version|version (album|studio)|explicit)\b(?![^\)\]]*\b(edited|clean|edit|mix|remix|dub|live|instrumental|acoustic)\b)[^\)\]]*[\)\]]"
     r"|\s*[\(\[]from\s[^\)\]]*(soundtrack|motion picture)[^\)\]]*[\)\]]"
-    r"|\s-\s(\d{4}\s)?remaster(ed)?(\s\d{4})?$"
+    r"|\s(-\s)?(\d{4}\s)?r[ei]master\w*(\sversion)?(\s(en\s)?\d{4})?$"
     r"|\s(feat|ft)\.\s.*$",
     re.I,
 )

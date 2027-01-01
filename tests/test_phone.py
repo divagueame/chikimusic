@@ -357,3 +357,22 @@ def test_a_moved_file_that_does_not_answer_does_not_stop_the_reading(env, monkey
     monkeypatch.setattr(env.device, "size", fails)
     report = use.refresh(env.store, env.device)
     assert (report.gone, report.unreadable) == (1, 1)
+
+
+def test_a_file_that_cannot_be_removed_here_does_not_stop_the_rest(env, monkeypatch):
+    env.mac("One", "Two")
+    unlink = use.Path.unlink
+
+    def held(path, *args, **kwargs):  # open in another program, on Windows
+        if path.name == "01 - One.m4a":
+            raise PermissionError("used by another process")
+        unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(use.Path, "unlink", held)
+    report = env.upload(apply=True)
+    assert len(report.verified) == 2 and len(env.server.files) == 2
+    assert env.mac_files() == ["01 - One.m4a"]
+    monkeypatch.undo()
+    monkeypatch.setattr(use.time, "sleep", lambda seconds: None)
+    again = env.upload(apply=True)  # it goes the next time, without being sent twice
+    assert len(again.verified) == 1 and len(env.server.files) == 2 and env.mac_files() == []

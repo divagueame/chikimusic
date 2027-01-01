@@ -718,6 +718,18 @@ def test_an_album_has_its_cover_and_plays_from_there(drive):
     """, SHELF) == ["album-page Uno Ana 2 songs  \u00b7  2 min", "play [11,false]", " false"]
 
 
+def test_the_cover_of_an_album_does_not_blink_while_it_downloads(drive):
+    """And until its files have one, it is the picture the catalogue gave."""
+    assert drive("""
+        at("go-downloads").click(); await wait(); one("#content .row").click();
+        note(at("content").className); await wait();
+        const picture = one("#about img"); note(!!picture);
+        state.items = [{ ...state.items[0], done: 1 }]; await wait(2500);
+        note(calls.filter(c => c.startsWith("songs ")).length > 1, one("#about img") === picture);
+    """, SHELF + """state.items = [{ id: 1, artist: "Ana", title: "Uno", state: "downloading", note: "", done: 0, total: 2,
+        cover: "data:image/gif;base64,R0lGODlhAQABAAAAACw=" }];""") == ["album-page", "true", "true true"]
+
+
 def test_the_filter_does_not_mind_accents(drive):
     steps = """
         at("go-library").click(); await wait(); at("filter").value = "rosalia"; at("filter").oninput();

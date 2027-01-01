@@ -911,9 +911,15 @@ async function play(id, favourites) {
 function songs(id, of, replace = false) {
   const cover = art(of.artist, of.album);  // one for the screen's life, or it would blink at each change
 
+  const showCover = async () => {
+    if (cover.firstElementChild || await cover.show()) return;
+    const picture = latest.items.find(i => i.id === id)?.cover;  // nothing in its files yet: the catalogue's
+    if (picture) cover.replaceChildren(image(picture, ""));
+  };
+
   // the cover, and what can be done with the whole album
   const about = found => {
-    cover.show();
+    showCover();
     const here = found.some(s => s.state === "have");
     const seconds = found.reduce((sum, s) => sum + (s.seconds || 0), 0);
     const play = el("button", { className: "primary side", textContent: `\u25b6\ufe0e ${t("Play")}`, onclick: () => playFirst(found) });
@@ -965,7 +971,6 @@ function songs(id, of, replace = false) {
         songHeart(s.id, s.liked), iconButton("\u21c4", t("Wrong song?"), row.other_));
     });
     const held = $("content").contains(document.activeElement) && document.activeElement.dataset.about;
-    $("content").className = "album-page";
     $("content").replaceChildren(about(found), el("div", { className: "list" }, ...rows));
     if (held) $("content").querySelector(`[data-about="${held}"]`)?.focus();
     say(todo.length ? [t("Songs to fix: {n}. Use the video found, choose another, or do without the song.", { n: todo.length }),
@@ -985,6 +990,7 @@ function songs(id, of, replace = false) {
   };
   const draw = () => {
     $("heading").textContent = `${of.artist} \u2013 ${of.album}`;
+    $("content").className = "album-page";
     show(true);
   };
   draw.live = show;

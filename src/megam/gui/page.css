@@ -344,6 +344,7 @@ body.pictured .album-page .list, body.pictured #about { padding: 10px; border-ra
   #about .art-box { grid-row: 1 / 5; width: 110px; font-size: 40px; }
   #about h2 { margin: 0; }
 }
+@media (max-height: 760px) { #about { position: static; } }  /* taller than the window, its button could not be reached */
 
 /* -- the column beside the Library: the player, then the songs of the album chosen -- */
 #stage.split { display: flex; }

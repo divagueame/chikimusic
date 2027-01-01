@@ -1,5 +1,5 @@
 # YouTube changes often, and an app that is handed out keeps the yt-dlp it was built with:
-# merging one of these proposals releases the apps with the newest.
+# these proposals are merged and released when the tests pass (workflows/tests.yml).
 version: 2
 updates:
   - package-ecosystem: uv
